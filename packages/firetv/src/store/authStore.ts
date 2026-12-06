@@ -15,13 +15,14 @@ interface AuthState {
   refreshToken: string | null;
   hydrated: boolean;
   setAuth: (user: TVUser, accessToken: string, refreshToken: string) => void;
+  setTokens: (accessToken: string, refreshToken: string) => void;
   hydrate: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
 const KEY = "apex_tv_auth";
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   accessToken: null,
   refreshToken: null,
@@ -30,6 +31,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   setAuth: (user, accessToken, refreshToken) => {
     void AsyncStorage.setItem(KEY, JSON.stringify({ user, accessToken, refreshToken }));
     set({ user, accessToken, refreshToken });
+  },
+
+  setTokens: (accessToken, refreshToken) => {
+    const { user } = get();
+    if (!user) return;
+    void AsyncStorage.setItem(KEY, JSON.stringify({ user, accessToken, refreshToken }));
+    set({ accessToken, refreshToken });
   },
 
   hydrate: async () => {

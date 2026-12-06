@@ -1,0 +1,127 @@
+"use client";
+import { useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import useSWR from "swr";
+import { swrFetcher } from "@/lib/api";
+import { useAuth } from "@/hooks/useAuth";
+import { Badge } from "@/components/ui/Badge";
+import { Spinner } from "@/components/ui/Spinner";
+import { Tabs } from "@/components/ui/Tabs";
+import { ScheduleTab } from "@/components/channel-portal/ScheduleTab";
+import { LibraryTab } from "@/components/channel-portal/LibraryTab";
+import { TeamTab } from "@/components/channel-portal/TeamTab";
+import { SettingsTab } from "@/components/channel-portal/SettingsTab";
+import {
+  formatDateTime,
+  type ChannelAccess,
+  type PortalChannel,
+} from "@/components/channel-portal/shared";
+
+interface Overview {
+  channel: PortalChannel;
+  access: ChannelAccess;
+  scheduledUntil: string | null;
+  upcomingCount: number;
+}
+
+const TABS = [
+  { value: "schedule", label: "Schedule" },
+  { value: "library", label: "Library" },
+  { value: "team", label: "Team" },
+  { value: "settings", label: "Settings" },
+];
+
+const DAY_MS = 24 * 3600_000;
+
+export default function ChannelPortalPage() {
+  const { channelId } = useParams<{ channelId: string }>();
+  const { user } = useAuth();
+  const [tab, setTab] = useState("schedule");
+  const { data, error, isLoading, mutate } = useSWR<Overview>(
+    channelId ? `/api/portal/channels/${channelId}` : null,
+    swrFetcher,
+    { shouldRetryOnError: false }
+  );
+
+  if (isLoading) {
+    return (
+      <div className="grid min-h-[50vh] place-items-center">
+        <Spinner />
+      </div>
+    );
+  }
+  if (error || !data) {
+    return (
+      <div className="px-6 py-6">
+        <p className="text-sm font-medium">You don\u2019t have access to this channel.</p>
+        <Link href="/studio/channels" className="mt-2 inline-block text-sm text-itv-accent">
+          Back to My Channels
+        </Link>
+      </div>
+    );
+  }
+
+  const { channel, access, scheduledUntil, upcomingCount } = data;
+  const canManageTeam = access === "owner" || user?.role === "super_admin";
+  const runsOutMs = scheduledUntil ? new Date(scheduledUntil).getTime() - Date.now() : 0;
+  const runningLow = runsOutMs < DAY_MS;
+
+  return (
+    <div className="px-6 py-6">
+      <Link href="/studio/channels" className="text-[12px] text-itv-muted hover:text-itv-text">
+        ← My Channels
+      </Link>
+      <div className="mb-5 mt-2 flex flex-wrap items-center gap-3">
+        <h1 className="text-[22px] font-black">{channel.name}</h1>
+        <Badge tone={channel.status === "active" ? "live" : "neutral"} dot={channel.status === "active"}>
+          {channel.status === "active" ? "On air" : channel.status}
+        </Badge>
+        {channel.requires_premium ? <Badge tone="gold">Premium</Badge> : null}
+        <Link href={`/live/${channel.slug}`} className="text-[12px] text-itv-accent hover:underline">
+          View channel
+        </Link>
+      </div>
+
+      <div className="mb-5 grid grid-cols-2 gap-px bg-itv-border md:grid-cols-3">
+        <div className="border border-itv-border bg-itv-surface p-4">
+          <p className="text-[9px] font-extrabold uppercase tracking-[2px] text-itv-faint">
+            Scheduled through
+          </p>
+          <p className={`mt-2 text-[15px] font-bold ${runningLow ? "text-itv-live" : ""}`}>
+            {scheduledUntil ? formatDateTime(scheduledUntil) : "Nothing scheduled"}
+          </p>
+        </div>
+        <div className="border border-itv-border bg-itv-surface p-4">
+          <p className="text-[9px] font-extrabold uppercase tracking-[2px] text-itv-faint">
+            Upcoming programs
+          </p>
+          <p className="mt-2 font-mono text-[22px] font-black tabular-nums">{upcomingCount}</p>
+        </div>
+        <div className="col-span-2 border border-itv-border bg-itv-surface p-4 md:col-span-1">
+          <p className="text-[9px] font-extrabold uppercase tracking-[2px] text-itv-faint">
+            Watching now
+          </p>
+          <p className="mt-2 font-mono text-[22px] font-black tabular-nums">
+            {channel.viewer_count}
+          </p>
+        </div>
+      </div>
+
+      {runningLow ? (
+        <p className="mb-5 border border-itv-live bg-itv-live-dim px-4 py-3 text-[13px]">
+          {scheduledUntil
+            ? "Your schedule runs out within 24 hours. After that the channel plays filler until you add more."
+            : "Nothing is scheduled. The channel plays filler until you add programs."}
+        </p>
+      ) : null}
+
+      <Tabs items={TABS} value={tab} onChange={setTab} className="mb-6" />
+
+      {tab === "schedule" && <ScheduleTab channelId={channel.id} onChanged={() => void mutate()} />}
+      {tab === "library" && <LibraryTab channelId={channel.id} />}
+      {tab === "team" && <TeamTab channelId={channel.id} canManage={canManageTeam} />}
+      {tab === "settings" && <SettingsTab channel={channel} onSaved={() => void mutate()} />}
+    </div>
+  );
+}

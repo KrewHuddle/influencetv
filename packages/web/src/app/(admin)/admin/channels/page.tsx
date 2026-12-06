@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import useSWR from "swr";
 import { api, swrFetcher } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
@@ -9,24 +10,44 @@ import { Input } from "@/components/ui/Input";
 interface Channel {
   id: string; name: string; slug: string; genre?: string | null;
   status: string; viewer_count: number; requires_premium: boolean;
+  owners?: string | null; invited_owners?: string | null;
 }
 
 export default function AdminChannelsPage() {
   const { toast } = useToast();
   const { data, mutate } = useSWR<{ channels: Channel[] }>("/api/admin/channels", swrFetcher, { shouldRetryOnError: false });
   const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
   const [genre, setGenre] = useState("");
+  const [ownerEmail, setOwnerEmail] = useState("");
+  const [premium, setPremium] = useState(false);
+  const [onboarding, setOnboarding] = useState(false);
 
-  const create = async (e: React.FormEvent) => {
+  const onboard = async (e: React.FormEvent) => {
     e.preventDefault();
+    setOnboarding(true);
     try {
-      await api.post("/api/admin/channels", { name, slug, genre: genre || undefined });
-      toast({ title: "Channel created" });
-      setName(""); setSlug(""); setGenre("");
+      const r = await api.post("/api/admin/channels/onboard", {
+        name,
+        genre: genre || undefined,
+        ownerEmail,
+        requiresPremium: premium,
+      });
+      const d = r.data?.data as { owner: "added" | "invited"; ownerEmail: string };
+      toast({
+        title: "Channel created",
+        description:
+          d.owner === "added"
+            ? `${d.ownerEmail} is now the owner.`
+            : `${d.ownerEmail} has no account yet. They were emailed an invite and become the owner when they sign up.`,
+      });
+      setName(""); setGenre(""); setOwnerEmail(""); setPremium(false);
       void mutate();
-    } catch {
-      toast({ title: "Failed (slug must be unique)", variant: "error" });
+    } catch (err) {
+      const msg = (err as { response?: { data?: { error?: { message?: string } } } })
+        ?.response?.data?.error?.message;
+      toast({ title: "Couldn't create the channel", description: msg ?? "Try again", variant: "error" });
+    } finally {
+      setOnboarding(false);
     }
   };
 
@@ -70,8 +91,21 @@ export default function AdminChannelsPage() {
             <div>
               <p className="text-sm font-bold">{c.name} <span className="text-itv-faint">/{c.slug}</span></p>
               <p className="text-[11px] text-itv-faint">{c.genre ?? "—"} · {c.status} · {c.viewer_count} viewers</p>
+              <p className="text-[11px] text-itv-muted">
+                {c.owners
+                  ? `Owner: ${c.owners}`
+                  : c.invited_owners
+                    ? `Owner invited: ${c.invited_owners} (hasn't signed up yet)`
+                    : "No owner assigned — run by the network"}
+              </p>
             </div>
             <div className="flex gap-2">
+              <Link
+                href={`/studio/channels/${c.id}`}
+                className="border border-itv-border px-3 py-1 text-[11px] font-bold uppercase tracking-[1px] hover:bg-itv-hover"
+              >
+                Manage
+              </Link>
               <button
                 onClick={() => setStatus(c, c.status === "active" ? "offline" : "active")}
                 disabled={busyId === c.id}
@@ -110,12 +144,24 @@ export default function AdminChannelsPage() {
         {!channels.length && <p className="text-sm text-itv-faint">No channels.</p>}
       </div>
 
-      <form onSubmit={create} className="max-w-lg space-y-3 border border-itv-border bg-itv-surface p-5">
-        <h2 className="text-[13px] font-extrabold">New Channel</h2>
-        <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} required />
-        <Input label="Slug" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-"))} required />
+      <form onSubmit={onboard} className="max-w-lg space-y-3 border border-itv-border bg-itv-surface p-5">
+        <div>
+          <h2 className="text-[13px] font-extrabold">Onboard a channel</h2>
+          <p className="text-[12px] text-itv-muted">
+            Creates the channel and hands it to its owner. If they don&apos;t have an account
+            yet, they get an email invite and become the owner when they sign up.
+          </p>
+        </div>
+        <Input label="Channel name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} />
         <Input label="Genre" value={genre} onChange={(e) => setGenre(e.target.value)} />
-        <Button type="submit" className="w-full">Create Channel</Button>
+        <Input label="Owner's email" type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} required />
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <input type="checkbox" checked={premium} onChange={(e) => setPremium(e.target.checked)} className="accent-[var(--itv-accent)]" />
+          Premium subscribers only
+        </label>
+        <Button type="submit" className="w-full" disabled={onboarding}>
+          {onboarding ? "Creating…" : "Create channel and invite owner"}
+        </Button>
       </form>
     </div>
   );

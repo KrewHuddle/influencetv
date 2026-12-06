@@ -1,0 +1,16 @@
+rootProject.name = 'InfluenceTV'
+
+// pnpm keeps dependencies of react-native out of ../node_modules, so every
+// React Native build-tool path is resolved through Node instead of hardcoded.
+def resolvePkg = { String name ->
+    def cmd = ["node", "--print",
+        "require.resolve('" + name + "/package.json', { paths: [require.resolve('react-native/package.json')] })"]
+    def proc = cmd.execute(null, rootDir.parentFile)
+    def out = proc.text.trim()
+    if (proc.waitFor() != 0 || !out) throw new GradleException("Cannot resolve " + name + " — run `pnpm install` first")
+    return new File(out).parentFile
+}
+
+apply from: new File(resolvePkg('@react-native-community/cli-platform-android'), "native_modules.gradle"); applyNativeModulesSettingsGradle(settings)
+include ':app'
+includeBuild(resolvePkg('@react-native/gradle-plugin'))

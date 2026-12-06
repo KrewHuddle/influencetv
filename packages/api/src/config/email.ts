@@ -99,3 +99,19 @@ export function payoutConfirmedEmail(displayName: string, amount: string) {
     text: `Influence TV payout of ${amount} initiated for ${displayName}.`,
   };
 }
+
+export function channelInviteEmail(channelName: string, role: "owner" | "manager", signupUrl: string) {
+  // channelName is admin/owner-entered text going into HTML.
+  const safeName = channelName.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  return {
+    subject: `You've been invited to run ${channelName} on Influence TV`,
+    html: wrap(
+      `You're invited to ${safeName}`,
+      `<p>You've been added as ${role === "owner" ? "an owner" : "a manager"} of <strong>${safeName}</strong> on Influence TV.</p>
+       <p>Create your account with this email address to get started:</p>
+       <p><a href="${signupUrl}" style="color:#FF2D2D">${signupUrl}</a></p>
+       <p style="color:rgba(255,255,255,0.52)">Once you verify your email, the channel appears under Creator Studio → My Channels.</p>`
+    ),
+    text: `You've been invited to run ${channelName} on Influence TV as ${role}. Create your account with this email address: ${signupUrl}`,
+  };
+}

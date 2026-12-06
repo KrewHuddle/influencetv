@@ -8,11 +8,22 @@
   "targetPlatform": "Amazon Fire TV",
   "fireOs": "6.x+",
   "category": "Movies & TV",
-  "permissions": ["android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE"],
+  "permissions": [
+    "android.permission.INTERNET",
+    "android.permission.ACCESS_NETWORK_STATE"
+  ],
   "features": [
-    { "name": "android.hardware.touchscreen", "required": false },
-    { "name": "android.software.leanback", "required": true }
+    {
+      "name": "android.hardware.touchscreen",
+      "required": false
+    },
+    {
+      "name": "android.software.leanback",
+      "required": true
+    }
   ],
   "supportsTvBanner": true,
-  "inputTypes": ["dpad"]
+  "inputTypes": [
+    "dpad"
+  ]
 }

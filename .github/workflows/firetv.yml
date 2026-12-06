@@ -1,0 +1,57 @@
+name: Fire TV app
+
+# Builds an installable APK for every change to the Fire TV app and attaches
+# it to the run (Actions → this run → Artifacts → "influence-tv-firetv-apk").
+on:
+  pull_request:
+    paths: ["packages/firetv/**", ".github/workflows/firetv.yml"]
+  push:
+    branches: [main]
+    paths: ["packages/firetv/**", ".github/workflows/firetv.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      # pnpm version comes from package.json "packageManager" — do not pin here.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - run: pnpm install --frozen-lockfile --filter @apex/firetv...
+      - name: Typecheck
+        run: pnpm --filter @apex/firetv lint
+
+      # Optional release signing. Add these four repository secrets to get an
+      # Appstore-ready APK; without them the APK is signed with the debug key
+      # (fine for sideloading onto your own Fire TV, not for the Appstore).
+      - name: Prepare release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.FIRETV_KEYSTORE_BASE64 }}
+        if: env.KEYSTORE_BASE64 != ''
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > packages/firetv/android/app/apex-release.keystore
+          echo "SIGNING_ARGS=-PAPEX_UPLOAD_STORE_FILE=apex-release.keystore" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        working-directory: packages/firetv/android
+        env:
+          ORG_GRADLE_PROJECT_APEX_UPLOAD_KEY_ALIAS: ${{ secrets.FIRETV_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_APEX_UPLOAD_STORE_PASSWORD: ${{ secrets.FIRETV_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_APEX_UPLOAD_KEY_PASSWORD: ${{ secrets.FIRETV_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon $SIGNING_ARGS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: influence-tv-firetv-apk
+          path: packages/firetv/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

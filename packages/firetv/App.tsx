@@ -16,7 +16,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle="light-content" backgroundColor="#080808" />
+      <StatusBar barStyle="light-content" backgroundColor="#0A0B0D" />
       <RootNavigator />
     </SafeAreaProvider>
   );

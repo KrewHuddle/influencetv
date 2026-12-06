@@ -32,6 +32,7 @@ import watchPartyRoutes from "./routes/watchParties";
 import adminRoutes from "./routes/admin";
 import liveShopRoutes from "./routes/liveShops";
 import channelRoutes from "./routes/channels";
+import portalRoutes from "./routes/portal";
 import browseRoutes from "./routes/browse";
 import adRoutes from "./routes/ads";
 import courseRoutes from "./routes/courses";
@@ -106,6 +107,7 @@ async function bootstrap(): Promise<void> {
   app.use("/api/watch-parties", watchPartyRoutes);
   app.use("/api/admin", adminRoutes);
   app.use("/api/channels", channelRoutes);
+  app.use("/api/portal", portalRoutes);
   app.use("/api/browse", browseRoutes);
   app.use("/api/ads", adRoutes);
   app.use("/api/courses", courseRoutes);

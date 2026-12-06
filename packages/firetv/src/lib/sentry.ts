@@ -5,6 +5,9 @@ import * as Sentry from "@sentry/react-native";
  * build time via react-native-config / env, so dev builds run untouched.
  * Called once from App.tsx before the navigator mounts.
  */
+// React Native provides `process.env` at runtime; this package has no Node typings.
+declare const process: { env: Record<string, string | undefined> };
+
 let started = false;
 
 export function initSentry(): void {
