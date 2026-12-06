@@ -124,5 +124,11 @@ export function setRefreshCookie(
 }
 
 export function clearRefreshCookie(res: Response): void {
-  res.clearCookie(REFRESH_COOKIE, { path: "/api/auth" });
+  // Must match the path the cookie was set with, or the browser keeps it.
+  res.clearCookie(REFRESH_COOKIE, {
+    httpOnly: true,
+    sameSite: "strict",
+    secure: env.NODE_ENV === "production",
+    path: "/",
+  });
 }

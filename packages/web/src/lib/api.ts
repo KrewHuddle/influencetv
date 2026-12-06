@@ -12,16 +12,9 @@ export const api: AxiosInstance = axios.create({
   withCredentials: true, // send httpOnly refresh cookie
 });
 
-// Attach access token.
-api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  const token = useAuthStore.getState().accessToken;
-  if (token) config.headers.Authorization = `Bearer ${token}`;
-  return config;
-});
-
 let refreshing: Promise<string | null> | null = null;
 
-async function refreshToken(): Promise<string | null> {
+async function requestNewToken(): Promise<string | null> {
   try {
     const res = await axios.post(
       `${API_URL}/api/auth/refresh`,
@@ -39,6 +32,26 @@ async function refreshToken(): Promise<string | null> {
   }
 }
 
+/**
+ * Trade the refresh cookie for an access token. Every caller shares one
+ * request: the refresh token is single-use, so the page-load session restore
+ * and the first API calls must not each spend it.
+ */
+export function refreshAccessToken(): Promise<string | null> {
+  refreshing ??= requestNewToken().finally(() => (refreshing = null));
+  return refreshing;
+}
+
+// Attach access token. A request made while the session is still being
+// restored (a reload fires the page's first calls straight away) waits for
+// that instead of going out signed-out and bouncing off a 401.
+api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+  let token = useAuthStore.getState().accessToken;
+  if (!token && refreshing) token = await refreshing;
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+
 api.interceptors.response.use(
   (r) => r,
   async (error: AxiosError) => {
@@ -53,8 +66,7 @@ api.interceptors.response.use(
     // 401 → try refresh once, then retry the original request.
     if (status === 401 && original && !original._retry) {
       original._retry = true;
-      refreshing ??= refreshToken().finally(() => (refreshing = null));
-      const token = await refreshing;
+      const token = await refreshAccessToken();
       if (token) {
         original.headers.Authorization = `Bearer ${token}`;
         return api(original);

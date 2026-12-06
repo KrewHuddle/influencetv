@@ -1,9 +1,7 @@
 "use client";
 import { useCallback } from "react";
-import { api, apiPost } from "@/lib/api";
-import { API_URL } from "@/lib/constants";
+import { api, apiPost, refreshAccessToken } from "@/lib/api";
 import { useAuthStore, type AuthUser } from "@/store/authStore";
-import axios from "axios";
 
 interface AuthPayload {
   user: AuthUser;
@@ -54,17 +52,11 @@ export async function bootstrapAuth(): Promise<void> {
   const { setAuth, clearAuth, setLoading } = useAuthStore.getState();
   setLoading(true);
   try {
-    const refresh = await axios.post(
-      `${API_URL}/api/auth/refresh`,
-      {},
-      { withCredentials: true }
-    );
-    const token = refresh.data?.data?.accessToken as string | undefined;
+    const token = await refreshAccessToken();
     if (!token) {
       clearAuth();
       return;
     }
-    useAuthStore.getState().setToken(token);
     const me = await api.get("/api/users/me");
     setAuth(me.data.data.user, token);
   } catch {
