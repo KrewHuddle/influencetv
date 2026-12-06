@@ -28,8 +28,13 @@ const old = parseEnv(OLD_ENV);
 const newKey = (process.env.NEW_SPACES_KEY ?? "").trim();
 const newSecret = (process.env.NEW_SPACES_SECRET ?? "").trim();
 if (!old.DO_SPACES_KEY || !old.DO_SPACES_SECRET) throw new Error(`No Spaces credentials in ${OLD_ENV}`);
-if (!/^[A-Z0-9]{16,}$/i.test(newKey) || newSecret.length < 30) {
-  console.error("STOP: the new access key / secret do not look right (copied in the wrong order?)");
+if (!/^\S{16,64}$/.test(newKey) || !/^\S{30,128}$/.test(newSecret)) {
+  // Report shape only — never the values.
+  console.error(
+    `STOP: the new key pair does not look right. Access key: ${newKey.length} characters` +
+      `${/\s/.test(newKey) ? " (contains spaces)" : ""}; secret: ${newSecret.length} characters` +
+      `${/\s/.test(newSecret) ? " (contains spaces)" : ""}. Expected about 20 and about 43.`
+  );
   process.exit(1);
 }
 if (newKey === old.DO_SPACES_KEY) {
