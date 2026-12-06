@@ -59,8 +59,12 @@ jobs:
 
   # Streaming droplet: nginx-rtmp config + the transcode/playout node workers
   # (these run here because ffmpeg + the RTMP server are local to this host).
+  # PAUSED after the Dec 2026 account migration: there is no streaming droplet
+  # until it is rebuilt. To resume, point DO_STREAMING_DROPLET_IP at the new
+  # droplet and set the repo variable STREAMING_DEPLOY_ENABLED to "true".
   deploy-streaming:
     needs: test
+    if: vars.STREAMING_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Update streaming droplet over SSH
