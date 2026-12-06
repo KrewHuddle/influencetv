@@ -1,5 +1,5 @@
 import { Router, type Router as ExpressRouter } from "express";
-import { query } from "../config/database";
+import { query, transaction } from "../config/database";
 import { redisClient } from "../config/redis";
 import { authenticate, clearUserCache } from "../middleware/auth";
 import { requireRole } from "../middleware/requireRole";
@@ -9,6 +9,7 @@ import { badRequest, notFound } from "../middleware/errorHandler";
 import { parsePagination, paginate } from "../utils/pagination";
 import { getIo, rooms } from "../sockets";
 import { cancelAuction } from "../services/HaggleEngine";
+import { addOrInviteToChannel, afterTeamChange, type TeamChange } from "../services/channelTeam";
 import type { AuthedRequest } from "../types";
 
 const router: ExpressRouter = Router();
@@ -101,7 +102,14 @@ router.get(
   "/channels",
   asyncHandler(async (_req, res) => {
     const { rows } = await query(
-      "SELECT id, name, slug, genre, status, viewer_count, requires_premium FROM channels ORDER BY name"
+      `SELECT c.id, c.name, c.slug, c.genre, c.status, c.viewer_count, c.requires_premium,
+              (SELECT string_agg(COALESCE(u.display_name, u.email), ', ' ORDER BY m.created_at)
+                 FROM channel_members m JOIN users u ON u.id = m.user_id
+                WHERE m.channel_id = c.id AND m.role = 'owner') AS owners,
+              (SELECT string_agg(i.email, ', ' ORDER BY i.created_at)
+                 FROM channel_invites i
+                WHERE i.channel_id = c.id AND i.role = 'owner') AS invited_owners
+       FROM channels c ORDER BY c.name`
     );
     ok(res, { channels: rows });
   })
@@ -122,6 +130,55 @@ router.post(
     );
     await logAudit(req, "channel.create", "channel", rows[0].id);
     ok(res, { id: rows[0].id }, 201);
+  })
+);
+
+// POST /api/admin/channels/onboard — create a channel and hand it to its owner
+// in one step. If the owner has no account yet they are emailed an invite and
+// become the owner automatically once they sign up and verify.
+router.post(
+  "/channels/onboard",
+  superOnly,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const b = (req.body ?? {}) as {
+      name?: string; slug?: string; genre?: string; description?: string;
+      requiresPremium?: boolean; ownerEmail?: string;
+    };
+    const name = (b.name ?? "").trim();
+    const ownerEmail = (b.ownerEmail ?? "").trim().toLowerCase();
+    if (name.length < 2) throw badRequest("Channel name required");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) throw badRequest("A valid owner email is required");
+    const slug = (b.slug?.trim() || name)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 100);
+    if (!slug) throw badRequest("Could not derive a web address from that name — set a slug");
+
+    let result: { id: string; change: TeamChange };
+    try {
+      result = await transaction(async (c) => {
+        const { rows } = await c.query<{ id: string }>(
+          `INSERT INTO channels (name, slug, genre, description, requires_premium, created_by, stream_key)
+           VALUES ($1,$2,$3,$4,$5,$6, encode(gen_random_bytes(32),'hex')) RETURNING id`,
+          [name, slug, b.genre?.trim() || null, b.description?.trim() || null, b.requiresPremium ?? false, req.user!.id]
+        );
+        const change = await addOrInviteToChannel(c, {
+          channelId: rows[0].id, email: ownerEmail, role: "owner", actorId: req.user!.id,
+        });
+        return { id: rows[0].id, change };
+      });
+    } catch (err) {
+      if ((err as { code?: string }).code === "23505") {
+        throw badRequest("That web address is already used by another channel", "SLUG_TAKEN");
+      }
+      throw err;
+    }
+    await afterTeamChange(result.change, { email: ownerEmail, role: "owner", channelName: name });
+    await logAudit(req, "channel.onboard", "channel", result.id, {
+      name, slug, ownerEmail, owner: result.change.status,
+    });
+    ok(res, { id: result.id, slug, owner: result.change.status, ownerEmail }, 201);
   })
 );
 

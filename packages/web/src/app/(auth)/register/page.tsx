@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
@@ -26,6 +26,11 @@ export default function RegisterPage() {
   const { toast } = useToast();
   const [displayName, setName] = useState("");
   const [email, setEmail] = useState("");
+  // Channel invites link here with ?email= so the invited address is prefilled.
+  useEffect(() => {
+    const invited = new URLSearchParams(window.location.search).get("email");
+    if (invited) setEmail(invited);
+  }, []);
   const [password, setPassword] = useState("");
   const [agree, setAgree] = useState(false);
   const [showPw, setShowPw] = useState(false);

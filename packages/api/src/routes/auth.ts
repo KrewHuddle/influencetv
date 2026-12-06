@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { claimChannelInvites } from "../services/channelTeam";
 import { Router, type Router as ExpressRouter } from "express";
 import bcrypt from "bcryptjs";
 import type { PoolClient } from "pg";
@@ -176,7 +177,12 @@ router.post(
 router.post(
   "/refresh",
   asyncHandler(async (req, res) => {
-    const token = req.cookies?.[REFRESH_COOKIE] as string | undefined;
+    // TV / native clients have no cookie jar: they send the refresh token in
+    // the body and get the rotated one back in the body. Browsers keep using
+    // the httpOnly cookie and never see the token in a response.
+    const bodyToken =
+      typeof req.body?.refreshToken === "string" ? (req.body.refreshToken as string) : undefined;
+    const token = bodyToken ?? (req.cookies?.[REFRESH_COOKIE] as string | undefined);
     if (!token) throw unauthorized("No refresh token");
 
     let payload;
@@ -216,14 +222,17 @@ router.post(
       );
     });
 
-    setRefreshCookie(res, rotated.refreshToken, rotated.expiresAt);
-    ok(res, {
-      accessToken: signAccessToken({
-        id: session.user_id,
-        role: session.role,
-        plan: session.subscription_plan,
-      }),
+    const accessToken = signAccessToken({
+      id: session.user_id,
+      role: session.role,
+      plan: session.subscription_plan,
     });
+    if (bodyToken) {
+      ok(res, { accessToken, refreshToken: rotated.refreshToken });
+    } else {
+      setRefreshCookie(res, rotated.refreshToken, rotated.expiresAt);
+      ok(res, { accessToken });
+    }
     void payload;
   })
 );
@@ -248,8 +257,8 @@ router.get(
     const token = req.query.token as string | undefined;
     if (!token) throw badRequest("Missing token");
 
-    const { rows } = await query<{ id: string; email_verification_expires_at: Date }>(
-      `SELECT id, email_verification_expires_at FROM users
+    const { rows } = await query<{ id: string; email: string; email_verification_expires_at: Date }>(
+      `SELECT id, email, email_verification_expires_at FROM users
        WHERE email_verification_token = $1`,
       [token]
     );
@@ -265,6 +274,8 @@ router.get(
       [user.id]
     );
     await clearUserCache(user.id);
+    // The address is now proven — hand over any channel seats waiting for it.
+    await claimChannelInvites(user.id, user.email).catch(() => undefined);
     ok(res, { verified: true });
   })
 );
@@ -438,6 +449,9 @@ router.get(
       );
       return { u, session };
     });
+
+    // Google has verified the address — hand over any channel seats waiting for it.
+    await claimChannelInvites(user.u.id, user.u.email).catch(() => undefined);
 
     setRefreshCookie(res, user.session.refreshToken, user.session.expiresAt);
     const accessToken = signAccessToken({

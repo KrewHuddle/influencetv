@@ -2,15 +2,23 @@ import { Router, type Router as ExpressRouter } from "express";
 import { query, transaction } from "../config/database";
 import { redisClient } from "../config/redis";
 import { authenticate } from "../middleware/auth";
-import { requireRole } from "../middleware/requireRole";
+import {
+  filterToChannelLibrary,
+  getChannelAccess,
+  isUuid,
+  requireChannelAccess,
+  type ChannelScopedRequest,
+} from "../middleware/channelAccess";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
-import { badRequest, notFound } from "../middleware/errorHandler";
+import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
 import { getIo, rooms } from "../sockets";
 import type { AuthedRequest } from "../types";
 
 const router: ExpressRouter = Router();
-const schedulerRoles = requireRole("channel_manager", "super_admin");
+// Who may program a channel: network staff (any channel, any video) or a
+// member of that channel's team (their channel, their team's uploads only).
+const channelScheduler = requireChannelAccess();
 
 // GET /api/channels/:channelId/schedule?date=YYYY-MM-DD
 router.get(
@@ -32,12 +40,12 @@ router.get(
   })
 );
 
-// POST /api/channels/:channelId/schedule (channel_manager, super_admin)
+// POST /api/channels/:channelId/schedule (network staff or channel team)
 router.post(
   "/channels/:channelId/schedule",
   authenticate,
-  schedulerRoles,
-  asyncHandler(async (req: AuthedRequest, res) => {
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
     const channelId = req.params.channelId;
     const { videoId, startTime, endTime, title, isAdBreak, adPodId } = req.body as {
       videoId?: string;
@@ -55,6 +63,16 @@ router.post(
     }
     if (new Date(endTime) <= new Date(startTime)) {
       throw badRequest("endTime must be after startTime");
+    }
+    const staff = req.channelAccess === "staff";
+    // Ad pods are network inventory; a channel team can place a break but
+    // not choose what fills it.
+    if (adPodId && !staff) throw forbidden("Only network staff can assign an ad pod");
+    if (videoId && !staff) {
+      const mine = await filterToChannelLibrary(channelId, [videoId]);
+      if (!mine.has(videoId)) {
+        throw forbidden("That video isn't in this channel's library");
+      }
     }
 
     // An ad break has no video (the playout engine fills it from ad campaigns).
@@ -97,14 +115,14 @@ router.post(
   })
 );
 
-// POST /api/channels/:channelId/schedule/auto-fill (channel_manager, super_admin)
+// POST /api/channels/:channelId/schedule/auto-fill (network staff or channel team)
 // Fill a time window with a playlist: videos placed back-to-back, skipping
 // around existing blocks. Optional loop, shuffle, and periodic ad breaks.
 router.post(
   "/channels/:channelId/schedule/auto-fill",
   authenticate,
-  schedulerRoles,
-  asyncHandler(async (req: AuthedRequest, res) => {
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
     const channelId = req.params.channelId;
     const {
       videoIds,
@@ -124,7 +142,7 @@ router.post(
       adBreakDurationSeconds?: number;
     };
 
-    if (!Array.isArray(videoIds) || videoIds.length === 0)
+    if (!Array.isArray(videoIds) || videoIds.length === 0 || !videoIds.every(isUuid))
       throw badRequest("videoIds required");
     const start = new Date(startTime).getTime();
     const end = new Date(endTime).getTime();
@@ -137,7 +155,12 @@ router.post(
        WHERE id = ANY($1::uuid[]) AND status = 'ready'`,
       [videoIds]
     );
-    const byId = new Map(vres.rows.map((v) => [v.id, v]));
+    // A channel team may only program its own uploads.
+    const allowed =
+      req.channelAccess === "staff" ? null : await filterToChannelLibrary(channelId, videoIds);
+    const byId = new Map(
+      vres.rows.filter((v) => !allowed || allowed.has(v.id)).map((v) => [v.id, v])
+    );
     let playlist = videoIds
       .map((id) => byId.get(id))
       .filter((v): v is NonNullable<typeof v> => Boolean(v && v.duration_seconds));
@@ -251,11 +274,21 @@ router.post(
 router.delete(
   "/schedule/:itemId",
   authenticate,
-  schedulerRoles,
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const itemId = req.params.itemId;
+    if (!isUuid(itemId)) throw badRequest("Not found or already started", "CANNOT_DELETE");
+    // The item decides which channel's access applies.
+    const item = await query<{ channel_id: string }>(
+      "SELECT channel_id FROM schedule WHERE id = $1",
+      [itemId]
+    );
+    if (!item.rows[0]) throw badRequest("Not found or already started", "CANNOT_DELETE");
+    const access = await getChannelAccess(req.user!, item.rows[0].channel_id);
+    if (!access) throw forbidden("You don't manage this channel");
+
     const result = await query(
       "DELETE FROM schedule WHERE id = $1 AND start_time > NOW()",
-      [req.params.itemId]
+      [itemId]
     );
     if (!result.rowCount) {
       throw badRequest("Not found or already started", "CANNOT_DELETE");
