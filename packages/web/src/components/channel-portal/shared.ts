@@ -23,6 +23,29 @@ export interface LibraryVideo {
   thumbnail_url: string | null;
   uploaded_by: string | null;
   created_at: string;
+  /** Set for titles imported from YouTube (played through YouTube's player). */
+  youtube_video_id?: string | null;
+  youtube_channel_title?: string | null;
+}
+
+/** One video found at a pasted YouTube link. */
+export interface YouTubeCandidate {
+  youtubeVideoId: string;
+  title: string;
+  channelTitle: string | null;
+  thumbnailUrl: string | null;
+  durationSeconds: number | null;
+  embeddable: boolean;
+  reason?: string;
+  alreadyInLibrary: boolean;
+}
+
+export interface YouTubeLookupResult {
+  kind: "video" | "playlist" | "channel";
+  sourceTitle: string | null;
+  videos: YouTubeCandidate[];
+  truncated: boolean;
+  needsDuration: boolean;
 }
 
 /**

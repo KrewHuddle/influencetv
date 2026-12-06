@@ -116,6 +116,7 @@ router.get(
     const { rows } = await query(
       `SELECT v.id, v.title, v.description, v.hls_url, v.thumbnail_url,
               v.duration_seconds, v.view_count, v.like_count, v.genre, v.type,
+              v.youtube_video_id, v.youtube_channel_title,
               v.is_premium, v.is_patron_exclusive, v.patron_tier_id,
               v.published_at, v.created_at,
               u.id AS creator_id, u.display_name AS creator_name,

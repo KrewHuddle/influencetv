@@ -34,7 +34,7 @@ export function BrowseScreen({ navigation }: Props) {
     busy.current = true;
     try {
       const d = await api.get<{ items: VideoSummary[] }>(
-        `/api/browse?sort=${sortKey}&page=${pageNo}&limit=${PAGE_SIZE}`
+        `/api/browse?sort=${sortKey}&page=${pageNo}&limit=${PAGE_SIZE}&playable=native`
       );
       if (gen !== generation.current) return;
       const items = d.items ?? [];

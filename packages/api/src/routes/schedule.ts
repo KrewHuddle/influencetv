@@ -27,7 +27,8 @@ router.get(
     const date = (req.query.date as string) ?? new Date().toISOString().slice(0, 10);
     const { rows } = await query(
       `SELECT s.id, s.title, s.start_time, s.end_time, s.is_filler, s.is_ad_break,
-              v.id AS video_id, v.title AS video_title, v.thumbnail_url, v.duration_seconds
+              v.id AS video_id, v.title AS video_title, v.thumbnail_url, v.duration_seconds,
+              v.youtube_video_id
        FROM schedule s
        LEFT JOIN videos v ON v.id = s.video_id
        WHERE s.channel_id = $1
@@ -297,40 +298,49 @@ router.delete(
   })
 );
 
-// GET /api/channels/:channelId/now-playing (public) — Redis first, DB fallback.
+// GET /api/channels/:channelId/now-playing (public) — what is on right now.
 router.get(
   "/channels/:channelId/now-playing",
   asyncHandler(async (req, res) => {
     const channelId = req.params.channelId;
-    const cached = await redisClient.get(`nowplaying:${channelId}`);
-    if (cached) {
-      ok(res, { item: JSON.parse(cached) });
-      return;
-    }
 
+    // The schedule is the source of truth for what is on. A YouTube slot never
+    // reaches the playout stream (it airs a slate), so it is answered from the
+    // schedule and the viewer's player switches to YouTube at the right offset.
     const { rows } = await query<{
       title: string;
       hls_url: string | null;
       thumbnail_url: string | null;
+      youtube_video_id: string | null;
       start_time: Date;
       end_time: Date;
     }>(
-      `SELECT s.title, v.hls_url, v.thumbnail_url, s.start_time, s.end_time
+      `SELECT s.title, v.hls_url, v.thumbnail_url, s.start_time, s.end_time,
+              CASE WHEN v.status = 'ready' THEN v.youtube_video_id END AS youtube_video_id
        FROM schedule s LEFT JOIN videos v ON v.id = s.video_id
        WHERE s.channel_id = $1 AND s.start_time <= NOW() AND s.end_time > NOW()
        ORDER BY s.start_time ASC LIMIT 1`,
       [channelId]
     );
-    if (!rows[0]) {
+    const row = rows[0];
+
+    if (!row?.youtube_video_id) {
+      const cached = await redisClient.get(`nowplaying:${channelId}`);
+      if (cached) {
+        ok(res, { item: JSON.parse(cached) });
+        return;
+      }
+    }
+    if (!row) {
       ok(res, { item: null });
       return;
     }
-    const row = rows[0];
     const now = Date.now();
     const item = {
       title: row.title,
       hlsUrl: row.hls_url,
       thumbnail: row.thumbnail_url,
+      youtubeVideoId: row.youtube_video_id,
       elapsedSeconds: Math.max(0, Math.floor((now - new Date(row.start_time).getTime()) / 1000)),
       remainingSeconds: Math.max(0, Math.floor((new Date(row.end_time).getTime() - now) / 1000)),
     };

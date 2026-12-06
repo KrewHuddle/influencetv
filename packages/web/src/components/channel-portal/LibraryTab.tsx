@@ -1,10 +1,13 @@
 "use client";
+import { useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
-import { swrFetcher } from "@/lib/api";
+import { api, swrFetcher } from "@/lib/api";
 import { Badge } from "@/components/ui/Badge";
-import { buttonClasses } from "@/components/ui/Button";
-import { formatLength, type LibraryVideo } from "./shared";
+import { Button, buttonClasses } from "@/components/ui/Button";
+import { useToast } from "@/components/ui/Toast";
+import { apiError, formatLength, type LibraryVideo } from "./shared";
+import { YouTubeImport } from "./YouTubeImport";
 
 const STATUS: Record<
   LibraryVideo["status"],
@@ -18,24 +21,52 @@ const STATUS: Record<
 };
 
 export function LibraryTab({ channelId }: { channelId: string }) {
-  const { data, isLoading } = useSWR<{ items: LibraryVideo[]; total: number }>(
+  const { toast } = useToast();
+  const [importOpen, setImportOpen] = useState(false);
+  const { data, isLoading, mutate } = useSWR<{ items: LibraryVideo[]; total: number }>(
     `/api/portal/channels/${channelId}/library?limit=100`,
     swrFetcher,
     // Processing finishes on its own; keep the list current without a reload.
     { shouldRetryOnError: false, refreshInterval: 20_000 }
   );
-  const videos = data?.items ?? [];
+  // A removed YouTube title stays in the table as "rejected"; hide those.
+  const videos = (data?.items ?? []).filter(
+    (v) => !(v.youtube_video_id && v.status === "rejected")
+  );
+
+  const removeYouTube = async (v: LibraryVideo) => {
+    try {
+      await api.delete(`/api/portal/channels/${channelId}/youtube/${v.id}`);
+      toast({ title: "Removed from library" });
+      void mutate();
+    } catch (err) {
+      toast({ title: "Couldn\u2019t remove it", description: apiError(err, "Try again."), variant: "error" });
+    }
+  };
 
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-[12px] text-itv-muted">
-          Everything your team has uploaded. Only videos marked ready can be scheduled.
+          Everything your team has uploaded or added from YouTube. Only videos marked ready can be
+          scheduled.
         </p>
-        <Link href="/studio/upload" className={buttonClasses("primary", "sm")}>
-          Upload video
-        </Link>
+        <div className="flex items-center gap-2">
+          <Button variant="subtle" size="sm" onClick={() => setImportOpen(true)}>
+            Add from YouTube
+          </Button>
+          <Link href="/studio/upload" className={buttonClasses("primary", "sm")}>
+            Upload video
+          </Link>
+        </div>
       </div>
+
+      <YouTubeImport
+        channelId={channelId}
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImported={() => void mutate()}
+      />
 
       <div className="border border-itv-border">
         {videos.map((v) => {
@@ -54,7 +85,12 @@ export function LibraryTab({ channelId }: { channelId: string }) {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{v.title ?? "Untitled"}</p>
                 <p className="text-[12px] text-itv-muted">
-                  {[formatLength(v.duration_seconds), v.uploaded_by && `by ${v.uploaded_by}`]
+                  {[
+                    formatLength(v.duration_seconds),
+                    v.youtube_video_id
+                      ? `YouTube${v.youtube_channel_title ? ` · ${v.youtube_channel_title}` : ""}`
+                      : v.uploaded_by && `by ${v.uploaded_by}`,
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
@@ -63,12 +99,21 @@ export function LibraryTab({ channelId }: { channelId: string }) {
                 ) : null}
               </div>
               <Badge tone={s.tone}>{s.label}</Badge>
+              {v.youtube_video_id ? (
+                <button
+                  type="button"
+                  onClick={() => void removeYouTube(v)}
+                  className="text-[12px] text-itv-muted hover:text-itv-live"
+                >
+                  Remove
+                </button>
+              ) : null}
             </div>
           );
         })}
         {!videos.length && (
           <p className="p-4 text-sm text-itv-muted">
-            {isLoading ? "Loading…" : "No uploads yet. Upload your first video to start programming."}
+            {isLoading ? "Loading…" : "Nothing here yet. Upload a video or add one from YouTube to start programming."}
           </p>
         )}
       </div>

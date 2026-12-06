@@ -12,7 +12,7 @@ const SORTS: Record<string, string> = {
   trending: "(v.view_count + v.like_count * 3) DESC, v.created_at DESC",
 };
 
-// GET /api/browse?sort=&genre=&category=&q=&page=&limit=
+// GET /api/browse?sort=&genre=&category=&q=&playable=&page=&limit=
 // Public catalogue of ready videos, joined to their creator.
 router.get(
   "/",
@@ -24,6 +24,10 @@ router.get(
 
     const where: string[] = ["v.status = 'ready'"];
     const params: unknown[] = [];
+
+    // Clients that can't show YouTube's player (the TV app) ask for titles
+    // they can play natively: ?playable=native
+    if (req.query.playable === "native") where.push("v.youtube_video_id IS NULL");
 
     if (genre && genre.toLowerCase() !== "all") {
       params.push(genre);
@@ -44,7 +48,7 @@ router.get(
     const { rows } = await query(
       `SELECT
          v.id, v.title, v.thumbnail_url, v.duration_seconds, v.view_count,
-         v.genre, v.type,
+         v.genre, v.type, v.youtube_video_id,
          v.is_patron_exclusive AS is_patron,
          v.is_premium,
          u.display_name AS creator_name,

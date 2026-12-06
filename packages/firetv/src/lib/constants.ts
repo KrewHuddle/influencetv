@@ -1,8 +1,8 @@
 // The API is served from the main domain (nginx routes /api and /socket.io);
 // there is no api. subdomain in DNS.
-export const API_URL = "https://influencetvnetwork.com";
-export const WS_URL = "https://influencetvnetwork.com";
-export const ACTIVATE_URL = "https://influencetvnetwork.com/activate";
+export const API_URL = "https://app.influencetvnetwork.com";
+export const WS_URL = "https://app.influencetvnetwork.com";
+export const ACTIVATE_URL = "https://app.influencetvnetwork.com/activate";
 
 // "Lemon Signal" — hex equivalents of the web theme tokens in
 // packages/web/src/app/globals.css (React Native has no oklch()).
