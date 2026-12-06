@@ -44,16 +44,18 @@ for (const [Bucket, CORSRules] of Object.entries(rules)) {
   console.log(`${Bucket}: ${back.CORSRules.length} CORS rule set (${back.CORSRules[0].AllowedMethods.join(", ")})`);
 }
 
-// Raw uploads are temporary: the transcoder turns them into HLS + a mezzanine
-// copy elsewhere. Matches the old bucket's documented 24-hour expiry.
+// Only clean up abandoned (never-completed) multipart uploads. The old bucket
+// reportedly expired raw uploads after 24 hours, but that rule could not be
+// read back, and playout can still fall back to a raw upload for a video with
+// no mezzanine copy — so nothing here deletes a completed file.
 const uploads = env.DO_SPACES_UPLOADS_BUCKET;
 await s3.send(new PutBucketLifecycleConfigurationCommand({
   Bucket: uploads,
   LifecycleConfiguration: { Rules: [{
-    ID: "expire-raw-uploads", Status: "Enabled", Filter: { Prefix: "" },
-    Expiration: { Days: 1 }, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
+    ID: "abort-incomplete-multipart", Status: "Enabled", Filter: { Prefix: "" },
+    AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 },
   }] },
 }));
 const lc = await s3.send(new GetBucketLifecycleConfigurationCommand({ Bucket: uploads }));
-console.log(`${uploads}: lifecycle set, files expire after ${lc.Rules[0].Expiration.Days} day`);
+console.log(`${uploads}: ${lc.Rules.length} lifecycle rule set (abandoned uploads cleaned after 7 days; no files expire)`);
 console.log("RULES OK");
