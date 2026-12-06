@@ -1,6 +1,7 @@
-// Point these at your deployed API for release builds.
-export const API_URL = "https://api.influencetvnetwork.com";
-export const WS_URL = "https://api.influencetvnetwork.com";
+// The API is served from the main domain (nginx routes /api and /socket.io);
+// there is no api. subdomain in DNS.
+export const API_URL = "https://influencetvnetwork.com";
+export const WS_URL = "https://influencetvnetwork.com";
 export const ACTIVATE_URL = "https://influencetvnetwork.com/activate";
 
 // "Lemon Signal" — hex equivalents of the web theme tokens in
