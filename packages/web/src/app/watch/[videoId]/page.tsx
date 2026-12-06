@@ -4,6 +4,7 @@ import useSWR from "swr";
 import { ShoppingBag, X } from "lucide-react";
 import { swrFetcher } from "@/lib/api";
 import { VideoPlayer } from "@/components/video/VideoPlayer";
+import { YouTubePlayer } from "@/components/video/YouTubePlayer";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Spinner";
 import { useToast } from "@/components/ui/Toast";
@@ -15,6 +16,8 @@ interface Video {
   title: string;
   description?: string | null;
   hls_url: string | null;
+  youtube_video_id?: string | null;
+  youtube_channel_title?: string | null;
   thumbnail_url?: string | null;
   creator_name?: string | null;
   view_count?: number | null;
@@ -75,6 +78,8 @@ export default function WatchPage({ params }: { params: { videoId: string } }) {
       <div className="relative">
         {isLoading ? (
           <Skeleton className="aspect-video w-full" />
+        ) : video?.youtube_video_id ? (
+          <YouTubePlayer youtubeVideoId={video.youtube_video_id} title={video.title} />
         ) : video?.hls_url ? (
           <VideoPlayer hlsUrl={video.hls_url} posterUrl={video.thumbnail_url ?? undefined} autoPlay={false} vodVideoId={video.id} onTimeUpdate={setT} />
         ) : (
@@ -100,7 +105,7 @@ export default function WatchPage({ params }: { params: { videoId: string } }) {
 
       <div className="mt-4">
         <h1 className="text-2xl font-black">{video?.title ?? "Untitled"}</h1>
-        <p className="mt-1 text-sm text-itv-muted">{video?.creator_name ?? "Influence TV"} · {formatCount(video?.view_count)} views</p>
+        <p className="mt-1 text-sm text-itv-muted">{video?.youtube_channel_title ?? video?.creator_name ?? "Influence TV"} · {formatCount(video?.view_count)} views{video?.youtube_video_id ? " · via YouTube" : ""}</p>
         <div className="mt-3 flex gap-2">
           <Button variant="ghost" className="text-xs" onClick={shareVideo}>Share</Button>
         </div>

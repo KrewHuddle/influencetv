@@ -5,6 +5,7 @@ import { swrFetcher } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Spinner";
 import { VideoPlayer } from "@/components/video/VideoPlayer";
+import { YouTubePlayer } from "@/components/video/YouTubePlayer";
 import { ProductOverlay } from "@/components/shop/ProductOverlay";
 import { HaggleOverlay } from "@/components/shop/HaggleOverlay";
 import { useTuneIn } from "@/hooks/useTuneIn";
@@ -51,6 +52,16 @@ export default function ChannelPlayerPage({
                 Retry
               </Button>
             </div>
+          ) : currentItem?.youtubeVideoId ? (
+            // This slot is a YouTube title: it plays from YouTube, joined at
+            // the point the channel has reached.
+            <YouTubePlayer
+              youtubeVideoId={currentItem.youtubeVideoId}
+              title={currentItem.title}
+              startOffset={elapsedSeconds}
+              autoPlay
+              linear
+            />
           ) : channel?.hls_output_url ? (
             <VideoPlayer hlsUrl={channel.hls_output_url} startOffset={elapsedSeconds} />
           ) : (

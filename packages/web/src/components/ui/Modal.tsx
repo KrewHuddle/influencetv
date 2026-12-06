@@ -23,7 +23,9 @@ export function Modal({
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm" />
         <Dialog.Content
           className={cn(
-            "fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-lg -translate-x-1/2 -translate-y-1/2",
+            // Centred with auto margins, not a translate: the entrance
+            // animation ends on `transform: none`, which would cancel one.
+            "fixed inset-0 z-50 m-auto h-fit max-h-[90vh] w-[92vw] max-w-lg overflow-y-auto",
             "rounded-xl border border-itv-border bg-itv-surface p-6 shadow-card focus:outline-none",
             "data-[state=open]:animate-rise",
             className

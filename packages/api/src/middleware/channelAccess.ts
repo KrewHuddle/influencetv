@@ -67,7 +67,8 @@ export function requireChannelAccess(opts: { param?: string; ownerOnly?: boolean
 }
 
 /**
- * The channel's library: videos uploaded by any member of the channel.
+ * The channel's library: videos uploaded by any member of the channel, plus
+ * titles added to the channel directly (YouTube imports).
  * Returns the subset of `videoIds` that belong to it.
  */
 export async function filterToChannelLibrary(
@@ -78,8 +79,10 @@ export async function filterToChannelLibrary(
   if (ids.length === 0) return new Set();
   const { rows } = await query<{ id: string }>(
     `SELECT v.id FROM videos v
-     JOIN channel_members m ON m.user_id = v.creator_id AND m.channel_id = $1
-     WHERE v.id = ANY($2::uuid[])`,
+     WHERE v.id = ANY($2::uuid[])
+       AND (v.channel_id = $1 OR EXISTS (
+              SELECT 1 FROM channel_members m
+              WHERE m.user_id = v.creator_id AND m.channel_id = $1))`,
     [channelId, ids]
   );
   return new Set(rows.map((r) => r.id));

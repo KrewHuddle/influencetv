@@ -14,6 +14,12 @@ import { paginate, parsePagination } from "../utils/pagination";
 import { ok } from "../utils/response";
 import { validateBody } from "../utils/validate";
 import { addOrInviteToChannel, afterTeamChange } from "../services/channelTeam";
+import {
+  hasYouTubeApiKey,
+  isYouTubeVideoId,
+  lookupYouTubeLink,
+  resolveForImport,
+} from "../services/youtube";
 import type { AuthedRequest } from "../types";
 
 /**
@@ -162,12 +168,15 @@ router.get(
       : null;
 
     const where = `FROM videos v
-       JOIN channel_members m ON m.user_id = v.creator_id AND m.channel_id = $1
-       WHERE ($2::video_status IS NULL OR v.status = $2::video_status)`;
+       WHERE (v.channel_id = $1 OR EXISTS (
+                SELECT 1 FROM channel_members m
+                WHERE m.user_id = v.creator_id AND m.channel_id = $1))
+         AND ($2::video_status IS NULL OR v.status = $2::video_status)`;
     const [items, total] = await Promise.all([
       query(
         `SELECT v.id, v.title, v.status, v.rejection_reason, v.duration_seconds,
                 v.thumbnail_url, v.type, v.created_at,
+                v.youtube_video_id, v.youtube_channel_title,
                 u.display_name AS uploaded_by
          ${where.replace("WHERE", "JOIN users u ON u.id = v.creator_id WHERE")}
          ORDER BY v.created_at DESC LIMIT $3 OFFSET $4`,
@@ -176,6 +185,135 @@ router.get(
       query<{ n: string }>(`SELECT COUNT(*) AS n ${where}`, [req.params.channelId, status]),
     ]);
     ok(res, paginate(items.rows, Number(total.rows[0].n), { page, limit, offset }));
+  })
+);
+
+// ─────────────────────── YouTube import ───────────────────────
+// A YouTube video joins the library as a normal title that plays through
+// YouTube's embedded player. See migrations/020 and services/youtube.ts.
+
+const youtubeLookupSchema = z.object({ url: z.string().trim().min(5).max(500) }).strict();
+
+// POST /api/portal/channels/:channelId/youtube/lookup — what a pasted link
+// points at: one video, or the videos in a playlist / on a channel.
+router.post(
+  "/channels/:channelId/youtube/lookup",
+  anyMember,
+  validateBody(youtubeLookupSchema),
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const { url } = req.body as z.infer<typeof youtubeLookupSchema>;
+    const found = await lookupYouTubeLink(url);
+    const { rows } = await query<{ youtube_video_id: string }>(
+      `SELECT youtube_video_id FROM videos
+       WHERE channel_id = $1 AND youtube_video_id = ANY($2::text[]) AND status = 'ready'`,
+      [req.params.channelId, found.videos.map((v) => v.youtubeVideoId)]
+    );
+    const have = new Set(rows.map((r) => r.youtube_video_id));
+    ok(res, {
+      ...found,
+      // Without a key YouTube gives no running time, so the importer types it.
+      needsDuration: !hasYouTubeApiKey(),
+      videos: found.videos.map((v) => ({ ...v, alreadyInLibrary: have.has(v.youtubeVideoId) })),
+    });
+  })
+);
+
+const youtubeImportSchema = z
+  .object({
+    videos: z
+      .array(
+        z
+          .object({
+            youtubeVideoId: z.string().refine(isYouTubeVideoId, "Invalid YouTube video id"),
+            // Only used when the server has no API key to look the length up.
+            durationSeconds: z.number().int().min(1).max(12 * 3600).optional(),
+          })
+          .strict()
+      )
+      .min(1)
+      .max(200),
+  })
+  .strict();
+
+// POST /api/portal/channels/:channelId/youtube/import — add the chosen videos
+// to this channel's library. Titles, thumbnails and lengths come from YouTube,
+// not from the request.
+router.post(
+  "/channels/:channelId/youtube/import",
+  anyMember,
+  validateBody(youtubeImportSchema),
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const channelId = req.params.channelId;
+    const { videos } = req.body as z.infer<typeof youtubeImportSchema>;
+    const typedDuration = new Map(videos.map((v) => [v.youtubeVideoId, v.durationSeconds]));
+    const resolved = await resolveForImport(videos.map((v) => v.youtubeVideoId));
+
+    const imported: string[] = [];
+    const skipped: Array<{ youtubeVideoId: string; title: string; reason: string }> = [];
+
+    for (const v of resolved) {
+      const duration = v.durationSeconds ?? typedDuration.get(v.youtubeVideoId) ?? null;
+      if (!v.embeddable) {
+        skipped.push({ youtubeVideoId: v.youtubeVideoId, title: v.title, reason: v.reason ?? "Can't be played here" });
+        continue;
+      }
+      if (!duration) {
+        skipped.push({ youtubeVideoId: v.youtubeVideoId, title: v.title, reason: "Length is required" });
+        continue;
+      }
+      // A title removed earlier (status 'rejected') is brought back, not duplicated.
+      const { rows } = await query<{ id: string; inserted: boolean }>(
+        `INSERT INTO videos
+           (creator_id, channel_id, title, type, status, duration_seconds, thumbnail_url,
+            youtube_video_id, youtube_channel_title, published_at)
+         VALUES ($1,$2,$3,'youtube_embed','ready',$4,$5,$6,$7,NOW())
+         ON CONFLICT (channel_id, youtube_video_id) WHERE youtube_video_id IS NOT NULL
+         DO UPDATE SET status = 'ready', rejection_reason = NULL, title = EXCLUDED.title,
+                       duration_seconds = EXCLUDED.duration_seconds,
+                       thumbnail_url = EXCLUDED.thumbnail_url, updated_at = NOW()
+           WHERE videos.status <> 'ready'
+         RETURNING id, (xmax = 0) AS inserted`,
+        [
+          req.user!.id, channelId, v.title.slice(0, 500), duration, v.thumbnailUrl,
+          v.youtubeVideoId, v.channelTitle?.slice(0, 255) ?? null,
+        ]
+      );
+      if (rows[0]) imported.push(rows[0].id);
+      else skipped.push({ youtubeVideoId: v.youtubeVideoId, title: v.title, reason: "Already in your library" });
+    }
+
+    const missing = videos.length - resolved.length;
+    if (imported.length > 0) {
+      await audit(req, "portal.youtube.import", channelId, { count: imported.length });
+    }
+    ok(res, { imported: imported.length, videoIds: imported, skipped, notFound: Math.max(0, missing) });
+  })
+);
+
+// DELETE /api/portal/channels/:channelId/youtube/:videoId — take a YouTube
+// title out of the library. Anything still scheduled keeps its slot and airs
+// as a slate, so removal is refused while it has upcoming airings.
+router.delete(
+  "/channels/:channelId/youtube/:videoId",
+  anyMember,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const { channelId, videoId } = req.params;
+    if (!isUuid(videoId)) throw badRequest("Invalid video id");
+    const upcoming = await query(
+      "SELECT 1 FROM schedule WHERE video_id = $1 AND end_time > NOW() LIMIT 1",
+      [videoId]
+    );
+    if (upcoming.rows[0]) {
+      throw badRequest("This video is on the schedule. Remove those airings first.");
+    }
+    const { rowCount } = await query(
+      `UPDATE videos SET status = 'rejected', rejection_reason = 'removed from library', updated_at = NOW()
+       WHERE id = $1 AND channel_id = $2 AND youtube_video_id IS NOT NULL AND status = 'ready'`,
+      [videoId, channelId]
+    );
+    if (!rowCount) throw notFound("Video not found");
+    await audit(req, "portal.youtube.remove", channelId, { videoId });
+    ok(res, { success: true });
   })
 );
 

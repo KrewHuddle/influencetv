@@ -25,8 +25,8 @@ export function HomeScreen({ navigation }: Props) {
   const load = useCallback(async () => {
     const [ch, nw, tr] = await Promise.allSettled([
       api.get<{ channels: Channel[] }>("/api/channels"),
-      api.get<{ items: VideoSummary[] }>("/api/browse?sort=new&limit=20"),
-      api.get<{ items: VideoSummary[] }>("/api/browse?sort=trending&limit=20"),
+      api.get<{ items: VideoSummary[] }>("/api/browse?sort=new&limit=20&playable=native"),
+      api.get<{ items: VideoSummary[] }>("/api/browse?sort=trending&limit=20&playable=native"),
     ]);
     if (ch.status === "fulfilled") setChannels(ch.value.channels ?? []);
     if (nw.status === "fulfilled") setFresh(nw.value.items ?? []);
