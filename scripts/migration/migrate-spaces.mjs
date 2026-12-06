@@ -40,7 +40,11 @@ if (newKey === old.DO_SPACES_KEY) {
 const endpoint = old.DO_SPACES_ENDPOINT || "https://nyc3.digitaloceanspaces.com";
 const region = old.DO_SPACES_REGION || "nyc3";
 const mk = (accessKeyId, secretAccessKey) =>
-  new S3Client({ endpoint, region, forcePathStyle: false, credentials: { accessKeyId, secretAccessKey } });
+  new S3Client({
+    endpoint, region, forcePathStyle: false, credentials: { accessKeyId, secretAccessKey },
+    // Newer SDKs add streaming checksums by default, which Spaces can reject.
+    requestChecksumCalculation: "WHEN_REQUIRED", responseChecksumValidation: "WHEN_REQUIRED",
+  });
 const src = mk(old.DO_SPACES_KEY, old.DO_SPACES_SECRET);
 const dst = mk(newKey, newSecret);
 
