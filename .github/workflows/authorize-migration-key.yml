@@ -1,0 +1,40 @@
+name: Authorize migration SSH key (one-time)
+
+# One-time job for the DigitalOcean account migration: authorizes the new
+# deploy key on the two existing servers so data can be copied off them.
+# Runs only from this throwaway branch, which is deleted afterwards.
+on:
+  push:
+    branches: [ops/authorize-migration-key]
+
+permissions: {}
+
+jobs:
+  authorize:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            host_secret: DO_API_DROPLET_IP
+          - name: streaming
+            host_secret: DO_STREAMING_DROPLET_IP
+    steps:
+      - name: Add public key to authorized_keys (${{ matrix.name }})
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets[matrix.host_secret] }}
+          username: root
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            set -eu
+            KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL0ae92EiYyUsdorIoZ2I9WUx9pMj2WpyuJ8SdjZGFmz influencetv-deploy'
+            mkdir -p ~/.ssh && chmod 700 ~/.ssh
+            touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+            if grep -qF "$KEY" ~/.ssh/authorized_keys; then
+              echo "key already authorized"
+            else
+              echo "$KEY" >> ~/.ssh/authorized_keys
+              echo "key added"
+            fi
