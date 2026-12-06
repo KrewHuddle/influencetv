@@ -26,3 +26,14 @@ pnpm-debug.log*
 *.tsbuildinfo
 
 /tmp/apex-*
+
+# React Native / Android (packages/firetv)
+packages/firetv/android/.gradle/
+packages/firetv/android/build/
+packages/firetv/android/app/build/
+packages/firetv/android/app/.cxx/
+packages/firetv/android/local.properties
+packages/firetv/android/app/src/main/assets/index.android.bundle
+*.keystore
+!debug.keystore
+*.jks

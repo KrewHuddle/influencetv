@@ -2,8 +2,8 @@ import React from "react";
 import { NavigationContainer } from "@react-navigation/native";
 import { createStackNavigator } from "@react-navigation/stack";
 import { useAuthStore } from "../store/authStore";
+import { COLORS } from "../lib/constants";
 import { SplashScreen } from "../screens/SplashScreen";
-import { LoginOptionsScreen } from "../screens/LoginOptionsScreen";
 import { CodeLoginScreen } from "../screens/CodeLoginScreen";
 import { HomeScreen } from "../screens/HomeScreen";
 import { LiveTVScreen } from "../screens/LiveTVScreen";
@@ -14,7 +14,6 @@ import { AccountScreen } from "../screens/AccountScreen";
 
 export type RootStackParamList = {
   Splash: undefined;
-  LoginOptions: undefined;
   CodeLogin: undefined;
   Home: undefined;
   LiveTV: undefined;
@@ -26,22 +25,23 @@ export type RootStackParamList = {
 
 const Stack = createStackNavigator<RootStackParamList>();
 
+// Watching never requires an account — channels, the guide and the catalogue
+// are public API. Signing in (Account → code on your phone) only unlocks
+// Premium content, so it is a screen in the stack rather than a gate.
 export function RootNavigator() {
-  const user = useAuthStore((s) => s.user);
   const hydrated = useAuthStore((s) => s.hydrated);
 
   return (
     <NavigationContainer>
       <Stack.Navigator
-        screenOptions={{ headerShown: false, cardStyle: { backgroundColor: "#080808" } }}
+        screenOptions={{
+          headerShown: false,
+          animationEnabled: false, // stack transitions stutter on Fire TV sticks
+          cardStyle: { backgroundColor: COLORS.black },
+        }}
       >
         {!hydrated ? (
           <Stack.Screen name="Splash" component={SplashScreen} />
-        ) : !user ? (
-          <>
-            <Stack.Screen name="LoginOptions" component={LoginOptionsScreen} />
-            <Stack.Screen name="CodeLogin" component={CodeLoginScreen} />
-          </>
         ) : (
           <>
             <Stack.Screen name="Home" component={HomeScreen} />
@@ -50,6 +50,7 @@ export function RootNavigator() {
             <Stack.Screen name="VODPlayer" component={VODPlayerScreen} />
             <Stack.Screen name="Browse" component={BrowseScreen} />
             <Stack.Screen name="Account" component={AccountScreen} />
+            <Stack.Screen name="CodeLogin" component={CodeLoginScreen} />
           </>
         )}
       </Stack.Navigator>
