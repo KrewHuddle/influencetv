@@ -6,7 +6,7 @@ set -euo pipefail
 
 NAME="${1:?stream key required}"
 HLS_DIR="/var/www/hls/${NAME}"
-API_BASE="${API_BASE:-http://localhost:3000}"
+API_BASE="${API_BASE:-http://127.0.0.1:3000}"
 
 mkdir -p "${HLS_DIR}"
 
