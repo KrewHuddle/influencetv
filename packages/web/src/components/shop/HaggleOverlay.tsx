@@ -565,7 +565,7 @@ function EndBanner({
 }) {
   if (ended.phase === "won") {
     return (
-      <div className="flex flex-col items-center gap-2 bg-itv-accent px-4 py-6 text-center text-itv-bg">
+      <div className="flex flex-col items-center gap-2 bg-itv-accent px-4 py-6 text-center text-itv-on-accent">
         <p className="flex items-center justify-center gap-2 font-display text-[22px] font-black">
           <Trophy size={20} aria-hidden />
           YOU WON

@@ -37,7 +37,7 @@ export default function AdminContentPage() {
             key={t}
             onClick={() => setTab(t)}
             className={`rounded-full px-3 py-1 text-xs capitalize ${
-              tab === t ? "bg-itv-accent text-itv-bg" : "border border-itv-border text-itv-muted"
+              tab === t ? "bg-itv-accent text-itv-on-accent" : "border border-itv-border text-itv-muted"
             }`}
           >
             {t}

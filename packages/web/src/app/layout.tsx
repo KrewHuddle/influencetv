@@ -1,19 +1,20 @@
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, Inter, JetBrains_Mono } from "next/font/google";
+import { Barlow, Barlow_Condensed, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/layout/Providers";
 import { AppShell } from "@/components/layout/AppShell";
 
-// Lemon Signal type system: characterful display + clean body + mono for
-// timecodes / prices / countdowns.
-const display = Bricolage_Grotesque({
+// House type, shared with the Influence TV Nation site: condensed headlines,
+// plain body, mono for timecodes / prices / countdowns.
+const display = Barlow_Condensed({
   subsets: ["latin"],
-  weight: ["500", "600", "700", "800"],
+  weight: ["600", "700", "800"],
   variable: "--font-display-face",
   display: "swap",
 });
-const body = Inter({
+const body = Barlow({
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-body-face",
   display: "swap",
 });
@@ -25,8 +26,8 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Influence TV Network",
-  description: "Live TV, VOD, creators, and live shopping.",
+  title: "Influence TV Network | Stories. Culture. Faith. Life.",
+  description: "Free live channels and on-demand shows from the Influence TV Network.",
 };
 
 export default function RootLayout({
@@ -39,7 +40,7 @@ export default function RootLayout({
       <body className="min-h-screen bg-itv-bg text-itv-text antialiased">
         <a
           href="#content"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-toast focus:rounded-md focus:bg-itv-accent focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-itv-bg"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-toast focus:rounded-md focus:bg-itv-accent focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-itv-on-accent"
         >
           Skip to content
         </a>

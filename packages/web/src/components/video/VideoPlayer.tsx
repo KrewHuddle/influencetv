@@ -183,7 +183,7 @@ export function VideoPlayer({
       />
 
       {adPhase && (
-        <div className="absolute left-3 top-3 flex items-center gap-2 bg-itv-accent px-2 py-1 text-[11px] font-extrabold uppercase tracking-[1px] text-itv-bg">
+        <div className="absolute left-3 top-3 flex items-center gap-2 bg-itv-accent px-2 py-1 text-[11px] font-extrabold uppercase tracking-[1px] text-itv-on-accent">
           Ad{ad?.advertiserName ? ` · ${ad.advertiserName}` : ""}
         </div>
       )}
@@ -228,7 +228,7 @@ export function VideoPlayer({
           aria-label="Play"
           className="absolute inset-0 grid place-items-center bg-black/50"
         >
-          <span className="grid h-16 w-16 place-items-center rounded-full bg-itv-accent text-itv-bg shadow-glow-accent">
+          <span className="grid h-16 w-16 place-items-center rounded-full bg-itv-accent text-itv-on-accent shadow-glow-accent">
             <Play size={26} fill="currentColor" />
           </span>
         </button>

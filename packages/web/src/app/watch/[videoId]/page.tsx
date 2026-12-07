@@ -97,7 +97,7 @@ export default function WatchPage({ params }: { params: { videoId: string } }) {
               <p className="truncate text-sm font-bold">{active.title}</p>
               <p className="text-sm font-bold text-itv-accent">${(active.base_price_cents / 100).toFixed(2)}</p>
             </div>
-            <button onClick={() => addToCart(active)} className="bg-itv-accent px-3 py-2 text-xs font-extrabold text-itv-bg hover:brightness-110">Add</button>
+            <button onClick={() => addToCart(active)} className="bg-itv-accent px-3 py-2 text-xs font-extrabold text-itv-on-accent hover:brightness-110">Add</button>
             <button aria-label="Dismiss" onClick={() => setDismissed(active.product_id)} className="p-2 text-itv-faint hover:text-itv-text"><X size={16} /></button>
           </div>
         )}
@@ -126,7 +126,7 @@ export default function WatchPage({ params }: { params: { videoId: string } }) {
                 <div className="p-2">
                   <p className="line-clamp-1 text-[12px] font-bold">{p.title}</p>
                   <p className="text-[12px] font-bold text-itv-accent">${(p.base_price_cents / 100).toFixed(2)}</p>
-                  <button onClick={() => addToCart(p)} className="mt-1.5 w-full bg-itv-accent py-2 text-xs font-extrabold uppercase tracking-[1px] text-itv-bg">Add to cart</button>
+                  <button onClick={() => addToCart(p)} className="mt-1.5 w-full bg-itv-accent py-2 text-xs font-extrabold uppercase tracking-[1px] text-itv-on-accent">Add to cart</button>
                 </div>
               </div>
             ))}
