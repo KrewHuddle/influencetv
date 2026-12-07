@@ -4,7 +4,7 @@ import { existsSync } from "fs";
 import { join } from "path";
 import { query } from "../config/database";
 import { redisClient } from "../config/redis";
-import { buckets } from "../config/storage";
+import { buckets, liveHlsUrl } from "../config/storage";
 import { downloadToFile } from "../utils/s3";
 import { getIo, rooms } from "../sockets";
 import { adDecisionEngine } from "./AdDecisionEngine";
@@ -51,7 +51,12 @@ export class PlayoutEngine {
     if (!rows[0]) throw new Error(`Channel ${this.channelId} not found`);
     this.slug = rows[0].slug;
     this.isRunning = true;
-    await query("UPDATE channels SET status='active' WHERE id=$1", [this.channelId]);
+    // Publish where viewers fetch this channel's stream. nginx's "ready"
+    // callback only knows live ingests (keyed by stream key), not playout.
+    await query("UPDATE channels SET status='active', hls_output_url=$2 WHERE id=$1", [
+      this.channelId,
+      liveHlsUrl(this.slug),
+    ]);
     this.safeEmit(rooms.admin(), "channel-online", { channelId: this.channelId });
     void this.mainLoop();
   }

@@ -10,16 +10,23 @@ API_BASE="${API_BASE:-http://localhost:3000}"
 
 mkdir -p "${HLS_DIR}"
 
-cat > "${HLS_DIR}/master.m3u8" <<EOF
-#EXTM3U
-#EXT-X-VERSION:3
-#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1920x1080
-1080p/index.m3u8
-#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=1280x720
-720p/index.m3u8
-#EXT-X-STREAM-INF:BANDWIDTH=600000,RESOLUTION=854x480
-480p/index.m3u8
-EOF
+# "vod" (linear playout) airs a two-rung ladder; live ingest airs three.
+MODE="${2:-live}"
+{
+  echo "#EXTM3U"
+  echo "#EXT-X-VERSION:3"
+  if [ "${MODE}" != "vod" ]; then
+    echo "#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1920x1080"
+    echo "1080p/index.m3u8"
+  fi
+  echo "#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=1280x720"
+  echo "720p/index.m3u8"
+  echo "#EXT-X-STREAM-INF:BANDWIDTH=600000,RESOLUTION=854x480"
+  echo "480p/index.m3u8"
+} > "${HLS_DIR}/master.m3u8"
 
-# Tell the API the master playlist is ready (publishes hls_output_url).
-curl -fsS -X POST "${API_BASE}/api/streams/ready/${NAME}" >/dev/null 2>&1 || true
+# Tell the API the master playlist is ready (publishes hls_output_url). Playout
+# publishes its own URL, and its stream name is a slug, not a stream key.
+if [ "${MODE}" != "vod" ]; then
+  curl -fsS -X POST "${API_BASE}/api/streams/ready/${NAME}" >/dev/null 2>&1 || true
+fi
