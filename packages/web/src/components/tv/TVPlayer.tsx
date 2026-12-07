@@ -144,7 +144,9 @@ export function TVPlayer({ youtubeVideoId, hlsUrl, mode, title, subtitle, startA
     setError(null);
     let hls: Hls | null = null;
     if (/\.m3u8(\?|$)/i.test(hlsUrl) && Hls.isSupported()) {
-      hls = new Hls({ lowLatencyMode: mode === "live" });
+      // Channels are standard HLS (2-second segments). Low-latency mode expects a
+      // different kind of stream and plays too close to the edge, which stalls.
+      hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 8, maxBufferLength: 20 });
       hls.loadSource(hlsUrl);
       hls.attachMedia(el);
       hls.on(Hls.Events.ERROR, (_e, d) => d.fatal && setError("This stream can’t be played right now."));
