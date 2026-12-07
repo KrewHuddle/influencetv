@@ -126,3 +126,15 @@ body {
   }
   * { scroll-behavior: auto !important; }
 }
+
+/* ── TV (10-foot) interface ── */
+.tv-root { font-size: 1.25vw; }
+/* The selected tile: white frame and a slight lift. Outline, not border, so
+ * nothing shifts as focus moves. */
+.tv-root [data-tv] {
+  outline: 0.22vw solid transparent;
+  outline-offset: 0.2vw;
+  transition: outline-color 120ms, transform 160ms var(--ease-out);
+}
+.tv-root [data-tv]:focus { outline-color: #fff; transform: scale(1.045); z-index: 2; }
+.tv-root [data-tv].tv-flat:focus { transform: none; }

@@ -11,6 +11,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const bare = path.startsWith("/admin") || path.startsWith("/studio");
 
+  // The TV interface is its own full-screen surface: no site chrome at all.
+  if (path === "/tv" || path.startsWith("/tv/")) return <>{children}</>;
+
   if (bare) {
     return (
       <>
