@@ -288,12 +288,21 @@ export default function HomePage() {
                 className="group relative flex aspect-[2/3] flex-col justify-end overflow-hidden bg-itv-surface2 p-4"
               >
                 <Art src={c.thumbnail_url ?? c.banner_url} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-[1.05]" />
-                <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
-                <span className="relative font-display text-[28px] font-bold leading-[0.95]">{c.name}</span>
-                <span className="relative mt-1.5 text-[12px] text-white/70">
-                  CH {c.number ?? "—"}
-                  {c.genre ? ` · ${c.genre}` : ""}
-                </span>
+                {c.thumbnail_url ? (
+                  // A poster carries the channel's own title, so only tag the number.
+                  <span className="absolute left-0 top-0 bg-black/80 px-2 py-1 text-[11px] font-bold tracking-wide">
+                    <span className="sr-only">{c.name}, </span>CH {c.number ?? "—"}
+                  </span>
+                ) : (
+                  <>
+                    <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
+                    <span className="relative font-display text-[28px] font-bold leading-[0.95]">{c.name}</span>
+                    <span className="relative mt-1.5 text-[12px] text-white/70">
+                      CH {c.number ?? "—"}
+                      {c.genre ? ` · ${c.genre}` : ""}
+                    </span>
+                  </>
+                )}
               </Link>
             ))}
           </div>

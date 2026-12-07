@@ -252,19 +252,29 @@ export function ChannelRow(props: { eyebrow?: string; title: string; channels: T
           onFocus={() => onSpot(channelSpot(c))}
           className="relative flex aspect-[2/3] w-[13.5vw] shrink-0 flex-col justify-end overflow-hidden bg-itv-surface p-[1vw]"
         >
-          {c.thumbnail_url ?? c.banner_url ? (
-            <Art src={c.thumbnail_url ?? c.banner_url} className="absolute inset-0 h-full w-full" />
+          {c.thumbnail_url ? (
+            // A poster carries the channel's own title, so only tag the number.
+            <>
+              <Art src={c.thumbnail_url} className="absolute inset-0 h-full w-full" />
+              <span className="absolute left-0 top-0 bg-black/80 px-[0.6vw] py-[0.3vw] text-[0.85vw] font-bold">CH {c.number ?? "—"}</span>
+            </>
           ) : (
-            <span aria-hidden className="absolute right-[0.6vw] top-[0.2vw] font-display text-[6.5vw] font-extrabold leading-none tabular-nums text-itv-surface3">
-              {chNo(c)}
-            </span>
+            <>
+              {c.banner_url ? (
+                <Art src={c.banner_url} className="absolute inset-0 h-full w-full" />
+              ) : (
+                <span aria-hidden className="absolute right-[0.6vw] top-[0.2vw] font-display text-[6.5vw] font-extrabold leading-none tabular-nums text-itv-surface3">
+                  {chNo(c)}
+                </span>
+              )}
+              <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
+              <span className="relative font-display text-[1.9vw] font-bold leading-[0.95]">{c.name}</span>
+              <span className="relative mt-[0.4vw] text-[0.9vw] text-white/70">
+                CH {c.number ?? "—"}
+                {c.genre ? ` · ${c.genre}` : ""}
+              </span>
+            </>
           )}
-          <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
-          <span className="relative font-display text-[1.9vw] font-bold leading-[0.95]">{c.name}</span>
-          <span className="relative mt-[0.4vw] text-[0.9vw] text-white/70">
-            CH {c.number ?? "—"}
-            {c.genre ? ` · ${c.genre}` : ""}
-          </span>
         </Link>
       ))}
     </Row>
