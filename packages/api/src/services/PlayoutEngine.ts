@@ -8,6 +8,7 @@ import { buckets, liveHlsUrl } from "../config/storage";
 import { downloadToFile } from "../utils/s3";
 import { getIo, rooms } from "../sockets";
 import { adDecisionEngine } from "./AdDecisionEngine";
+import { liveFeedInStat } from "./liveFeed";
 
 const VOD_CACHE = "/tmp/apex-vod";
 const CACHE_LIMIT_BYTES = 20 * 1024 * 1024 * 1024; // 20GB
@@ -29,6 +30,8 @@ interface ScheduleItem {
   slug: string;
   is_ad_break?: boolean;
   ad_pod_id?: string | null;
+  is_live?: boolean;
+  stream_key?: string | null;
 }
 
 /** Drives one channel's continuous playout to rtmp://localhost/vod/{slug}. */
@@ -89,6 +92,8 @@ export class PlayoutEngine {
         if (item) {
           if (item.is_ad_break) {
             await this.playAdBreak(item);
+          } else if (item.is_live) {
+            await this.playLive(item);
           } else {
             await this.playItem(item);
           }
@@ -124,7 +129,7 @@ export class PlayoutEngine {
   private async currentScheduleItem(): Promise<ScheduleItem | null> {
     const { rows } = await query<ScheduleItem>(
       `SELECT s.id, s.video_id, s.title, s.start_time, s.end_time,
-              s.is_ad_break, s.ad_pod_id,
+              s.is_ad_break, s.ad_pod_id, s.is_live, c.stream_key,
               v.s3_original_key, v.s3_mezzanine_key, v.hls_url, v.thumbnail_url, c.slug
        FROM schedule s
        JOIN channels c ON c.id = s.channel_id
@@ -214,6 +219,73 @@ export class PlayoutEngine {
 
     await this.broadcastNowPlaying(item, seek);
     await this.streamFile(localPath, seek, new Date(item.end_time).getTime(), item.id);
+  }
+
+  /**
+   * A scheduled live show. While the channel's live feed is publishing
+   * (rtmp live/<stream_key>, e.g. from OBS), relay it into the channel's
+   * output; whenever it is not, hold the slate and look again every few
+   * seconds. The feed can start late, drop and come back: the channel never
+   * goes dark and returns to the schedule when the slot ends.
+   */
+  private async playLive(item: ScheduleItem): Promise<void> {
+    const endMs = new Date(item.end_time).getTime();
+    let announced = false;
+    while (this.isRunning && Date.now() < endMs - 1000) {
+      if (item.stream_key && (await this.liveFeedUp(item.stream_key))) {
+        if (!announced) {
+          await this.broadcastNowPlaying(item, 0, true);
+          announced = true;
+        }
+        await this.relayLive(item.stream_key, endMs, item.id);
+      } else {
+        await this.playSlate(Math.min(endMs, Date.now() + 6000));
+      }
+    }
+  }
+
+  /** Is anyone publishing to live/<key>? Read from nginx-rtmp's stat page. */
+  private async liveFeedUp(key: string): Promise<boolean> {
+    try {
+      const res = await fetch(process.env.RTMP_STAT_URL ?? "http://127.0.0.1/stat", {
+        signal: AbortSignal.timeout(3000),
+      });
+      return liveFeedInStat(await res.text(), key);
+    } catch {
+      return false;
+    }
+  }
+
+  /** Copy the live feed into the channel output until it ends or the slot does. */
+  private relayLive(key: string, endMs: number, itemId: string): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const proc = spawn(
+        "ffmpeg",
+        [
+          "-rw_timeout", "8000000", // give up if the feed stalls for 8s
+          "-i", `rtmp://localhost/live/${key}`,
+          "-c", "copy",
+          "-f", "flv",
+          `rtmp://localhost/vod/${this.slug}`,
+        ],
+        { stdio: ["ignore", "ignore", "ignore"] }
+      );
+      this.currentProcess = proc;
+      this.currentItemId = itemId;
+      const watchdog = setInterval(() => {
+        if (!this.isRunning || Date.now() >= endMs) {
+          clearInterval(watchdog);
+          proc.kill("SIGTERM");
+        }
+      }, 1000);
+      const done = () => {
+        clearInterval(watchdog);
+        this.currentProcess = null;
+        resolve();
+      };
+      proc.on("close", done);
+      proc.on("error", done);
+    });
   }
 
   /**
@@ -410,7 +482,7 @@ export class PlayoutEngine {
     ];
   }
 
-  private async broadcastNowPlaying(item: ScheduleItem, elapsed: number): Promise<void> {
+  private async broadcastNowPlaying(item: ScheduleItem, elapsed: number, isLive = false): Promise<void> {
     const payload = {
       event: "now-playing",
       videoId: item.video_id,
@@ -418,6 +490,7 @@ export class PlayoutEngine {
       startTime: item.start_time,
       endTime: item.end_time,
       thumbnail: item.thumbnail_url,
+      isLive,
       elapsedSeconds: elapsed,
     };
     await redisClient.set(

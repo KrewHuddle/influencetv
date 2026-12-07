@@ -1,6 +1,5 @@
 import express, { Router, type Router as ExpressRouter } from "express";
 import { query } from "../config/database";
-import { redisClient } from "../config/redis";
 import { liveHlsUrl } from "../config/storage";
 import { asyncHandler } from "../utils/asyncHandler";
 import { getIo, rooms } from "../sockets";
@@ -23,10 +22,8 @@ router.post(
       res.status(401).send("unknown stream key");
       return;
     }
-    await query(
-      "UPDATE channels SET status = 'active', updated_at = NOW() WHERE id = $1",
-      [rows[0].id]
-    );
+    // Channel status belongs to the playout engine, which is always on air;
+    // a live feed only supplies the picture during a scheduled live slot.
     try {
       getIo().to(rooms.admin()).emit("stream-started", { channelId: rows[0].id });
     } catch {
@@ -36,21 +33,11 @@ router.post(
   })
 );
 
-// on_publish_done → mark offline, clear now-playing cache.
+// on_publish_done → acknowledged. Playout notices the feed is gone and
+// holds the slate; the channel itself stays on air.
 router.post(
   "/ended",
-  asyncHandler(async (req, res) => {
-    const name = (req.body?.name as string) ?? "";
-    const { rows } = await query<{ id: string }>(
-      "SELECT id FROM channels WHERE stream_key = $1",
-      [name]
-    );
-    if (rows[0]) {
-      await query("UPDATE channels SET status = 'offline' WHERE id = $1", [
-        rows[0].id,
-      ]);
-      await redisClient.del(`nowplaying:${rows[0].id}`);
-    }
+  asyncHandler(async (_req, res) => {
     res.status(200).send("ok");
   })
 );
