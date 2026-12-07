@@ -92,7 +92,8 @@ export function VideoPlayer({
     };
 
     if (Hls.isSupported()) {
-      const hls = new Hls({ lowLatencyMode: true });
+      // Standard HLS: stay three segments behind the edge so brief hiccups do not stall playback.
+      const hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 8, maxBufferLength: 20 });
       hlsRef.current = hls;
       hls.loadSource(activeSrc);
       hls.attachMedia(video);
