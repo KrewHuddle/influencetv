@@ -12,7 +12,7 @@ const SORTS: Record<string, string> = {
   trending: "(v.view_count + v.like_count * 3) DESC, v.created_at DESC",
 };
 
-// GET /api/browse?sort=&genre=&category=&q=&playable=&page=&limit=
+// GET /api/browse?sort=&genre=&category=&q=&playable=&shape=&page=&limit=
 // Public catalogue of ready videos, joined to their creator.
 router.get(
   "/",
@@ -28,6 +28,13 @@ router.get(
     // Clients that can't show YouTube's player (the TV app) ask for titles
     // they can play natively: ?playable=native
     if (req.query.playable === "native") where.push("v.youtube_video_id IS NULL");
+
+    // ?shape=wide | tall — widescreen titles, or portrait ones (Shorts and
+    // phone-shot episodes). A title whose shape isn't known yet counts as wide
+    // unless it calls itself a Short.
+    const TALL = "(v.is_vertical IS TRUE OR (v.is_vertical IS NULL AND v.title ILIKE '%#shorts%'))";
+    if (req.query.shape === "tall") where.push(TALL);
+    else if (req.query.shape === "wide") where.push(`NOT ${TALL}`);
 
     if (genre && genre.toLowerCase() !== "all") {
       params.push(genre);
@@ -48,7 +55,7 @@ router.get(
     const { rows } = await query(
       `SELECT
          v.id, v.title, v.thumbnail_url, v.duration_seconds, v.view_count,
-         v.genre, v.type, v.youtube_video_id,
+         v.genre, v.type, v.youtube_video_id, v.is_vertical,
          LEFT(v.description, 240) AS description,
          v.is_patron_exclusive AS is_patron,
          v.is_premium,

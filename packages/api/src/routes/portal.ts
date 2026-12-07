@@ -176,7 +176,7 @@ router.get(
       query(
         `SELECT v.id, v.title, v.status, v.rejection_reason, v.duration_seconds,
                 v.thumbnail_url, v.type, v.created_at,
-                v.youtube_video_id, v.youtube_channel_title,
+                v.youtube_video_id, v.youtube_channel_title, v.is_vertical,
                 u.display_name AS uploaded_by
          ${where.replace("WHERE", "JOIN users u ON u.id = v.creator_id WHERE")}
          ORDER BY v.created_at DESC LIMIT $3 OFFSET $4`,
@@ -265,17 +265,18 @@ router.post(
       const { rows } = await query<{ id: string; inserted: boolean }>(
         `INSERT INTO videos
            (creator_id, channel_id, title, type, status, duration_seconds, thumbnail_url,
-            youtube_video_id, youtube_channel_title, published_at)
-         VALUES ($1,$2,$3,'youtube_embed','ready',$4,$5,$6,$7,NOW())
+            youtube_video_id, youtube_channel_title, is_vertical, published_at)
+         VALUES ($1,$2,$3,'youtube_embed','ready',$4,$5,$6,$7,$8,NOW())
          ON CONFLICT (channel_id, youtube_video_id) WHERE youtube_video_id IS NOT NULL
          DO UPDATE SET status = 'ready', rejection_reason = NULL, title = EXCLUDED.title,
                        duration_seconds = EXCLUDED.duration_seconds,
-                       thumbnail_url = EXCLUDED.thumbnail_url, updated_at = NOW()
+                       thumbnail_url = EXCLUDED.thumbnail_url,
+                       is_vertical = EXCLUDED.is_vertical, updated_at = NOW()
            WHERE videos.status <> 'ready'
          RETURNING id, (xmax = 0) AS inserted`,
         [
           req.user!.id, channelId, v.title.slice(0, 500), duration, v.thumbnailUrl,
-          v.youtubeVideoId, v.channelTitle?.slice(0, 255) ?? null,
+          v.youtubeVideoId, v.channelTitle?.slice(0, 255) ?? null, v.vertical,
         ]
       );
       if (rows[0]) imported.push(rows[0].id);

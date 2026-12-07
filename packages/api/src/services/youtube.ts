@@ -1,4 +1,5 @@
 import { env } from "../config/env";
+import { query } from "../config/database";
 import { badRequest } from "../middleware/errorHandler";
 
 /**
@@ -20,6 +21,8 @@ export interface YouTubeVideoInfo {
   thumbnailUrl: string | null;
   /** null when unknown (no API key). 0 is never returned. */
   durationSeconds: number | null;
+  /** Portrait (taller than wide), e.g. a Short. null when YouTube didn't say. */
+  vertical: boolean | null;
   /** false when the owner disabled embedding, or it is private / a live event. */
   embeddable: boolean;
   reason?: string;
@@ -74,6 +77,16 @@ interface ApiVideo {
   };
   contentDetails?: { duration?: string };
   status?: { embeddable?: boolean; privacyStatus?: string };
+  // Only present because the request passes maxWidth/maxHeight: the embed is
+  // sized to the video's own aspect ratio, which is how we learn its shape.
+  player?: { embedWidth?: string | number; embedHeight?: string | number };
+}
+
+function isVertical(v: ApiVideo): boolean | null {
+  const w = Number(v.player?.embedWidth);
+  const h = Number(v.player?.embedHeight);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
+  return h > w;
 }
 
 function bestThumb(t: Record<string, { url?: string } | undefined> | undefined): string | null {
@@ -93,6 +106,7 @@ function toInfo(v: ApiVideo): YouTubeVideoInfo {
     channelTitle: v.snippet?.channelTitle ?? null,
     thumbnailUrl: bestThumb(v.snippet?.thumbnails),
     durationSeconds: durationSeconds || null,
+    vertical: isVertical(v),
     embeddable: !reason,
     reason,
   };
@@ -104,9 +118,11 @@ export async function fetchVideos(ids: string[]): Promise<YouTubeVideoInfo[]> {
   const byId = new Map<string, YouTubeVideoInfo>();
   for (let i = 0; i < unique.length; i += 50) {
     const data = await apiGet<{ items?: ApiVideo[] }>("videos", {
-      part: "snippet,contentDetails,status",
+      part: "snippet,contentDetails,status,player",
       id: unique.slice(i, i + 50).join(","),
       maxResults: "50",
+      maxWidth: "640",
+      maxHeight: "640",
     });
     for (const v of data.items ?? []) byId.set(v.id, toInfo(v));
   }
@@ -124,7 +140,7 @@ async function fetchVideoViaOEmbed(videoId: string): Promise<YouTubeVideoInfo> {
   if (res.status === 401 || res.status === 403) {
     return {
       youtubeVideoId: videoId, title: "Unavailable", channelTitle: null, thumbnailUrl: null,
-      durationSeconds: null, embeddable: false,
+      durationSeconds: null, vertical: null, embeddable: false,
       reason: "Owner has turned off playback on other sites",
     };
   }
@@ -136,6 +152,7 @@ async function fetchVideoViaOEmbed(videoId: string): Promise<YouTubeVideoInfo> {
     channelTitle: d.author_name ?? null,
     thumbnailUrl: d.thumbnail_url ?? null,
     durationSeconds: null,
+    vertical: null,
     embeddable: true,
   };
 }
@@ -231,4 +248,30 @@ export async function resolveForImport(ids: string[]): Promise<YouTubeVideoInfo[
   if (hasYouTubeApiKey()) return fetchVideos(ids);
   const unique = [...new Set(ids.filter(isYouTubeVideoId))].slice(0, 10);
   return Promise.all(unique.map(fetchVideoViaOEmbed));
+}
+
+/**
+ * Fill in the shape of YouTube titles imported before it was recorded.
+ * Safe to run repeatedly; does nothing without an API key or when none are
+ * missing. Returns how many rows it settled.
+ */
+export async function backfillYouTubeOrientation(): Promise<number> {
+  if (!hasYouTubeApiKey()) return 0;
+  const { rows } = await query<{ youtube_video_id: string }>(
+    `SELECT DISTINCT youtube_video_id FROM videos
+     WHERE youtube_video_id IS NOT NULL AND is_vertical IS NULL LIMIT 1000`
+  );
+  let settled = 0;
+  for (let i = 0; i < rows.length; i += MAX_LIST) {
+    const infos = await fetchVideos(rows.slice(i, i + MAX_LIST).map((r) => r.youtube_video_id));
+    for (const v of infos) {
+      if (v.vertical === null) continue;
+      await query("UPDATE videos SET is_vertical = $1 WHERE youtube_video_id = $2 AND is_vertical IS NULL", [
+        v.vertical,
+        v.youtubeVideoId,
+      ]);
+      settled++;
+    }
+  }
+  return settled;
 }

@@ -1,5 +1,6 @@
 import { Worker } from "bullmq";
 import { assertDbConnection } from "../config/database";
+import { backfillYouTubeOrientation } from "../services/youtube";
 import { startTranscodeWorker } from "./transcodeWorker";
 import { startFlashSaleWorker } from "./flashSaleWorker";
 import { startHaggleWorkers } from "./haggleWorker";
@@ -21,6 +22,12 @@ async function main(): Promise<void> {
 
   startWorkerMetricsServer();
   logger.info({ transcodeHere }, "Apex workers running");
+
+  // One-off catch-up on each start: record the shape of YouTube titles
+  // imported before it was stored. Never blocks or fails the workers.
+  backfillYouTubeOrientation()
+    .then((n) => n > 0 && logger.info({ settled: n }, "YouTube orientation backfilled"))
+    .catch((err) => logger.warn({ err: (err as Error).message }, "YouTube orientation backfill skipped"));
 
   let shuttingDown = false;
   const shutdown = async (sig: string): Promise<void> => {
