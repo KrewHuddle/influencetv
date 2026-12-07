@@ -174,6 +174,9 @@ router.post(
 );
 
 // ─────────────────────── refresh ───────────────────────
+/** How long a just-rotated refresh token still resolves to its successor. */
+const REFRESH_GRACE_SECONDS = 20;
+
 router.post(
   "/refresh",
   asyncHandler(async (req, res) => {
@@ -192,25 +195,68 @@ router.post(
       throw unauthorized("Invalid refresh token");
     }
 
-    const { rows } = await query<{
+    interface SessionRow {
       id: string;
       user_id: string;
       expires_at: Date;
       role: UserRole;
       subscription_plan: SubscriptionPlan;
-    }>(
-      `SELECT s.id, s.user_id, s.expires_at, u.role, u.subscription_plan
-       FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.refresh_token = $1`,
-      [token]
-    );
-    const session = rows[0];
-    if (!session || new Date(session.expires_at) < new Date()) {
+    }
+    const findSession = async (refreshToken: string): Promise<SessionRow | undefined> => {
+      const { rows } = await query<SessionRow>(
+        `SELECT s.id, s.user_id, s.expires_at, u.role, u.subscription_plan
+         FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.refresh_token = $1`,
+        [refreshToken]
+      );
+      const row = rows[0];
+      return row && new Date(row.expires_at) >= new Date() ? row : undefined;
+    };
+
+    // Refresh tokens are single-use, but one page load can legitimately send
+    // the same token more than once at the same moment (session restore racing
+    // the first API calls, or two tabs reloading together). Only one of those
+    // may rotate; the rest are handed the token that rotation produced, for a
+    // few seconds, instead of being signed out.
+    const graceKey = `refresh:grace:${crypto.createHash("sha256").update(token).digest("hex")}`;
+    const respond = (
+      user: Pick<SessionRow, "user_id" | "role" | "subscription_plan">,
+      next: { refreshToken: string; expiresAt: Date }
+    ): void => {
+      const accessToken = signAccessToken({
+        id: user.user_id,
+        role: user.role,
+        plan: user.subscription_plan,
+      });
+      if (bodyToken) {
+        ok(res, { accessToken, refreshToken: next.refreshToken });
+      } else {
+        setRefreshCookie(res, next.refreshToken, next.expiresAt);
+        ok(res, { accessToken });
+      }
+    };
+    const fromGrace = async (): Promise<boolean> => {
+      const successor = await redisClient.get(graceKey);
+      if (!successor) return false;
+      const current = await findSession(successor);
+      if (!current) return false;
+      respond(current, { refreshToken: successor, expiresAt: new Date(current.expires_at) });
+      return true;
+    };
+
+    const session = await findSession(token);
+    if (!session) {
+      if (await fromGrace()) return;
       throw unauthorized("Session expired");
     }
 
+    // Deleting the old session is the claim on this rotation: if another
+    // request already took it, no row comes back and we don't mint a second.
     const rotated = await transaction(async (c: PoolClient) => {
-      await c.query("DELETE FROM sessions WHERE id = $1", [session.id]);
+      const claimed = await c.query("DELETE FROM sessions WHERE id = $1 RETURNING id", [
+        session.id,
+      ]);
+      if (!claimed.rowCount) return null;
       return createSession(
         c,
         {
@@ -222,17 +268,19 @@ router.post(
       );
     });
 
-    const accessToken = signAccessToken({
-      id: session.user_id,
-      role: session.role,
-      plan: session.subscription_plan,
-    });
-    if (bodyToken) {
-      ok(res, { accessToken, refreshToken: rotated.refreshToken });
-    } else {
-      setRefreshCookie(res, rotated.refreshToken, rotated.expiresAt);
-      ok(res, { accessToken });
+    if (!rotated) {
+      // Lost the race. The winner publishes its result right after it commits.
+      for (let i = 0; i < 10; i++) {
+        if (await fromGrace()) return;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      throw unauthorized("Session expired");
     }
+
+    await redisClient
+      .set(graceKey, rotated.refreshToken, "EX", REFRESH_GRACE_SECONDS)
+      .catch(() => undefined);
+    respond(session, rotated);
     void payload;
   })
 );
