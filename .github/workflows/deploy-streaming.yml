@@ -1,0 +1,39 @@
+name: Deploy Streaming
+
+# Updates the streaming server (nginx-rtmp config + the playout engine) after
+# the platform deploy has finished, so database changes land first. Kept in its
+# own workflow: as a job inside "Deploy Apex" it stopped that whole run from
+# starting, which also blocked platform deploys.
+on:
+  workflow_run:
+    workflows: ["Deploy Apex"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy-streaming:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update streaming server over SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DO_STREAMING_DROPLET_IP }}
+          username: root
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            set -e
+            cd /root/apex
+            git pull origin main
+            cp streaming/nginx.conf /etc/nginx/nginx.conf
+            cp streaming/apex-create-master.sh /usr/local/bin/apex-create-master.sh
+            cp streaming/apex-hls-init.sh /usr/local/bin/apex-hls-init.sh
+            chmod +x /usr/local/bin/apex-create-master.sh /usr/local/bin/apex-hls-init.sh
+            nginx -t && systemctl reload nginx
+            # Transcoding stays on the platform server; this box airs the channels.
+            pnpm install --frozen-lockfile
+            pnpm --filter @apex/shared build
+            pnpm --filter @apex/api build
+            pm2 restart apex-playout || pm2 start bash --name apex-playout --cwd /root/apex -- -c "pnpm --filter @apex/api playout"
+            pm2 save
