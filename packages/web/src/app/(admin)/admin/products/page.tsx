@@ -28,7 +28,7 @@ export default function AdminProductsPage() {
       <h1 className="mb-4 text-[22px] font-black">Products</h1>
       <div className="mb-4 flex gap-2">
         {TABS.map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`px-3 py-1 text-[11px] font-bold uppercase tracking-[1px] ${tab === t ? "bg-itv-accent text-itv-bg" : "bg-itv-surface2 text-itv-muted"}`}>
+          <button key={t} onClick={() => setTab(t)} className={`px-3 py-1 text-[11px] font-bold uppercase tracking-[1px] ${tab === t ? "bg-itv-accent text-itv-on-accent" : "bg-itv-surface2 text-itv-muted"}`}>
             {t}
           </button>
         ))}

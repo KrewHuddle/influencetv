@@ -1,8 +1,7 @@
 import type { Config } from "tailwindcss";
 
-/* Lemon Signal — creator-network dark. Colours reference the OKLCH token
- * source of truth in globals.css :root. Alpha-tint variants stay explicit so
- * existing classes keep resolving. */
+/* Influence TV house style. Colours reference the tokens in globals.css
+ * :root. Alpha-tint variants stay explicit so existing classes keep resolving. */
 const config: Config = {
   content: [
     "./src/pages/**/*.{ts,tsx}",
@@ -22,17 +21,18 @@ const config: Config = {
           // signature accents
           accent: "var(--itv-accent)",
           "accent-strong": "var(--itv-accent-strong)",
-          "accent-dim": "rgba(240,225,60,0.13)",
-          "accent-border": "rgba(240,225,60,0.3)",
+          "accent-dim": "rgba(225,29,46,0.14)",
+          "accent-border": "rgba(225,29,46,0.45)",
+          "on-accent": "var(--itv-on-accent)",
           gold: "var(--itv-gold)",
-          "gold-dim": "rgba(233,150,70,0.14)",
-          "gold-border": "rgba(233,150,70,0.3)",
+          "gold-dim": "rgba(217,164,65,0.14)",
+          "gold-border": "rgba(217,164,65,0.35)",
           live: "var(--itv-live)",
-          "live-dim": "rgba(255,77,94,0.14)",
+          "live-dim": "rgba(225,29,46,0.16)",
           success: "var(--itv-success)",
-          "success-dim": "rgba(52,211,153,0.15)",
+          "success-dim": "rgba(62,207,142,0.15)",
           warn: "var(--itv-warn)",
-          "warn-dim": "rgba(233,150,70,0.15)",
+          "warn-dim": "rgba(217,164,65,0.15)",
           hover: "var(--itv-hover)",
           scrim: "var(--itv-scrim)",
           text: "var(--itv-text)",
@@ -41,9 +41,9 @@ const config: Config = {
         },
       },
       fontFamily: {
-        sans: ["var(--font-body)", "Inter", "system-ui", "sans-serif"],
-        body: ["var(--font-body)", "Inter", "system-ui", "sans-serif"],
-        display: ["var(--font-display)", "Bricolage Grotesque", "sans-serif"],
+        sans: ["var(--font-body)", "Barlow", "Arial", "sans-serif"],
+        body: ["var(--font-body)", "Barlow", "Arial", "sans-serif"],
+        display: ["var(--font-display)", "Barlow Condensed", "Arial Narrow", "sans-serif"],
         mono: ["var(--font-mono)", "JetBrains Mono", "ui-monospace", "monospace"],
       },
       borderRadius: {
@@ -61,9 +61,9 @@ const config: Config = {
         toast: "100",
       },
       boxShadow: {
-        "glow-accent": "0 0 0 1px rgba(240,225,60,0.35), 0 8px 40px -12px rgba(240,225,60,0.45)",
-        "glow-gold": "0 0 0 1px rgba(233,150,70,0.35), 0 8px 40px -14px rgba(233,150,70,0.5)",
-        "glow-live": "0 0 0 1px rgba(255,77,94,0.4), 0 6px 30px -10px rgba(255,77,94,0.55)",
+        "glow-accent": "0 0 0 1px rgba(225,29,46,0.5)",
+        "glow-gold": "0 0 0 1px rgba(217,164,65,0.45)",
+        "glow-live": "0 0 0 1px rgba(225,29,46,0.5)",
         card: "0 2px 8px -2px rgba(0,0,0,0.5), 0 12px 40px -18px rgba(0,0,0,0.7)",
       },
       transitionTimingFunction: {

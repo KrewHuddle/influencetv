@@ -111,7 +111,7 @@ export default function ChannelPlayerPage({
             <p className="text-sm text-itv-muted">Live chat is a Premium feature.</p>
             <Link
               href="/plans"
-              className="bg-itv-accent px-4 py-2 text-[11px] font-extrabold uppercase tracking-[1px] text-itv-bg"
+              className="bg-itv-accent px-4 py-2 text-[11px] font-extrabold uppercase tracking-[1px] text-itv-on-accent"
             >
               Go Premium
             </Link>

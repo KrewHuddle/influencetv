@@ -1,12 +1,12 @@
 "use client";
 import { usePathname } from "next/navigation";
-import { Sidebar } from "./Sidebar";
-import { TopBar } from "./TopBar";
+import { SiteHeader } from "./SiteHeader";
+import { SiteFooter } from "./SiteFooter";
 import { MobileNav } from "./MobileNav";
 import { CartDrawer } from "@/components/shop/CartDrawer";
 
-// Global chrome. Admin + Studio render bare — both route groups mount their
-// own left asides, and the global sidebar would double-rail them.
+// Global chrome. Viewer pages get the top navigation and footer. Admin +
+// Studio render bare — both route groups mount their own left asides.
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const bare = path.startsWith("/admin") || path.startsWith("/studio");
@@ -24,14 +24,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <Sidebar />
-      <TopBar />
+      <SiteHeader />
       <main
         id="content"
-        className="min-h-[calc(100vh-var(--topbar-h))] pb-20 lg:min-h-screen lg:pb-0 lg:pl-[var(--sidebar-w)]"
+        className={`min-h-screen pb-20 lg:pb-0 ${path === "/" ? "" : "pt-[var(--topbar-h)]"}`}
       >
         {children}
       </main>
+      <SiteFooter />
       <MobileNav />
       <CartDrawer />
     </>

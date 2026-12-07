@@ -97,7 +97,7 @@ export function CartDrawer() {
                   ? "Payment processing"
                   : "Cart"}
               {view === "cart" && count > 0 && (
-                <span className="grid min-w-[1.25rem] place-items-center rounded-full bg-itv-accent px-1.5 font-mono text-xs font-semibold text-itv-bg">
+                <span className="grid min-w-[1.25rem] place-items-center rounded-full bg-itv-accent px-1.5 font-mono text-xs font-semibold text-itv-on-accent">
                   {count}
                 </span>
               )}
@@ -262,7 +262,7 @@ function PayView({
           <Dialog.Close asChild>
             <Link
               href="/shop/checkout"
-              className="block w-full rounded-md bg-itv-accent py-3 text-center text-sm font-medium text-itv-bg transition-[background-color,box-shadow] hover:bg-itv-accent-strong hover:shadow-glow-accent"
+              className="block w-full rounded-md bg-itv-accent py-3 text-center text-sm font-medium text-itv-on-accent transition-[background-color,box-shadow] hover:bg-itv-accent-strong hover:shadow-glow-accent"
             >
               Go to checkout
             </Link>

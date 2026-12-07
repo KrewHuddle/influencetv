@@ -13,8 +13,8 @@ interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const styles: Record<Variant, string> = {
   primary:
-    "bg-itv-accent text-itv-bg hover:bg-itv-accent-strong hover:shadow-glow-accent",
-  gold: "bg-itv-gold text-itv-bg hover:brightness-105 hover:shadow-glow-gold",
+    "bg-itv-accent text-itv-on-accent hover:bg-itv-accent-strong hover:shadow-glow-accent",
+  gold: "bg-itv-gold text-black hover:brightness-105 hover:shadow-glow-gold",
   live: "bg-itv-live text-white hover:brightness-105 hover:shadow-glow-live",
   ghost:
     "bg-transparent border border-itv-border text-itv-text hover:bg-itv-hover",

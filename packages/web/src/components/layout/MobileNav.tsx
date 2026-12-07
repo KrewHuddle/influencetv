@@ -7,8 +7,8 @@ import { Home, Radio, Play, GraduationCap, User } from "lucide-react";
 // Community are reachable via home sections and in-page links; cart is in TopBar.
 const items = [
   { href: "/", label: "Home", Icon: Home },
-  { href: "/live", label: "Live", Icon: Radio },
-  { href: "/browse", label: "Watch", Icon: Play },
+  { href: "/live", label: "Live TV", Icon: Radio },
+  { href: "/browse", label: "On Demand", Icon: Play },
   { href: "/training", label: "Learn", Icon: GraduationCap },
   { href: "/account", label: "You", Icon: User },
 ];

@@ -1,3 +1,4 @@
+"use client";
 import Link from "next/link";
 import { formatCount, formatDuration } from "@/lib/constants";
 import { Card } from "@/components/ui/Card";
@@ -21,8 +22,13 @@ export function VideoCard({ video }: { video: VideoSummary }) {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={video.thumbnail_url || "/placeholder.svg"}
-              alt={video.title}
+              alt=""
               loading="lazy"
+              onError={(e) => {
+                // One retry with the placeholder; never a broken-image icon.
+                const img = e.currentTarget;
+                if (!img.src.endsWith("/placeholder.svg")) img.src = "/placeholder.svg";
+              }}
               className="h-full w-full object-cover"
             />
             {video.duration_seconds ? (

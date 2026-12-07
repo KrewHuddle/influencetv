@@ -1,8 +1,7 @@
-/* Hallmark · custom theme: Lemon Signal · tone: graphic-electric-neutral
- * creator-network dark — TV (Tubi/HBO) × learning (Skool) × live commerce
- * (TikTok Shop) × membership (Patreon). paper: charcoal · display: grotesque ·
- * accent: lemon-yellow + burnt-amber + live-coral
- * pre-emit critique: P5 H4 E4 S5 R4 V5 */
+/* Influence TV Network — house style, shared with the Influence TV Nation
+ * site: near-black paper, white type, one red accent, square corners,
+ * Barlow Condensed headlines over Barlow body. Layout is free-streaming-TV:
+ * top navigation, a featured billboard, then horizontal rails. */
 
 @tailwind base;
 @tailwind components;
@@ -10,42 +9,42 @@
 
 :root {
   /* ── type ── (next/font vars set on <html> in layout.tsx) */
-  --font-display: var(--font-display-face, "Bricolage Grotesque"), "Helvetica Neue", sans-serif;
-  --font-body: var(--font-body-face, "Inter"), "Helvetica Neue", Arial, sans-serif;
+  --font-display: var(--font-display-face, "Barlow Condensed"), "Arial Narrow", Impact, sans-serif;
+  --font-body: var(--font-body-face, "Barlow"), Arial, sans-serif;
   --font-mono: var(--font-mono-face, "JetBrains Mono"), ui-monospace, monospace;
 
-  /* ── surfaces (charcoal, layered) ── */
-  --itv-bg: oklch(15% 0.005 260);
-  --itv-surface: oklch(19% 0.006 260);
-  --itv-surface2: oklch(23% 0.007 260);
-  --itv-surface3: oklch(28% 0.008 260);
-  --itv-border: rgba(255, 255, 255, 0.09);
-  --itv-border2: rgba(255, 255, 255, 0.05);
+  /* ── surfaces (near-black, layered) ── */
+  --itv-bg: #0b0b0b;
+  --itv-surface: #141414;
+  --itv-surface2: #1c1c1c;
+  --itv-surface3: #262626;
+  --itv-border: #333333;
+  --itv-border2: #232323;
 
-  /* ── signature accents ── */
-  --itv-accent: oklch(88% 0.185 102);          /* lemon yellow — primary. LIGHT: pair with dark text */
-  --itv-accent-strong: oklch(92% 0.2 104);     /* hover = brighter on dark theme */
-  --itv-gold: oklch(74% 0.155 60);             /* burnt amber — membership / patron */
-  --itv-live: oklch(64% 0.23 22);              /* hot coral — on-air / live */
-  --itv-success: oklch(74% 0.17 152);
-  --itv-warn: oklch(78% 0.15 60);
-  --itv-text: oklch(96% 0.002 260);
-  --itv-muted: rgba(243, 244, 246, 0.55);
-  --itv-faint: rgba(243, 244, 246, 0.3);
+  /* ── accents ── */
+  --itv-accent: #e11d2e;            /* brand red — primary actions, live, active nav */
+  --itv-accent-strong: #f0293b;     /* hover */
+  --itv-on-accent: #ffffff;         /* text on the red */
+  --itv-gold: #d9a441;              /* membership / patron */
+  --itv-live: #e11d2e;              /* on-air */
+  --itv-success: #3ecf8e;
+  --itv-warn: #d9a441;
+  --itv-text: #ffffff;
+  --itv-muted: #b6b6b6;
+  --itv-faint: #7a7a7a;
 
   /* ── overlays / interaction ── */
-  --itv-scrim: oklch(15% 0.005 260 / 0.8);   /* dialog + drawer backdrop */
-  --itv-hover: rgba(255, 255, 255, 0.06);    /* ghost-hover wash */
+  --itv-scrim: rgba(0, 0, 0, 0.8);   /* dialog + drawer backdrop */
+  --itv-hover: rgba(255, 255, 255, 0.07);    /* ghost-hover wash */
 
   /* ── layout ── */
-  --sidebar-w: 240px;
-  --topbar-h: 56px;
+  --topbar-h: 64px;
 
   /* ── radii ── */
-  --radius-sm: 6px;
-  --radius: 10px;
-  --radius-lg: 16px;
-  --radius-xl: 22px;
+  --radius-sm: 0px;
+  --radius: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 2px;
 
   /* ── motion ── */
   --dur-fast: 120ms;
@@ -68,10 +67,9 @@ body {
 /* next/font sets --font-*-face on <html> (layout.tsx); the :root tokens above
  * consume them with static fallbacks — no reverse wiring. */
 
-/* lemon is light — selection text must be dark or it disappears */
 *::selection {
   background: var(--itv-accent);
-  color: var(--itv-bg);
+  color: var(--itv-on-accent);
 }
 
 /* a11y: consistent keyboard focus ring app-wide. Components that set their own
@@ -82,11 +80,21 @@ body {
   outline-offset: 2px;
 }
 
-/* display helper kept for existing class usage — now the grotesque display face */
+/* Headline face: condensed, tight, never lighter than 700. */
 .font-display {
   font-family: var(--font-display);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
+}
+
+/* Small uppercase label that sits above a headline or names a rail. */
+.itv-eyebrow {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--itv-muted);
 }
 
 /* ── motion primitives ── */
