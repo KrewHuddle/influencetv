@@ -30,10 +30,12 @@ jobs:
             cp streaming/apex-create-master.sh /usr/local/bin/apex-create-master.sh
             cp streaming/apex-hls-init.sh /usr/local/bin/apex-hls-init.sh
             chmod +x /usr/local/bin/apex-create-master.sh /usr/local/bin/apex-hls-init.sh
+            mkdir -p /var/www/preview && chown www-data:www-data /var/www/preview
             nginx -t && systemctl reload nginx
             # Transcoding stays on the platform server; this box airs the channels.
             pnpm install --frozen-lockfile
             pnpm --filter @apex/shared build
             pnpm --filter @apex/api build
             pm2 restart apex-playout || pm2 start bash --name apex-playout --cwd /root/apex -- -c "pnpm --filter @apex/api playout"
+            pm2 restart apex-webcam || pm2 start bash --name apex-webcam --cwd /root/apex -- -c "pnpm --filter @apex/api webcam-relay"
             pm2 save

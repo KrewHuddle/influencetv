@@ -38,6 +38,7 @@ interface ScheduleItem {
 export class PlayoutEngine {
   private isRunning = false;
   private currentProcess: ChildProcess | null = null;
+  private cutPoll: NodeJS.Timeout | null = null;
   private currentItemId: string | null = null;
 
   constructor(
@@ -61,11 +62,23 @@ export class PlayoutEngine {
       liveHlsUrl(this.slug),
     ]);
     this.safeEmit(rooms.admin(), "channel-online", { channelId: this.channelId });
+    // "Go live now" / "End live" change the schedule under whatever is airing.
+    // They leave a cut request; stop the current item so the loop re-reads
+    // the schedule at once instead of at the item's old end time.
+    this.cutPoll = setInterval(() => {
+      void redisClient
+        .getdel(`playout:cut:${this.channelId}`)
+        .then((v) => {
+          if (v) this.currentProcess?.kill("SIGTERM");
+        })
+        .catch(() => undefined);
+    }, 1000);
     void this.mainLoop();
   }
 
   async stop(markOffline = true): Promise<void> {
     this.isRunning = false;
+    if (this.cutPoll) clearInterval(this.cutPoll);
     await this.killCurrent();
     if (markOffline) {
       await query("UPDATE channels SET status='offline' WHERE id=$1", [this.channelId]);

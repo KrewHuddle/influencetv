@@ -5,6 +5,7 @@ import { api, swrFetcher } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { GoLiveStudio } from "@/components/schedule/GoLiveStudio";
 import { LiveShowForm } from "@/components/schedule/LiveShowForm";
 import { RepeatFields } from "@/components/schedule/RepeatFields";
 import { ScheduleExtras } from "@/components/schedule/ScheduleExtras";
@@ -99,6 +100,7 @@ export function ScheduleTab({
   const [pMode, setPMode] = useState<RepeatMode>("none");
   const [pUntil, setPUntil] = useState("");
   const [tick, setTick] = useState(0);
+  const [studio, setStudio] = useState(false);
   const addProgram = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pEnd) return;
@@ -233,6 +235,17 @@ export function ScheduleTab({
         <p className="pb-2 text-[12px] text-itv-muted">
           Times are shown in your time zone.
         </p>
+      </div>
+
+      <div className="mb-6">
+        <Button type="button" variant={studio ? "ghost" : undefined} onClick={() => setStudio((v) => !v)}>
+          {studio ? "Close Go Live" : "Go live"}
+        </Button>
+        {studio ? (
+          <div className="mt-4">
+            <GoLiveStudio channelId={channelId} onChanged={() => { refresh(); setTick((t) => t + 1); }} />
+          </div>
+        ) : null}
       </div>
 
       <ScheduleExtras key={`${channelId}:${tick}`} channelId={channelId} date={date} onChanged={refresh} onPickDay={setDate} />

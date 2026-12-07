@@ -21,3 +21,21 @@ describe("liveFeedInStat", () => {
     expect(liveFeedInStat("<html>502</html>", "abc123")).toBe(false);
   });
 });
+
+import { liveFeedInfo } from "../services/liveFeed";
+
+describe("liveFeedInfo", () => {
+  const xml = `<rtmp><server><application><name>live</name><live>
+    <stream><name>k1</name><time>61500</time><bw_in>2534000</bw_in>
+      <meta><video><width>1280</width><height>720</height><frame_rate>30</frame_rate></video></meta>
+      <publishing/><active/></stream>
+    <stream><name>k2</name><time>10</time></stream>
+  </live></application></server></rtmp>`;
+  it("reports size, frame rate, bitrate and time for a connected feed", () => {
+    expect(liveFeedInfo(xml, "k1")).toEqual({ connected: true, width: 1280, height: 720, fps: 30, kbps: 2534, seconds: 62 });
+  });
+  it("is not connected for an idle or unknown key", () => {
+    expect(liveFeedInfo(xml, "k2")).toEqual({ connected: false });
+    expect(liveFeedInfo(xml, "nope")).toEqual({ connected: false });
+  });
+});

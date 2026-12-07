@@ -38,6 +38,8 @@ const envSchema = z.object({
   // MCP endpoint works either way.
   ANTHROPIC_API_KEY: z.string().optional(),
   ASSISTANT_MODEL: z.string().default("claude-sonnet-5-5"),
+  // The streaming server, as the platform server reaches it (private network).
+  STREAMING_INTERNAL_URL: z.string().default("http://10.108.0.6"),
   LIVE_INGEST_URL: z.string().default("rtmp://live.influencetvnetwork.com/live"),
 
   JWT_ACCESS_SECRET: z.string().min(16),

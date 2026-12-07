@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
+import jwt from "jsonwebtoken";
 import { Router, type Router as ExpressRouter } from "express";
 import { query, transaction } from "../config/database";
 import { redisClient } from "../config/redis";
 import { env } from "../config/env";
+import { liveFeedInfo, type LiveFeedInfo } from "../services/liveFeed";
 import { authenticate } from "../middleware/auth";
 import {
   filterToChannelLibrary,
@@ -83,6 +85,158 @@ router.post(
     ]);
     if (!rowCount) throw notFound("Channel not found");
     ok(res, { server: env.LIVE_INGEST_URL, streamKey });
+  })
+);
+
+// ── Go Live studio ──────────────────────────────────────────────────────────
+
+async function streamKeyOf(channelId: string): Promise<string | null> {
+  const { rows } = await query<{ stream_key: string | null }>("SELECT stream_key FROM channels WHERE id = $1", [channelId]);
+  if (!rows[0]) throw notFound("Channel not found");
+  return rows[0].stream_key;
+}
+
+// GET /api/channels/:channelId/live-input/status
+// Is an encoder (or the webcam) connected, and is the channel live right now?
+router.get(
+  "/channels/:channelId/live-input/status",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const channelId = req.params.channelId;
+    const key = await streamKeyOf(channelId);
+    let feed: LiveFeedInfo = { connected: false };
+    let reachable = true;
+    if (key) {
+      try {
+        const r = await fetch(`${env.STREAMING_INTERNAL_URL}/stat`, { signal: AbortSignal.timeout(3000) });
+        if (!r.ok) throw new Error(String(r.status));
+        feed = liveFeedInfo(await r.text(), key);
+      } catch {
+        reachable = false;
+      }
+    }
+    const live = await query<{ id: string; title: string; start_time: Date; end_time: Date }>(
+      `SELECT id, title, start_time, end_time FROM schedule
+       WHERE channel_id = $1 AND is_live AND end_time > NOW() ORDER BY start_time LIMIT 1`,
+      [channelId]
+    );
+    const slot = live.rows[0] ?? null;
+    ok(res, {
+      hasKey: Boolean(key),
+      streamingServerReachable: reachable,
+      feed,
+      onAir: Boolean(slot && +new Date(slot.start_time) <= Date.now()),
+      liveSlot: slot,
+    });
+  })
+);
+
+// GET /api/channels/:channelId/live-input/preview/:file
+// The raw feed, for the studio's preview player. The streaming server names
+// these files by stream key, so the platform fetches them and hands them over
+// under neutral names; the key never reaches the browser's address bar.
+router.get(
+  "/channels/:channelId/live-input/preview/:file",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const key = await streamKeyOf(req.params.channelId);
+    const file = req.params.file;
+    if (!key) throw notFound("No stream key");
+    const seg = /^seg-(\d+)\.ts$/.exec(file);
+    if (file !== "index.m3u8" && !seg) throw notFound("Not found");
+    const upstream = await fetch(
+      `${env.STREAMING_INTERNAL_URL}/preview/${key}${seg ? `-${seg[1]}.ts` : ".m3u8"}`,
+      { signal: AbortSignal.timeout(8000) }
+    ).catch(() => null);
+    if (!upstream?.ok) throw notFound("No feed yet");
+    res.set("Cache-Control", "no-store");
+    if (seg) {
+      res.type("video/mp2t").send(Buffer.from(await upstream.arrayBuffer()));
+      return;
+    }
+    const text = (await upstream.text()).replace(new RegExp(`^${key}-(\\d+)\\.ts$`, "gm"), "seg-$1.ts");
+    res.type("application/vnd.apple.mpegurl").send(text);
+  })
+);
+
+// POST /api/channels/:channelId/live-input/webcam-token
+// A five-minute pass that lets this browser send its camera to the channel.
+router.post(
+  "/channels/:channelId/live-input/webcam-token",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    if (!(await streamKeyOf(req.params.channelId))) throw badRequest("Create a stream key first", "NO_STREAM_KEY");
+    const token = jwt.sign({ type: "webcam", channelId: req.params.channelId, sub: req.user!.id }, env.JWT_ACCESS_SECRET, { expiresIn: "5m" });
+    ok(res, { token, path: "/webcam-ingest/" });
+  })
+);
+
+// POST /api/channels/:channelId/go-live { title, minutes, replace? }
+// Put the channel live right now. Whatever is airing is cut short and anything
+// scheduled inside the window is removed, so the caller must pass replace:true
+// once the person has seen what will be replaced.
+router.post(
+  "/channels/:channelId/go-live",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const channelId = req.params.channelId;
+    const title = String(req.body?.title ?? "").trim().slice(0, 200);
+    const minutes = Number(req.body?.minutes);
+    if (!title) throw badRequest("Give the show a title");
+    if (!(minutes >= 5 && minutes <= 480)) throw badRequest("Length must be 5 minutes to 8 hours");
+    if (!(await streamKeyOf(channelId))) throw badRequest("Create a stream key first", "NO_STREAM_KEY");
+
+    const result = await transaction(async (client) => {
+      const now = new Date();
+      const end = new Date(+now + minutes * 60_000);
+      const clash = await client.query<{ id: string; title: string; start_time: Date; is_live: boolean; is_ad_break: boolean }>(
+        `SELECT id, title, start_time, is_live, is_ad_break FROM schedule
+         WHERE channel_id = $1 AND end_time > $2 AND start_time < $3 ORDER BY start_time`,
+        [channelId, now, end]
+      );
+      const airing = clash.rows.filter((r) => +new Date(r.start_time) <= +now);
+      const upcoming = clash.rows.filter((r) => +new Date(r.start_time) > +now);
+      if (airing.some((r) => r.is_live)) throw badRequest("This channel is already live", "ALREADY_LIVE");
+      if (clash.rows.length && req.body?.replace !== true) {
+        return { needsConfirm: true as const, replaces: clash.rows.map((r) => ({ title: r.is_ad_break ? "Ad break" : r.title, start: r.start_time, airingNow: +new Date(r.start_time) <= +now })) };
+      }
+      if (airing.length) await client.query("UPDATE schedule SET end_time = $2 WHERE id = ANY($1)", [airing.map((r) => r.id), now]);
+      if (upcoming.length) await client.query("DELETE FROM schedule WHERE id = ANY($1)", [upcoming.map((r) => r.id)]);
+      const ins = await client.query(
+        `INSERT INTO schedule (channel_id, title, start_time, end_time, is_live, created_by)
+         VALUES ($1,$2,$3,$4,true,$5) RETURNING id, title, start_time, end_time`,
+        [channelId, title, now, end, req.user!.id]
+      );
+      return { needsConfirm: false as const, item: ins.rows[0], replaced: clash.rows.length };
+    });
+    if (!result.needsConfirm) {
+      await redisClient.set(`playout:cut:${channelId}`, "1", "EX", 15);
+      emitScheduleUpdated(channelId);
+    }
+    ok(res, result, result.needsConfirm ? 200 : 201);
+  })
+);
+
+// POST /api/channels/:channelId/end-live
+// End the live show that is on air now; the channel returns to its schedule.
+router.post(
+  "/channels/:channelId/end-live",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const channelId = req.params.channelId;
+    const r = await query(
+      "UPDATE schedule SET end_time = NOW() WHERE channel_id = $1 AND is_live AND start_time <= NOW() AND end_time > NOW()",
+      [channelId]
+    );
+    if (!r.rowCount) throw badRequest("No live show is on air", "NOT_LIVE");
+    await redisClient.set(`playout:cut:${channelId}`, "1", "EX", 15);
+    emitScheduleUpdated(channelId);
+    ok(res, { ended: true });
   })
 );
 

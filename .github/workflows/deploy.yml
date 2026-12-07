@@ -51,6 +51,13 @@ jobs:
             pnpm --filter @apex/api db:migrate
             export NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY="${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY}"
             pnpm --filter @apex/web build
+            # Keep the streaming proxy rules current (only where the snippet is
+            # already in use); undo the change if nginx rejects it.
+            if [ -f /etc/nginx/snippets/itvn-hls.conf ]; then
+              cp /etc/nginx/snippets/itvn-hls.conf /root/itvn-hls.conf.bak
+              cp infrastructure/nginx/itvn-streaming-proxy.conf /etc/nginx/snippets/itvn-hls.conf
+              if nginx -t; then systemctl reload nginx; else cp /root/itvn-hls.conf.bak /etc/nginx/snippets/itvn-hls.conf; fi
+            fi
             pm2 restart apex-api || pm2 start packages/api/dist/index.js --name apex-api
             pm2 restart apex-web || pm2 start "pnpm --filter @apex/web start" --name apex-web
             # Flash-sale worker runs here (transcode moved to the streaming droplet,

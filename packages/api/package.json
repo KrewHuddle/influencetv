@@ -10,6 +10,7 @@
     "worker": "tsx src/workers/index.ts",
     "worker:transcode": "tsx src/workers/transcode.ts",
     "playout": "tsx src/playout.ts",
+    "webcam-relay": "tsx src/webcamRelay.ts",
     "lint": "tsc --noEmit",
     "test": "jest --passWithNoTests",
     "db:migrate": "tsx src/db/migrate.ts",
