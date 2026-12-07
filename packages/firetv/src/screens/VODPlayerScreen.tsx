@@ -4,6 +4,7 @@ import type { StackScreenProps } from "@react-navigation/stack";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 import { Paywall } from "../components/Paywall";
 import { TVPlayer } from "../components/TVPlayer";
+import { YouTubeTVPlayer } from "../components/YouTubeTVPlayer";
 import { api } from "../lib/api";
 import { COLORS } from "../lib/constants";
 import { getResumePosition, saveResumePosition } from "../lib/progress";
@@ -77,6 +78,21 @@ export function VODPlayerScreen({ route, navigation }: Props) {
   }
 
   if (video?.is_premium && !isPaidPlan(plan)) return <Paywall what="video" />;
+
+  if (video?.youtube_video_id) {
+    return (
+      <YouTubeTVPlayer
+        youtubeVideoId={video.youtube_video_id}
+        mode="vod"
+        title={video.title}
+        subtitle={video.youtube_channel_title ?? video.creator_name ?? undefined}
+        startAt={startAt}
+        hint={"\u25C0 \u25B6  Skip 10 seconds   \u00B7   Select  Play / Pause"}
+        onProgress={onProgress}
+        onEnded={onEnded}
+      />
+    );
+  }
 
   if (!video?.hls_url) {
     return (

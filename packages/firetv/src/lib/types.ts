@@ -44,6 +44,9 @@ export interface VideoSummary {
 export interface VideoDetail extends VideoSummary {
   description?: string | null;
   hls_url: string | null;
+  /** Set for titles imported from YouTube: played with YouTubeTVPlayer. */
+  youtube_video_id?: string | null;
+  youtube_channel_title?: string | null;
   is_patron_exclusive?: boolean;
 }
 
@@ -51,9 +54,19 @@ export interface VideoDetail extends VideoSummary {
 export interface NowPlaying {
   title: string;
   thumbnail?: string | null;
+  /** Set when the current slot is a YouTube title. */
+  youtubeVideoId?: string | null;
   elapsedSeconds?: number;
   remainingSeconds?: number;
   endTime?: string;
+}
+
+/**
+ * A channel is on air when something is scheduled right now. Status alone
+ * isn't enough: an "active" channel with an empty schedule has nothing to show.
+ */
+export function isOnAir(c: Pick<Channel, "current_show">): boolean {
+  return Boolean(c.current_show);
 }
 
 export function formatDuration(totalSeconds: number | null | undefined): string {

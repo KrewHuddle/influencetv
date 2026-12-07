@@ -4,6 +4,7 @@ import type { StackScreenProps } from "@react-navigation/stack";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 import { Paywall } from "../components/Paywall";
 import { TVPlayer } from "../components/TVPlayer";
+import { YouTubeTVPlayer } from "../components/YouTubeTVPlayer";
 import { api } from "../lib/api";
 import { COLORS } from "../lib/constants";
 import { isPaidPlan, type Channel, type NowPlaying } from "../lib/types";
@@ -29,12 +30,15 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
   const [product, setProduct] = useState<PinnedProduct | null>(null);
   // Other on-air channels, for up/down channel surfing.
   const lineup = useRef<Channel[]>([]);
+  const current = useRef(channelId);
+  const [join, setJoin] = useState<{ id: string; at: number } | null>(null);
 
   useEffect(() => {
     api
-      .get<{ channels: Channel[] }>("/api/channels?live=true")
+      .get<{ channels: Channel[] }>("/api/channels")
       .then((d) => {
-        lineup.current = (d.channels ?? []).filter((c) => c.hls_output_url);
+        // Anything with a stream or something scheduled right now is surfable.
+        lineup.current = (d.channels ?? []).filter((c) => c.hls_output_url || c.current_show);
       })
       .catch(() => undefined);
   }, []);
@@ -61,27 +65,40 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
     };
   }, [slug]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const fetchNow = () =>
-      api
-        .get<{ item: NowPlaying | null }>(`/api/channels/${channelId}/now-playing`)
-        .then((d) => {
-          if (!cancelled) setNow(d.item);
-        })
-        .catch(() => undefined);
-    void fetchNow();
-    // Guests have no socket, so polling keeps the title current for everyone.
-    const timer = setInterval(fetchNow, NOW_PLAYING_POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
+  const refreshNow = useCallback(() => {
+    const forChannel = channelId;
+    api
+      .get<{ item: NowPlaying | null }>(`/api/channels/${forChannel}/now-playing`)
+      .then((d) => {
+        // Ignore an answer that arrives after the viewer changed channel.
+        if (current.current === forChannel) setNow(d.item);
+      })
+      .catch(() => undefined);
   }, [channelId]);
 
   useEffect(() => {
+    current.current = channelId;
+    refreshNow();
+    // Guests have no socket, so polling keeps the title current for everyone.
+    const timer = setInterval(refreshNow, NOW_PLAYING_POLL_MS);
+    return () => clearInterval(timer);
+  }, [channelId, refreshNow]);
+
+  // Where to join a YouTube slot. Fixed once per video: the 30-second polls
+  // report a later offset each time, and following it would restart the player.
+  const youtubeId = now?.youtubeVideoId ?? null;
+  const elapsedNow = now?.elapsedSeconds ?? 0;
+  useEffect(() => {
+    setJoin((j) => (youtubeId ? (j?.id === youtubeId ? j : { id: youtubeId, at: elapsedNow }) : null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [youtubeId]);
+  const joinAt = join?.id === youtubeId ? join.at : elapsedNow;
+
+  useEffect(() => {
     if (!socket) return;
-    const onNow = (p: NowPlaying) => setNow(p);
+    // The playout stream's own updates don't know about YouTube slots (it airs
+    // a slate for them), so they must not replace one; the poll handles those.
+    const onNow = (p: NowPlaying) => setNow((cur) => (cur?.youtubeVideoId ? cur : p));
     const onPin = (p: PinnedProduct) => setProduct(p);
     const onUnpin = () => setProduct(null);
     socket.emit("join-channel", channelId);
@@ -119,6 +136,25 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
   }
 
   if (channel?.requires_premium && !isPaidPlan(plan)) return <Paywall what="channel" />;
+
+  // A YouTube slot plays from YouTube, joined where the channel has got to.
+  // It needs no stream of our own, so it comes before the off-air check.
+  if (channel && now?.youtubeVideoId) {
+    return (
+      <View style={styles.container}>
+        <YouTubeTVPlayer
+          youtubeVideoId={now.youtubeVideoId}
+          mode="live"
+          title={now.title}
+          subtitle={channel.name}
+          startAt={joinAt}
+          hint={"\u25B2 \u25BC  Change channel"}
+          onRemoteKey={surf}
+          onEnded={refreshNow}
+        />
+      </View>
+    );
+  }
 
   if (!channel?.hls_output_url || channel.status !== "active") {
     return (

@@ -10,7 +10,7 @@ import { Rail } from "../components/Rail";
 import { TopNav } from "../components/TopNav";
 import { api } from "../lib/api";
 import { COLORS, SAFE } from "../lib/constants";
-import { formatDuration, type Channel, type VideoSummary } from "../lib/types";
+import { formatDuration, type Channel, type VideoSummary, isOnAir } from "../lib/types";
 
 type Props = StackScreenProps<RootStackParamList, "Home">;
 
@@ -25,8 +25,8 @@ export function HomeScreen({ navigation }: Props) {
   const load = useCallback(async () => {
     const [ch, nw, tr] = await Promise.allSettled([
       api.get<{ channels: Channel[] }>("/api/channels"),
-      api.get<{ items: VideoSummary[] }>("/api/browse?sort=new&limit=20&playable=native"),
-      api.get<{ items: VideoSummary[] }>("/api/browse?sort=trending&limit=20&playable=native"),
+      api.get<{ items: VideoSummary[] }>("/api/browse?sort=new&limit=20&shape=wide"),
+      api.get<{ items: VideoSummary[] }>("/api/browse?sort=trending&limit=20&shape=wide"),
     ]);
     if (ch.status === "fulfilled") setChannels(ch.value.channels ?? []);
     if (nw.status === "fulfilled") setFresh(nw.value.items ?? []);
@@ -43,7 +43,7 @@ export function HomeScreen({ navigation }: Props) {
     }, [load])
   );
 
-  const live = channels.filter((c) => c.status === "active");
+  const live = channels.filter(isOnAir);
   const featured = live[0];
   const openChannel = (c: Channel) =>
     navigation.navigate("ChannelPlayer", { channelId: c.id, slug: c.slug });
@@ -148,10 +148,10 @@ export function HomeScreen({ navigation }: Props) {
             key={c.id}
             title={c.name}
             subtitle={
-              c.status === "active" ? c.current_show ?? "On air" : c.current_show ?? "Off air"
+              c.current_show ?? "Off air"
             }
             imageUrl={c.thumbnail_url}
-            badge={c.status === "active" ? "live" : c.requires_premium ? "premium" : null}
+            badge={isOnAir(c) ? "live" : c.requires_premium ? "premium" : null}
             corner={c.number ? `CH ${c.number}` : null}
             width={200}
             height={300}

@@ -36,7 +36,8 @@ export function LiveTVScreen({ navigation }: Props) {
           (it) => new Date(it.start_time).getTime() <= now && new Date(it.end_time).getTime() > now
         );
         const next = items.find((it) => new Date(it.start_time).getTime() > now);
-        const onAir = ch.status === "active";
+        // On air = something is scheduled right now (status alone can be stale).
+        const onAir = Boolean(current);
         return (
           <FocusableCard
             key={ch.id}

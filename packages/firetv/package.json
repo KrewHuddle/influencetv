@@ -1,6 +1,6 @@
 {
   "name": "@apex/firetv",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "start": "react-native-tvos start",
@@ -25,6 +25,7 @@
     "react-native-screens": "3.34.0",
     "react-native-svg": "15.4.0",
     "react-native-video": "6.16.1",
+    "react-native-webview": "13.12.5",
     "socket.io-client": "^4.7.5",
     "zustand": "^4.5.4"
   },

@@ -4,25 +4,27 @@ export const API_URL = "https://app.influencetvnetwork.com";
 export const WS_URL = "https://app.influencetvnetwork.com";
 export const ACTIVATE_URL = "https://app.influencetvnetwork.com/activate";
 
-// "Lemon Signal" — hex equivalents of the web theme tokens in
-// packages/web/src/app/globals.css (React Native has no oklch()).
+// Influence TV house style, matching the web tokens in
+// packages/web/src/app/globals.css.
 export const COLORS = {
-  black: "#0A0B0D", // --itv-bg
-  surface1: "#121417", // --itv-surface
-  surface2: "#1B1D20", // --itv-surface2
-  surface3: "#27292D", // --itv-surface3
-  accent: "#F1DA00", // --itv-accent (lemon) — pair with dark text
-  gold: "#F09031", // --itv-gold — premium / patron
-  live: "#F93247", // --itv-live — on air
-  white: "#F1F2F3", // --itv-text
-  onAccent: "#0A0B0D",
-  border: "rgba(255,255,255,0.09)",
-  textSecondary: "rgba(243,244,246,0.55)",
-  textMuted: "rgba(243,244,246,0.3)",
-  scrim: "rgba(10,11,13,0.8)",
-  focus: "#F1DA00",
+  black: "#0B0B0B", // --itv-bg
+  surface1: "#141414", // --itv-surface
+  surface2: "#1C1C1C", // --itv-surface2
+  surface3: "#262626", // --itv-surface3
+  accent: "#E11D2E", // --itv-accent (brand red) — pair with white text
+  gold: "#D9A441", // --itv-gold — premium / patron
+  live: "#E11D2E", // --itv-live — on air
+  white: "#FFFFFF", // --itv-text
+  onAccent: "#FFFFFF",
+  border: "#333333",
+  textSecondary: "#B6B6B6",
+  textMuted: "#7A7A7A",
+  scrim: "rgba(0,0,0,0.8)",
+  // The focus ring is white, not red: red on the dark tiles is too quiet to
+  // read as "you are here" from across a room.
+  focus: "#FFFFFF",
   /** @deprecated use `live` */
-  red: "#F93247",
+  red: "#E11D2E",
 };
 
 /** 10-foot UI safe area: keep content off the outer 5% of the screen. */
