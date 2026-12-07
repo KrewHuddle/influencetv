@@ -25,3 +25,9 @@ export function cdnUrl(key: string): string {
     : `https://${env.DO_CDN_ENDPOINT}`;
   return `${base.replace(/\/+$/, "")}/${key.replace(/^\/+/, "")}`;
 }
+
+/** Public URL of a channel's linear/live HLS master playlist. */
+export function liveHlsUrl(name: string): string {
+  const base = env.LIVE_HLS_BASE ?? (env.DO_CDN_ENDPOINT.startsWith("http") ? env.DO_CDN_ENDPOINT : `https://${env.DO_CDN_ENDPOINT}`);
+  return `${base.replace(/\/+$/, "")}/hls/${name}/master.m3u8`;
+}

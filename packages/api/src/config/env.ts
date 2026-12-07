@@ -30,6 +30,9 @@ const envSchema = z.object({
   DO_CDN_ENDPOINT: z
     .string()
     .default("https://cdn.influencetvnetwork.com"),
+  // Public base for live/linear HLS (served by the streaming server's nginx,
+  // reached through the platform's own domain). Unset → the CDN endpoint.
+  LIVE_HLS_BASE: z.string().url().optional(),
 
   JWT_ACCESS_SECRET: z.string().min(16),
   JWT_REFRESH_SECRET: z.string().min(16),
