@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { ChannelArtField } from "./ChannelArtField";
 import { apiError, fieldLabelClass, type PortalChannel } from "./shared";
 
 export function SettingsTab({
@@ -17,8 +18,6 @@ export function SettingsTab({
   const [name, setName] = useState(channel.name);
   const [genre, setGenre] = useState(channel.genre ?? "");
   const [description, setDescription] = useState(channel.description ?? "");
-  const [artworkUrl, setArtworkUrl] = useState(channel.artwork_url ?? "");
-  const [bannerUrl, setBannerUrl] = useState(channel.banner_url ?? "");
   const [busy, setBusy] = useState(false);
 
   // Reset the form when switching channels (not on every background refresh).
@@ -26,8 +25,6 @@ export function SettingsTab({
     setName(channel.name);
     setGenre(channel.genre ?? "");
     setDescription(channel.description ?? "");
-    setArtworkUrl(channel.artwork_url ?? "");
-    setBannerUrl(channel.banner_url ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel.id]);
 
@@ -39,8 +36,6 @@ export function SettingsTab({
         name: name.trim(),
         genre: genre.trim(),
         description: description.trim(),
-        artworkUrl: artworkUrl.trim() || null,
-        bannerUrl: bannerUrl.trim() || null,
       });
       toast({ title: "Channel updated" });
       onSaved();
@@ -56,7 +51,29 @@ export function SettingsTab({
   };
 
   return (
-    <form onSubmit={save} className="max-w-2xl space-y-4">
+    <div className="max-w-2xl space-y-6">
+      <div className="space-y-3">
+        <h2 className="text-[13px] font-extrabold">Channel art</h2>
+        <ChannelArtField
+          channelId={channel.id}
+          kind="poster"
+          label="Poster"
+          spec="Tall, 2:3. Best at 1000 × 1500 px."
+          where="Shown in Find your channel on the website and the TV app."
+          url={channel.artwork_url ?? null}
+          onChanged={onSaved}
+        />
+        <ChannelArtField
+          channelId={channel.id}
+          kind="banner"
+          label="Banner"
+          spec="Wide, 16:9. Best at 1920 × 1080 px."
+          where="Shown behind the channel on the TV app and the channel page. Keep faces and words away from the left third, where the title sits."
+          url={channel.banner_url ?? null}
+          onChanged={onSaved}
+        />
+      </div>
+    <form onSubmit={save} className="space-y-4">
       <Input label="Channel name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={255} />
       <Input label="Genre" value={genre} onChange={(e) => setGenre(e.target.value)} maxLength={100} />
       <label className="block">
@@ -69,20 +86,6 @@ export function SettingsTab({
           className="w-full border border-itv-border bg-itv-surface2 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-itv-accent"
         />
       </label>
-      <Input
-        label="Artwork image URL (portrait)"
-        type="url"
-        placeholder="https://"
-        value={artworkUrl}
-        onChange={(e) => setArtworkUrl(e.target.value)}
-      />
-      <Input
-        label="Banner image URL (wide)"
-        type="url"
-        placeholder="https://"
-        value={bannerUrl}
-        onChange={(e) => setBannerUrl(e.target.value)}
-      />
       <p className="text-[12px] text-itv-muted">
         The web address, Premium status and on-air controls are managed by the network. Contact
         the network team to change them.
@@ -91,5 +94,6 @@ export function SettingsTab({
         {busy ? "Saving…" : "Save changes"}
       </Button>
     </form>
+    </div>
   );
 }
