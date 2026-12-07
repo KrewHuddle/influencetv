@@ -1,5 +1,6 @@
 "use client";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Search } from "lucide-react";
 import useSWR from "swr";
@@ -7,75 +8,102 @@ import { swrFetcher } from "@/lib/api";
 import { VideoGrid } from "@/components/video/VideoGrid";
 import type { VideoSummary } from "@/components/video/VideoCard";
 
-const POOL: VideoSummary[] = [
-  { id: "s1", title: "The Last Broadcast — Ep 4", creator_name: "Influence Drama", duration_seconds: 1400, view_count: 82000 },
-  { id: "s2", title: "Live Shopping Recap", creator_name: "Influence TV", duration_seconds: 520, view_count: 41000 },
-  { id: "s3", title: "Creator Spotlight: Nova", creator_name: "Nova King", duration_seconds: 990, view_count: 120000 },
-  { id: "s4", title: "Camera Basics", creator_name: "Influence Academy", duration_seconds: 640, view_count: 18200 },
-  { id: "s5", title: "Evening Desk: Top Stories", creator_name: "Influence News", duration_seconds: 540, view_count: 61000 },
-  { id: "s6", title: "Midnight Cypher", creator_name: "Mars", duration_seconds: 700, view_count: 33000 },
-  { id: "s7", title: "Growth Playbook", creator_name: "Influence Academy", duration_seconds: 1220, view_count: 40300 },
-  { id: "s8", title: "Market Watch", creator_name: "Influence News", duration_seconds: 320, view_count: 22800 },
-];
+interface ChannelHit {
+  id: string;
+  name: string;
+  slug: string;
+  number?: number | null;
+  genre?: string | null;
+  thumbnail_url?: string | null;
+}
 
 function SearchResults() {
   const params = useSearchParams();
   const router = useRouter();
   const q = (params.get("q") ?? "").trim();
   const [draft, setDraft] = useState(q);
+  useEffect(() => setDraft(q), [q]);
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
+  // Results follow the typing, a beat behind; the address keeps the query so
+  // a search can be shared or returned to.
+  useEffect(() => {
     const next = draft.trim();
-    if (next) router.push(`/search?q=${encodeURIComponent(next)}`);
-  };
+    if (next === q) return;
+    const t = setTimeout(() => router.replace(next ? `/search?q=${encodeURIComponent(next)}` : "/search"), 300);
+    return () => clearTimeout(t);
+  }, [draft, q, router]);
 
-  const { data } = useSWR<{ items: VideoSummary[] }>(
-    q ? `/api/browse?q=${encodeURIComponent(q)}` : null,
+  const ready = q.length >= 2;
+  const { data, error, isLoading } = useSWR<{ channels: ChannelHit[]; items: VideoSummary[] }>(
+    ready ? `/api/browse/search?q=${encodeURIComponent(q)}` : null,
     swrFetcher,
-    { shouldRetryOnError: false }
+    { shouldRetryOnError: false, keepPreviousData: true }
   );
-
-  const lc = q.toLowerCase();
-  const fallback = q
-    ? POOL.filter(
-        (v) =>
-          v.title.toLowerCase().includes(lc) ||
-          (v.creator_name ?? "").toLowerCase().includes(lc)
-      )
-    : [];
-  const items = data?.items?.length ? data.items : fallback;
+  const channels = ready ? data?.channels ?? [] : [];
+  const items = ready ? data?.items ?? [] : [];
+  const total = channels.length + items.length;
 
   return (
-    <div className="px-6 py-6">
-      <form onSubmit={submit} className="relative mb-5 max-w-xl">
-        <Search
-          size={16}
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-itv-faint"
-        />
+    <div className="mx-auto max-w-[1400px] px-4 py-8 sm:px-6">
+      <p className="itv-eyebrow">Search</p>
+      <form onSubmit={(e) => e.preventDefault()} role="search" className="relative mt-3 max-w-2xl">
+        <Search size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-itv-faint" />
         <input
-          autoFocus={!q}
+          autoFocus
+          type="search"
+          enterKeyHint="search"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Search shows, creators…"
+          placeholder="Find shows, channels, people"
           aria-label="Search"
-          className="w-full rounded-md bg-itv-surface2 py-2.5 pl-9 pr-3 text-sm text-itv-text outline-none placeholder:text-itv-faint focus:ring-1 focus:ring-itv-accent"
+          className="h-14 w-full border border-itv-border bg-itv-surface pl-12 pr-4 text-[17px] text-itv-text outline-none placeholder:text-itv-faint focus:border-itv-muted"
         />
       </form>
-      <h1 className="mb-1 text-[22px] font-black">
-        {q ? `Results for “${q}”` : "Search"}
-      </h1>
-      <p className="mb-6 text-[12px] text-itv-muted">
-        {q ? `${items.length} result${items.length === 1 ? "" : "s"}` : "Find shows, videos, and creators."}
+
+      <p className="mt-4 text-[13px] text-itv-muted" aria-live="polite">
+        {!ready
+          ? "Type at least two letters."
+          : error
+            ? "Search isn't answering right now. Try again in a moment."
+            : isLoading && !data
+              ? "Searching…"
+              : total === 0
+                ? `Nothing matches “${q}”. Try a shorter word or a channel name.`
+                : `${total} result${total === 1 ? "" : "s"} for “${q}”`}
       </p>
-      <VideoGrid items={items} />
+
+      {channels.length > 0 ? (
+        <section className="mt-8">
+          <h2 className="font-display text-[26px] font-bold leading-none">Channels.</h2>
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {channels.map((c) => (
+              <Link key={c.id} href={`/live/${c.slug}`} className="flex items-center gap-4 border border-itv-border bg-itv-surface p-4 transition-colors hover:border-itv-muted">
+                <span className="font-display text-[34px] font-extrabold leading-none tabular-nums text-itv-faint">
+                  {String(c.number ?? 0).padStart(2, "0")}
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-[16px] font-semibold">{c.name}</span>
+                  <span className="block truncate text-[12px] text-itv-muted">{c.genre ?? "Channel"}</span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {items.length > 0 ? (
+        <section className="mt-10">
+          <h2 className="mb-4 font-display text-[26px] font-bold leading-none">Videos.</h2>
+          <VideoGrid items={items} />
+        </section>
+      ) : null}
     </div>
   );
 }
 
 export default function SearchPage() {
   return (
-    <Suspense fallback={<div className="px-6 py-6 text-sm text-itv-faint">Searching…</div>}>
+    <Suspense fallback={<div className="px-6 py-8 text-sm text-itv-faint">Searching…</div>}>
       <SearchResults />
     </Suspense>
   );

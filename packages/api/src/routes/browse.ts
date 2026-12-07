@@ -77,6 +77,47 @@ router.get(
   })
 );
 
+// GET /api/browse/search?q=
+// One search across the network: channels by name or genre, and ready titles
+// by title, description, creator, channel or original YouTube channel.
+// Titles whose name matches come first.
+router.get(
+  "/search",
+  asyncHandler(async (req, res) => {
+    const q = ((req.query.q as string) ?? "").trim().slice(0, 80);
+    if (q.length < 2) return ok(res, { q, channels: [], items: [] });
+    const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+
+    const [channels, videos] = await Promise.all([
+      query(
+        `SELECT * FROM (
+           SELECT c.id, c.name, c.slug, c.genre, c.status, c.description,
+                  c.artwork_url AS thumbnail_url, c.banner_url,
+                  (row_number() OVER (ORDER BY c.created_at))::int AS number
+           FROM channels c
+         ) c
+         WHERE c.name ILIKE $1 OR c.genre ILIKE $1 OR c.description ILIKE $1
+         ORDER BY (c.name ILIKE $1) DESC, c.number
+         LIMIT 12`,
+        [like]
+      ),
+      query(
+        `SELECT ${VIDEO_COLUMNS}, c.name AS channel_name, c.slug AS channel_slug
+         FROM videos v
+         JOIN users u ON u.id = v.creator_id
+         LEFT JOIN channels c ON c.id = ${CHANNEL_OF}
+         WHERE v.status = 'ready'
+           AND (v.title ILIKE $1 OR v.description ILIKE $1 OR u.display_name ILIKE $1
+                OR c.name ILIKE $1 OR v.youtube_channel_title ILIKE $1 OR v.genre ILIKE $1)
+         ORDER BY (v.title ILIKE $1) DESC, v.published_at DESC NULLS LAST, v.created_at DESC
+         LIMIT 60`,
+        [like]
+      ),
+    ]);
+    ok(res, { q, channels: channels.rows, items: videos.rows });
+  })
+);
+
 // GET /api/browse?sort=&genre=&category=&q=&channel=&playable=&shape=&page=&limit=
 // Public catalogue of ready videos, joined to their creator.
 router.get(
