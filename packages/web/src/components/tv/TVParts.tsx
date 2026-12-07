@@ -60,11 +60,12 @@ export function Art({ src, className = "" }: { src?: string | null; className?: 
   return <img src={src} alt="" onError={() => setBroken(true)} className={`object-cover ${className}`} />;
 }
 
-// The same three destinations, in the same order, as the website's main menu.
+// The same destinations, in the same order, as the website's main menu, plus search.
 const NAV = [
   { href: "/tv", label: "Home" },
   { href: "/tv/live", label: "Live TV" },
   { href: "/tv/browse", label: "On Demand" },
+  { href: "/tv/search", label: "Search" },
 ] as const;
 
 /** Wordmark and main menu, across the top of every TV browsing screen. */
