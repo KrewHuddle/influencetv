@@ -21,7 +21,7 @@ export default function TVLivePage() {
   const { channelSlug } = useParams<{ channelSlug: string }>();
   const router = useRouter();
   const { mutate } = useSWRConfig();
-  const back = useCallback(() => router.push("/tv"), [router]);
+  const back = useCallback(() => (window.history.length > 1 ? router.back() : router.push("/tv")), [router]);
   useTVNav({ onBack: back });
 
   const { data: chData, isLoading } = useSWR<{ channel: Channel }>(`/api/channels/slug/${channelSlug}`, swrFetcher, { shouldRetryOnError: false });
