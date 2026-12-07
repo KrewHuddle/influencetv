@@ -26,6 +26,7 @@ const SECTIONS = [
       { href: "/admin/playout", label: "Playout" },
       { href: "/admin/channels", label: "Channels" },
       { href: "/admin/schedule", label: "Programming" },
+      { href: "/admin/assistant", label: "Assistant" },
     ],
   },
   { label: "Audience", items: [{ href: "/admin/users", label: "Users" }] },
