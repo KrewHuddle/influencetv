@@ -5,11 +5,12 @@ import { api, swrFetcher } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { LiveShowForm } from "@/components/schedule/LiveShowForm";
 
 interface Channel { id: string; name: string }
 interface Item {
   id: string; title: string; start_time: string; end_time: string;
-  is_ad_break: boolean; is_filler: boolean; video_id: string | null;
+  is_ad_break: boolean; is_live?: boolean; is_filler: boolean; video_id: string | null;
 }
 interface ReadyVideo { id: string; title: string; duration_seconds?: number | null }
 
@@ -152,6 +153,10 @@ export default function AdminSchedulePage() {
                     <span className="inline-block h-1.5 w-1.5 rounded-full bg-itv-live" aria-hidden />
                     AD BREAK
                   </>
+                ) : it.is_live ? (
+                  <>
+                    <span className="bg-itv-live px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">Live</span> {it.title}
+                  </>
                 ) : (
                   it.title
                 )}
@@ -202,6 +207,7 @@ export default function AdminSchedulePage() {
             {busyAdBreak ? "Adding…" : "Add Ad Break"}
           </Button>
         </form>
+        {active ? <LiveShowForm channelId={active} onAdded={() => void mutate()} /> : null}
       </div>
 
       {/* Auto-fill: playlist scheduling */}

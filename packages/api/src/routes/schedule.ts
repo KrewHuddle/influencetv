@@ -1,6 +1,7 @@
 import { Router, type Router as ExpressRouter } from "express";
 import { query, transaction } from "../config/database";
 import { redisClient } from "../config/redis";
+import { env } from "../config/env";
 import { authenticate } from "../middleware/auth";
 import {
   filterToChannelLibrary,
@@ -26,7 +27,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const date = (req.query.date as string) ?? new Date().toISOString().slice(0, 10);
     const { rows } = await query(
-      `SELECT s.id, s.title, s.start_time, s.end_time, s.is_filler, s.is_ad_break,
+      `SELECT s.id, s.title, s.start_time, s.end_time, s.is_filler, s.is_ad_break, s.is_live,
               v.id AS video_id, v.title AS video_title, v.thumbnail_url, v.duration_seconds,
               v.youtube_video_id
        FROM schedule s
@@ -41,6 +42,22 @@ router.get(
   })
 );
 
+// GET /api/channels/:channelId/live-input (network staff or channel team)
+// Where this channel's live feed is sent: the ingest server and stream key.
+router.get(
+  "/channels/:channelId/live-input",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const { rows } = await query<{ stream_key: string | null }>(
+      "SELECT stream_key FROM channels WHERE id = $1",
+      [req.params.channelId]
+    );
+    if (!rows[0]) throw notFound("Channel not found");
+    ok(res, { server: env.LIVE_INGEST_URL, streamKey: rows[0].stream_key });
+  })
+);
+
 // POST /api/channels/:channelId/schedule (network staff or channel team)
 router.post(
   "/channels/:channelId/schedule",
@@ -48,19 +65,24 @@ router.post(
   channelScheduler,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     const channelId = req.params.channelId;
-    const { videoId, startTime, endTime, title, isAdBreak, adPodId } = req.body as {
+    const { videoId, startTime, endTime, title, isAdBreak, adPodId, isLive } = req.body as {
       videoId?: string;
       startTime: string;
       endTime: string;
       title?: string;
       isAdBreak?: boolean;
       adPodId?: string;
+      isLive?: boolean;
     };
     if (!startTime || !endTime) {
       throw badRequest("startTime, endTime required");
     }
-    if (!isAdBreak && !videoId) {
-      throw badRequest("videoId required (or set isAdBreak for an ad break)");
+    if (isLive && (videoId || isAdBreak)) {
+      throw badRequest("A live show has no video and is not an ad break");
+    }
+    if (isLive && !title?.trim()) throw badRequest("A live show needs a title");
+    if (!isAdBreak && !isLive && !videoId) {
+      throw badRequest("videoId required (or set isAdBreak for an ad break, isLive for a live show)");
     }
     if (new Date(endTime) <= new Date(startTime)) {
       throw badRequest("endTime must be after startTime");
@@ -93,11 +115,11 @@ router.post(
     try {
       const { rows } = await query(
         `INSERT INTO schedule
-           (channel_id, video_id, title, start_time, end_time, is_ad_break, ad_pod_id, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, start_time, end_time, is_ad_break`,
+           (channel_id, video_id, title, start_time, end_time, is_ad_break, ad_pod_id, created_by, is_live)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, start_time, end_time, is_ad_break, is_live`,
         [
           channelId, videoId ?? null, programTitle, startTime, endTime,
-          isAdBreak ?? false, adPodId ?? null, req.user!.id,
+          isAdBreak ?? false, adPodId ?? null, req.user!.id, isLive ?? false,
         ]
       );
       try {
@@ -314,8 +336,9 @@ router.get(
       youtube_video_id: string | null;
       start_time: Date;
       end_time: Date;
+      is_live: boolean;
     }>(
-      `SELECT s.title, v.hls_url, v.thumbnail_url, s.start_time, s.end_time,
+      `SELECT s.title, v.hls_url, v.thumbnail_url, s.start_time, s.end_time, s.is_live,
               CASE WHEN v.status = 'ready' THEN v.youtube_video_id END AS youtube_video_id
        FROM schedule s LEFT JOIN videos v ON v.id = s.video_id
        WHERE s.channel_id = $1 AND s.start_time <= NOW() AND s.end_time > NOW()
@@ -341,6 +364,7 @@ router.get(
       hlsUrl: row.hls_url,
       thumbnail: row.thumbnail_url,
       youtubeVideoId: row.youtube_video_id,
+      isLive: row.is_live,
       elapsedSeconds: Math.max(0, Math.floor((now - new Date(row.start_time).getTime()) / 1000)),
       remainingSeconds: Math.max(0, Math.floor((new Date(row.end_time).getTime() - now) / 1000)),
     };

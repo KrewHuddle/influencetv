@@ -33,6 +33,8 @@ const envSchema = z.object({
   // Public base for live/linear HLS (served by the streaming server's nginx,
   // reached through the platform's own domain). Unset → the CDN endpoint.
   LIVE_HLS_BASE: z.string().url().optional(),
+  // Where broadcasters send a live feed (the streaming server's rtmp "live" app).
+  LIVE_INGEST_URL: z.string().default("rtmp://live.influencetvnetwork.com/live"),
 
   JWT_ACCESS_SECRET: z.string().min(16),
   JWT_REFRESH_SECRET: z.string().min(16),

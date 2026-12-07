@@ -5,6 +5,7 @@ import { api, swrFetcher } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { LiveShowForm } from "@/components/schedule/LiveShowForm";
 import {
   apiError,
   fieldLabelClass,
@@ -22,6 +23,7 @@ interface Item {
   start_time: string;
   end_time: string;
   is_ad_break: boolean;
+  is_live?: boolean;
 }
 
 const utcDate = (d: Date) => d.toISOString().slice(0, 10);
@@ -243,6 +245,7 @@ export function ScheduleTab({
                   }
                 >
                   {it.is_ad_break ? "Ad break" : it.title}
+                  {it.is_live ? <span className="ml-2 bg-itv-live px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">Live</span> : null}
                 </span>
               </div>
               {started ? (
@@ -341,6 +344,8 @@ export function ScheduleTab({
             {busyAd ? "Adding…" : "Add ad break"}
           </Button>
         </form>
+
+        <LiveShowForm channelId={channelId} onAdded={refresh} />
       </div>
 
       <form onSubmit={autoFill} className="mt-6 space-y-4 border border-itv-border bg-itv-surface p-4">
