@@ -1,5 +1,10 @@
+import { randomUUID } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { Router, type Router as ExpressRouter } from "express";
+import multer from "multer";
 import { z } from "zod";
+import { buckets, cdnUrl, spacesClient } from "../config/storage";
 import { query, transaction } from "../config/database";
 import { authenticate } from "../middleware/auth";
 import {
@@ -121,6 +126,80 @@ const updateChannelSchema = z
     bannerUrl: httpsUrl.nullable().optional(),
   })
   .strict();
+
+// ── channel art ─────────────────────────────────────────────────────────────
+// POST /api/portal/channels/:channelId/art/:kind   (kind: poster | banner)
+// Either a file (multipart field "image") or { url } to copy an image that is
+// already on the web. The image is stored with the network's own files, so it
+// keeps working if the place it came from goes away.
+const ART_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+const ART_MAX = 10 * 1024 * 1024;
+const artUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: ART_MAX, files: 1 },
+  fileFilter: (_req, file, cb) => cb(null, file.mimetype in ART_TYPES),
+});
+
+/** Fetch an image from a public https address (never a private or local one). */
+async function fetchPublicImage(raw: string): Promise<{ bytes: Buffer; type: string }> {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw badRequest("That isn't a valid web address");
+  }
+  if (u.protocol !== "https:") throw badRequest("The address must start with https://");
+  const addrs = await lookup(u.hostname, { all: true }).catch(() => []);
+  const priv = (a: string) =>
+    /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.|::1$|f[cd][0-9a-f]{2}:|fe80:)/i.test(a);
+  if (addrs.length === 0 || addrs.some((a) => priv(a.address))) throw badRequest("That address can't be reached");
+  const r = await fetch(u, { redirect: "error", signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  if (!r?.ok) throw badRequest("Couldn't download an image from that address");
+  const type = (r.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (!(type in ART_TYPES)) throw badRequest("That address isn't a JPG, PNG or WebP image");
+  const bytes = Buffer.from(await r.arrayBuffer());
+  if (bytes.length > ART_MAX) throw badRequest("Images can be up to 10 MB");
+  return { bytes, type };
+}
+
+router.post(
+  "/channels/:channelId/art/:kind",
+  anyMember,
+  artUpload.single("image"),
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const kind = req.params.kind;
+    if (kind !== "poster" && kind !== "banner") throw badRequest("kind must be poster or banner");
+    let bytes: Buffer;
+    let type: string;
+    if (req.file) {
+      bytes = req.file.buffer;
+      type = req.file.mimetype;
+    } else if (typeof req.body?.url === "string" && req.body.url.trim()) {
+      ({ bytes, type } = await fetchPublicImage(req.body.url.trim()));
+    } else {
+      throw badRequest("Choose a JPG, PNG or WebP image up to 10 MB");
+    }
+    const key = `channel-art/${req.params.channelId}/${kind}-${randomUUID()}.${ART_TYPES[type]}`;
+    await spacesClient.send(
+      new PutObjectCommand({
+        Bucket: buckets.videos,
+        Key: key,
+        Body: bytes,
+        ContentType: type,
+        ACL: "public-read",
+        CacheControl: "public, max-age=31536000, immutable",
+      })
+    );
+    const url = cdnUrl(key);
+    const { rows } = await query(
+      `UPDATE channels c SET ${kind === "poster" ? "artwork_url" : "banner_url"} = $1, updated_at = NOW()
+       WHERE c.id = $2 RETURNING ${CHANNEL_COLUMNS}`,
+      [url, req.params.channelId]
+    );
+    if (!rows[0]) throw notFound("Channel not found");
+    ok(res, { url, channel: rows[0] }, 201);
+  })
+);
 
 // PATCH /api/portal/channels/:channelId — presentation only. Slug, status,
 // Premium gating and stream settings stay with network admins.
