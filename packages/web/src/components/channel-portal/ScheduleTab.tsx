@@ -6,6 +6,9 @@ import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { LiveShowForm } from "@/components/schedule/LiveShowForm";
+import { RepeatFields } from "@/components/schedule/RepeatFields";
+import { ScheduleExtras } from "@/components/schedule/ScheduleExtras";
+import { repeatSlot, type RepeatMode } from "@/components/schedule/repeat";
 import {
   apiError,
   fieldLabelClass,
@@ -93,17 +96,22 @@ export function ScheduleTab({
       ? new Date(new Date(pStart).getTime() + (picked.duration_seconds as number) * 1000)
       : null;
 
+  const [pMode, setPMode] = useState<RepeatMode>("none");
+  const [pUntil, setPUntil] = useState("");
+  const [tick, setTick] = useState(0);
   const addProgram = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pEnd) return;
     setBusyProgram(true);
     try {
-      await api.post(`/api/channels/${channelId}/schedule`, {
+      const r = await api.post(`/api/channels/${channelId}/schedule`, {
         videoId,
         startTime: new Date(pStart).toISOString(),
         endTime: pEnd.toISOString(),
       });
-      toast({ title: "Program scheduled" });
+      const more = await repeatSlot(r.data?.data?.item?.id, new Date(pStart), pMode, pUntil);
+      toast({ title: "Program scheduled", description: more });
+      setTick((t) => t + 1);
       // Line the next one up right after this one.
       setPStart(toLocalInput(pEnd));
       setVideoId("");
@@ -227,6 +235,8 @@ export function ScheduleTab({
         </p>
       </div>
 
+      <ScheduleExtras key={`${channelId}:${tick}`} channelId={channelId} date={date} onChanged={refresh} onPickDay={setDate} />
+
       <div className="mb-8 border border-itv-border">
         {items.map((it) => {
           const started = new Date(it.start_time).getTime() <= now;
@@ -309,6 +319,7 @@ export function ScheduleTab({
             onChange={(e) => setPStart(e.target.value)}
             required
           />
+          <RepeatFields mode={pMode} until={pUntil} onMode={setPMode} onUntil={setPUntil} />
           <p className="text-[12px] text-itv-muted">
             {pEnd
               ? `Ends ${pEnd.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })} — set from the video\u2019s length.`

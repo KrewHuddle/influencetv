@@ -27,6 +27,14 @@ router.get(
   "/channels/:channelId/schedule",
   asyncHandler(async (req, res) => {
     const date = (req.query.date as string) ?? new Date().toISOString().slice(0, 10);
+    // ?from=&to= (ISO instants, up to 8 days) lets the caller ask for its own
+    // local day or week; ?date= keeps meaning one UTC day.
+    const from = req.query.from ? new Date(req.query.from as string) : null;
+    const to = req.query.to ? new Date(req.query.to as string) : null;
+    const ranged = from && to && !isNaN(+from) && !isNaN(+to);
+    if (ranged && (+to! <= +from! || +to! - +from! > 8 * 86_400_000)) {
+      throw badRequest("from/to must span at most 8 days");
+    }
     const { rows } = await query(
       `SELECT s.id, s.title, s.start_time, s.end_time, s.is_filler, s.is_ad_break, s.is_live,
               v.id AS video_id, v.title AS video_title, v.thumbnail_url, v.duration_seconds,
@@ -34,10 +42,12 @@ router.get(
        FROM schedule s
        LEFT JOIN videos v ON v.id = s.video_id
        WHERE s.channel_id = $1
-         AND s.start_time >= $2::date
-         AND s.start_time <  ($2::date + interval '1 day')
+         AND s.start_time >= $2::timestamptz
+         AND s.start_time <  $3::timestamptz
        ORDER BY s.start_time ASC`,
-      [req.params.channelId, date]
+      ranged
+        ? [req.params.channelId, from!.toISOString(), to!.toISOString()]
+        : [req.params.channelId, `${date}T00:00:00Z`, new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString()]
     );
     ok(res, { date, items: rows });
   })
@@ -308,6 +318,131 @@ router.post(
       },
       201
     );
+  })
+);
+
+// Insert a copy of schedule row `src` at a new start, unless something is
+// already scheduled there. Returns true when the copy was placed.
+const COPY_SQL = `
+  INSERT INTO schedule (channel_id, video_id, title, start_time, end_time, is_ad_break, ad_pod_id, is_live, created_by)
+  SELECT s.channel_id, s.video_id, s.title, $2::timestamptz, $2::timestamptz + (s.end_time - s.start_time),
+         s.is_ad_break, s.ad_pod_id, s.is_live, $3
+  FROM schedule s
+  WHERE s.id = $1
+    AND NOT EXISTS (
+      SELECT 1 FROM schedule o
+      WHERE o.channel_id = s.channel_id
+        AND tstzrange(o.start_time, o.end_time) && tstzrange($2::timestamptz, $2::timestamptz + (s.end_time - s.start_time))
+    )`;
+
+function emitScheduleUpdated(channelId: string) {
+  try {
+    getIo().to(rooms.channel(channelId)).emit("schedule-updated", { channelId });
+  } catch {
+    /* socket optional */
+  }
+}
+
+// POST /api/schedule/:itemId/repeat { starts: ISO[] }
+// Repeat one slot (program, ad break or live show) at each given start time.
+// The caller works out the dates in its own time zone, so "every weekday at
+// 7pm" stays 7pm across clock changes. Occurrences that would overlap are
+// skipped and counted.
+router.post(
+  "/schedule/:itemId/repeat",
+  authenticate,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const itemId = req.params.itemId;
+    const starts = (req.body?.starts as unknown[]) ?? [];
+    if (!isUuid(itemId)) throw notFound("Schedule item not found");
+    if (!Array.isArray(starts) || starts.length === 0 || starts.length > 200) {
+      throw badRequest("starts must list 1 to 200 times");
+    }
+    const times = starts.map((t) => new Date(String(t)));
+    if (times.some((t) => isNaN(+t) || +t < Date.now())) {
+      throw badRequest("Every repeat must be a valid time in the future");
+    }
+    const item = await query<{ channel_id: string }>("SELECT channel_id FROM schedule WHERE id = $1", [itemId]);
+    if (!item.rows[0]) throw notFound("Schedule item not found");
+    const access = await getChannelAccess(req.user!, item.rows[0].channel_id);
+    if (!access) throw forbidden("You don't manage this channel");
+
+    let created = 0;
+    await transaction(async (client) => {
+      for (const t of times) {
+        const r = await client.query(COPY_SQL, [itemId, t.toISOString(), req.user!.id]);
+        created += r.rowCount ?? 0;
+      }
+    });
+    emitScheduleUpdated(item.rows[0].channel_id);
+    ok(res, { created, skipped: times.length - created }, 201);
+  })
+);
+
+// POST /api/channels/:channelId/schedule/copy-day { from, targets: ISO[] }
+// Copy the 24 hours starting at `from` (the caller's local midnight) onto each
+// target day (also local midnights). Slots that would overlap are skipped.
+router.post(
+  "/channels/:channelId/schedule/copy-day",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const channelId = req.params.channelId;
+    const from = new Date(String(req.body?.from ?? ""));
+    const targets = ((req.body?.targets as unknown[]) ?? []).map((t) => new Date(String(t)));
+    if (isNaN(+from)) throw badRequest("from is required");
+    if (targets.length === 0 || targets.length > 31 || targets.some((t) => isNaN(+t))) {
+      throw badRequest("targets must list 1 to 31 days");
+    }
+    const source = await query<{ id: string; start_time: Date }>(
+      `SELECT id, start_time FROM schedule
+       WHERE channel_id = $1 AND start_time >= $2 AND start_time < $2::timestamptz + interval '1 day'
+       ORDER BY start_time`,
+      [channelId, from.toISOString()]
+    );
+    if (source.rows.length === 0) throw badRequest("Nothing is scheduled on that day to copy", "NOTHING_TO_COPY");
+
+    let created = 0;
+    let skipped = 0;
+    await transaction(async (client) => {
+      for (const day of targets) {
+        for (const row of source.rows) {
+          const start = new Date(+day + (+new Date(row.start_time) - +from));
+          if (+start < Date.now()) {
+            skipped++;
+            continue;
+          }
+          const r = await client.query(COPY_SQL, [row.id, start.toISOString(), req.user!.id]);
+          if (r.rowCount) created++;
+          else skipped++;
+        }
+      }
+    });
+    emitScheduleUpdated(channelId);
+    ok(res, { created, skipped }, 201);
+  })
+);
+
+// POST /api/channels/:channelId/break-now { seconds }
+// Cut the live show that is on air right now to an ad break, then return to
+// it. The playout engine picks the request up within a second.
+router.post(
+  "/channels/:channelId/break-now",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const channelId = req.params.channelId;
+    const seconds = Number(req.body?.seconds);
+    if (![30, 60, 90, 120, 180].includes(seconds)) throw badRequest("seconds must be 30, 60, 90, 120 or 180");
+    const live = await query(
+      `SELECT id FROM schedule
+       WHERE channel_id = $1 AND is_live AND start_time <= NOW() AND end_time > NOW() + interval '10 seconds'`,
+      [channelId]
+    );
+    if (!live.rows[0]) throw badRequest("A break can only be taken while a live show is on air", "NOT_LIVE");
+    // Expires on its own if the engine never collects it.
+    await redisClient.set(`playout:break:${channelId}`, String(seconds), "EX", 20);
+    ok(res, { seconds });
   })
 );
 

@@ -5,6 +5,8 @@ import { api, swrFetcher } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { RepeatFields } from "./RepeatFields";
+import { repeatSlot, type RepeatMode } from "./repeat";
 
 const LENGTHS = [
   [30, "30 minutes"],
@@ -25,6 +27,8 @@ export function LiveShowForm({ channelId, onAdded }: { channelId: string; onAdde
   const [start, setStart] = useState("");
   const [minutes, setMinutes] = useState("60");
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<RepeatMode>("none");
+  const [until, setUntil] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [keyBusy, setKeyBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -39,13 +43,14 @@ export function LiveShowForm({ channelId, onAdded }: { channelId: string; onAdde
     setBusy(true);
     try {
       const s = new Date(start);
-      await api.post(`/api/channels/${channelId}/schedule`, {
+      const r = await api.post(`/api/channels/${channelId}/schedule`, {
         isLive: true,
         title: title.trim(),
         startTime: s.toISOString(),
         endTime: new Date(s.getTime() + Number(minutes) * 60_000).toISOString(),
       });
-      toast({ title: "Live show scheduled" });
+      const more = await repeatSlot(r.data?.data?.item?.id, s, mode, until);
+      toast({ title: "Live show scheduled", description: more });
       setTitle("");
       onAdded();
     } catch (err) {
@@ -101,6 +106,7 @@ export function LiveShowForm({ channelId, onAdded }: { channelId: string; onAdde
           ))}
         </select>
       </label>
+      <RepeatFields mode={mode} until={until} onMode={setMode} onUntil={setUntil} />
       <p className="text-[12px] text-itv-muted">
         The channel switches to your live feed at the start time and returns to the schedule when the slot ends. If the
         feed isn&rsquo;t up, viewers see the holding screen.
