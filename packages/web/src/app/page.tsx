@@ -65,6 +65,9 @@ function SectionHead({
   );
 }
 
+/** Drop trailing hashtags ("… #shorts") from a title for display. */
+const cleanTitle = (t: string) => t.replace(/(\s+#[\w-]+)+\s*$/u, "").trim() || t;
+
 const showLine = (v: HomeVideo) => [v.creator_name, v.genre].filter(Boolean).join(" · ");
 
 /**
@@ -78,14 +81,22 @@ export default function HomePage() {
     swrFetcher,
     { ...swrOpts, refreshInterval: 60_000 }
   );
+  // Widescreen titles carry the page; portrait ones (Shorts, phone-shot
+  // episodes) get their own row of tall tiles further down.
   const { data: newData, isLoading: newLoading } = useSWR<{ items: HomeVideo[] }>(
-    "/api/browse?sort=new&limit=24",
+    "/api/browse?sort=new&limit=24&shape=wide",
+    swrFetcher,
+    swrOpts
+  );
+  const { data: tallData } = useSWR<{ items: HomeVideo[] }>(
+    "/api/browse?sort=new&limit=12&shape=tall",
     swrFetcher,
     swrOpts
   );
 
   const channels = chData?.channels ?? [];
   const latest = newData?.items ?? [];
+  const shorts = tallData?.items ?? [];
   const loading = chLoading || newLoading;
   const onAir = channels.filter((c) => c.current_show);
   const liveNow = onAir[0];
@@ -193,6 +204,30 @@ export default function HomePage() {
                 {v.description ? (
                   <p className="mt-1.5 line-clamp-2 text-[14px] leading-relaxed text-itv-muted">{v.description}</p>
                 ) : null}
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* portrait videos: tall tiles, cropped to the frame inside YouTube's blurred plate */}
+      {shorts.length > 0 ? (
+        <section className={`${WRAP} pt-16 sm:pt-20`}>
+          <SectionHead eyebrow="Shorts and clips" title="The short version." href="/browse" linkLabel="More to watch" />
+          <div className="mt-7 flex snap-x gap-4 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {shorts.map((v) => (
+              <Link key={v.id} href={`/watch/${v.id}`} className="group w-[46vw] max-w-[230px] shrink-0 snap-start sm:w-[210px]">
+                <div className="relative aspect-[9/16] overflow-hidden bg-itv-surface2">
+                  <Art src={v.thumbnail_url} className="h-full w-full object-center transition-transform duration-300 group-hover:scale-[1.04]" />
+                  {v.duration_seconds ? (
+                    <span className="absolute bottom-2.5 right-2.5 bg-itv-bg px-1.5 py-0.5 font-mono text-[12px] tabular-nums">
+                      {formatDuration(v.duration_seconds)}
+                    </span>
+                  ) : null}
+                </div>
+                <h3 className="mt-3 line-clamp-2 text-[15px] font-semibold leading-snug group-hover:text-itv-accent">
+                  {cleanTitle(v.title)}
+                </h3>
               </Link>
             ))}
           </div>
