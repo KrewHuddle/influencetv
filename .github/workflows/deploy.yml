@@ -56,35 +56,3 @@ jobs:
             # Flash-sale worker runs here (transcode moved to the streaming droplet,
             # gated off via RUN_TRANSCODE_IN_MAIN_WORKER=false in .env).
             pm2 restart apex-worker || pm2 start bash --name apex-worker --cwd /root/apex -- -c "pnpm --filter @apex/api worker"
-
-  # Streaming droplet: nginx-rtmp config + the transcode/playout node workers
-  # (these run here because ffmpeg + the RTMP server are local to this host).
-  # PAUSED after the Dec 2026 account migration: there is no streaming droplet
-  # until it is rebuilt. To resume, point DO_STREAMING_DROPLET_IP at the new
-  # droplet and set the repo variable STREAMING_DEPLOY_ENABLED to "true".
-  deploy-streaming:
-    needs: test
-    if: vars.STREAMING_DEPLOY_ENABLED == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Update streaming droplet over SSH
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.DO_STREAMING_DROPLET_IP }}
-          username: root
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          script: |
-            cd /root/apex
-            git pull origin main
-            cp streaming/nginx.conf /etc/nginx/nginx.conf
-            cp streaming/apex-create-master.sh /usr/local/bin/apex-create-master.sh
-            cp streaming/apex-hls-init.sh /usr/local/bin/apex-hls-init.sh
-            chmod +x /usr/local/bin/apex-create-master.sh /usr/local/bin/apex-hls-init.sh
-            nginx -t && systemctl reload nginx
-            # Rebuild the node app + (re)start linear playout. Transcoding stays on
-            # the platform server's worker; this box's CPU is for the channels.
-            pnpm install --frozen-lockfile
-            pnpm --filter @apex/shared build
-            pnpm --filter @apex/api build
-            pm2 restart apex-playout || pm2 start bash --name apex-playout --cwd /root/apex -- -c "pnpm --filter @apex/api playout"
-            pm2 save
