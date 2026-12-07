@@ -8,7 +8,6 @@ import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Spinner";
 import { PillFilter } from "@/components/ui/PillFilter";
 
-const GENRES = ["All", "Drama", "News", "Entertainment", "Comedy", "Sports"];
 const SORTS = [
   { value: "new", label: "New" },
   { value: "popular", label: "Popular" },
@@ -17,10 +16,15 @@ const SORTS = [
 
 export default function BrowsePage() {
   const [q, setQ] = useState("");
+  // "All" or a channel's slug: On Demand is organised by channel.
   const [genre, setGenre] = useState("All");
+  const { data: chData } = useSWR<{ channels: { slug: string; name: string }[] }>("/api/channels", swrFetcher, {
+    shouldRetryOnError: false,
+  });
+  const CHANNELS = [{ value: "All", label: "All channels" }, ...(chData?.channels ?? []).map((c) => ({ value: c.slug, label: c.name }))];
   const [sort, setSort] = useState("new");
 
-  const key = `/api/browse?sort=${sort}${genre !== "All" ? `&genre=${genre}` : ""}${
+  const key = `/api/browse?sort=${sort}${genre !== "All" ? `&channel=${encodeURIComponent(genre)}` : ""}${
     q ? `&q=${encodeURIComponent(q)}` : ""
   }`;
   const { data, error, isLoading, mutate } = useSWR<{ items: VideoSummary[] }>(key, swrFetcher, {
@@ -34,7 +38,7 @@ export default function BrowsePage() {
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <PillFilter
-          options={GENRES.map((g) => ({ value: g, label: g }))}
+          options={CHANNELS}
           value={genre}
           onChange={setGenre}
         />

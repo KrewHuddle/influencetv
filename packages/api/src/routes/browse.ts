@@ -12,7 +12,72 @@ const SORTS: Record<string, string> = {
   trending: "(v.view_count + v.like_count * 3) DESC, v.created_at DESC",
 };
 
-// GET /api/browse?sort=&genre=&category=&q=&playable=&shape=&page=&limit=
+// The channel a title belongs to: the one it was imported or filed under, else
+// the channel its uploader is a member of.
+const CHANNEL_OF = `COALESCE(v.channel_id, (
+  SELECT cm.channel_id FROM channel_members cm
+  WHERE cm.user_id = v.creator_id ORDER BY cm.created_at LIMIT 1))`;
+const TALL = "(v.is_vertical IS TRUE OR (v.is_vertical IS NULL AND v.title ILIKE '%#shorts%'))";
+const VIDEO_COLUMNS = `
+  v.id, v.title, v.thumbnail_url, v.duration_seconds, v.view_count,
+  v.genre, v.type, v.youtube_video_id, v.is_vertical,
+  LEFT(v.description, 240) AS description,
+  v.is_patron_exclusive AS is_patron,
+  v.is_premium,
+  u.display_name AS creator_name,
+  u.username     AS creator_username`;
+
+// GET /api/browse/by-channel?limit=&shape=
+// On demand, organised by channel: every channel that has ready titles, in
+// channel-number order, each with its newest titles. Titles that belong to no
+// channel come back under `unassigned`.
+router.get(
+  "/by-channel",
+  asyncHandler(async (req, res) => {
+    const per = Math.min(40, Math.max(1, Number(req.query.limit) || 20));
+    const shape = req.query.shape === "tall" ? `AND ${TALL}` : req.query.shape === "wide" ? `AND NOT ${TALL}` : "";
+    const { rows } = await query(
+      `SELECT * FROM (
+         SELECT ${VIDEO_COLUMNS},
+           c.id AS channel_id, c.name AS channel_name, c.slug AS channel_slug,
+           c.number AS channel_number, c.genre AS channel_genre,
+           c.artwork_url AS channel_thumbnail_url,
+           ROW_NUMBER() OVER (
+             PARTITION BY c.id ORDER BY v.published_at DESC NULLS LAST, v.created_at DESC
+           ) AS rn
+         FROM videos v
+         JOIN users u ON u.id = v.creator_id
+         LEFT JOIN (
+           SELECT ch.*, (row_number() OVER (ORDER BY ch.created_at))::int AS number FROM channels ch
+         ) c ON c.id = ${CHANNEL_OF}
+         WHERE v.status = 'ready' ${shape}
+       ) t
+       WHERE t.rn <= $1
+       ORDER BY t.channel_number NULLS LAST, t.channel_name, t.rn`,
+      [per]
+    );
+
+    const groups = new Map<string, { channel: Record<string, unknown>; items: unknown[] }>();
+    const unassigned: unknown[] = [];
+    for (const r of rows) {
+      const { rn: _rn, channel_id, channel_name, channel_slug, channel_number, channel_genre, channel_thumbnail_url, ...video } = r;
+      if (!channel_id) {
+        unassigned.push(video);
+        continue;
+      }
+      if (!groups.has(channel_id)) {
+        groups.set(channel_id, {
+          channel: { id: channel_id, name: channel_name, slug: channel_slug, number: channel_number, genre: channel_genre, thumbnail_url: channel_thumbnail_url },
+          items: [],
+        });
+      }
+      groups.get(channel_id)!.items.push(video);
+    }
+    ok(res, { channels: [...groups.values()], unassigned });
+  })
+);
+
+// GET /api/browse?sort=&genre=&category=&q=&channel=&playable=&shape=&page=&limit=
 // Public catalogue of ready videos, joined to their creator.
 router.get(
   "/",
@@ -32,13 +97,18 @@ router.get(
     // ?shape=wide | tall — widescreen titles, or portrait ones (Shorts and
     // phone-shot episodes). A title whose shape isn't known yet counts as wide
     // unless it calls itself a Short.
-    const TALL = "(v.is_vertical IS TRUE OR (v.is_vertical IS NULL AND v.title ILIKE '%#shorts%'))";
     if (req.query.shape === "tall") where.push(TALL);
     else if (req.query.shape === "wide") where.push(`NOT ${TALL}`);
 
     if (genre && genre.toLowerCase() !== "all") {
       params.push(genre);
       where.push(`v.genre ILIKE $${params.length}`);
+    }
+    // ?channel=<slug> — only that channel's titles.
+    const channel = ((req.query.channel as string) ?? "").trim();
+    if (channel) {
+      params.push(channel);
+      where.push(`${CHANNEL_OF} = (SELECT id FROM channels WHERE slug = $${params.length})`);
     }
     if (q) {
       params.push(`%${q}%`);
