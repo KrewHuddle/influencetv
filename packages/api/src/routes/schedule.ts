@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { Router, type Router as ExpressRouter } from "express";
 import { query, transaction } from "../config/database";
 import { redisClient } from "../config/redis";
@@ -55,6 +56,23 @@ router.get(
     );
     if (!rows[0]) throw notFound("Channel not found");
     ok(res, { server: env.LIVE_INGEST_URL, streamKey: rows[0].stream_key });
+  })
+);
+
+// POST /api/channels/:channelId/live-input/key (network staff or channel team)
+// Create the channel's stream key, or replace it (the old key stops working).
+router.post(
+  "/channels/:channelId/live-input/key",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const streamKey = randomBytes(24).toString("hex");
+    const { rowCount } = await query("UPDATE channels SET stream_key = $2 WHERE id = $1", [
+      req.params.channelId,
+      streamKey,
+    ]);
+    if (!rowCount) throw notFound("Channel not found");
+    ok(res, { server: env.LIVE_INGEST_URL, streamKey });
   })
 );
 

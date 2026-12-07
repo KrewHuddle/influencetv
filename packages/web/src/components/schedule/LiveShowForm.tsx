@@ -26,7 +26,9 @@ export function LiveShowForm({ channelId, onAdded }: { channelId: string; onAdde
   const [minutes, setMinutes] = useState("60");
   const [busy, setBusy] = useState(false);
   const [showKey, setShowKey] = useState(false);
-  const { data } = useSWR<{ server: string; streamKey: string | null }>(
+  const [keyBusy, setKeyBusy] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const { data, mutate } = useSWR<{ server: string; streamKey: string | null }>(
     channelId ? `/api/channels/${channelId}/live-input` : null,
     swrFetcher,
     { shouldRetryOnError: false, revalidateOnFocus: false }
@@ -55,6 +57,21 @@ export function LiveShowForm({ channelId, onAdded }: { channelId: string; onAdde
       });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const makeKey = async () => {
+    setKeyBusy(true);
+    try {
+      await api.post(`/api/channels/${channelId}/live-input/key`);
+      await mutate();
+      setShowKey(true);
+      setConfirmReset(false);
+      toast({ title: "New stream key ready" });
+    } catch {
+      toast({ title: "Couldn\u2019t create a stream key", variant: "error" });
+    } finally {
+      setKeyBusy(false);
     }
   };
 
@@ -113,6 +130,25 @@ export function LiveShowForm({ channelId, onAdded }: { channelId: string; onAdde
             </span>
           </div>
           <p className="text-itv-muted">Keep the key private. Anyone with it can go live on this channel during a live slot.</p>
+          {confirmReset ? (
+            <p>
+              The current key stops working right away.{" "}
+              <button type="button" onClick={makeKey} disabled={keyBusy} className="font-bold text-itv-live disabled:opacity-40">
+                {keyBusy ? "Replacing…" : "Replace it"}
+              </button>{" "}
+              <button type="button" onClick={() => setConfirmReset(false)} className="font-bold text-itv-muted">Cancel</button>
+            </p>
+          ) : (
+            <button type="button" onClick={() => setConfirmReset(true)} className="font-bold text-itv-muted">Replace stream key</button>
+          )}
+        </div>
+      ) : data ? (
+        <div className="space-y-2 border-t border-itv-border pt-3 text-[12px]">
+          <p className="font-bold">This channel has no stream key yet</p>
+          <p className="text-itv-muted">You need one to send a live feed from OBS, vMix or an encoder.</p>
+          <Button type="button" variant="ghost" className="w-full" onClick={makeKey} disabled={keyBusy}>
+            {keyBusy ? "Creating…" : "Create stream key"}
+          </Button>
         </div>
       ) : null}
     </form>
