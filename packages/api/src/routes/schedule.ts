@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
+import jwt from "jsonwebtoken";
 import { Router, type Router as ExpressRouter } from "express";
 import { query, transaction } from "../config/database";
 import { redisClient } from "../config/redis";
 import { env } from "../config/env";
+import { liveFeedInfo, type LiveFeedInfo } from "../services/liveFeed";
 import { authenticate } from "../middleware/auth";
 import {
   filterToChannelLibrary,
@@ -27,6 +29,14 @@ router.get(
   "/channels/:channelId/schedule",
   asyncHandler(async (req, res) => {
     const date = (req.query.date as string) ?? new Date().toISOString().slice(0, 10);
+    // ?from=&to= (ISO instants, up to 8 days) lets the caller ask for its own
+    // local day or week; ?date= keeps meaning one UTC day.
+    const from = req.query.from ? new Date(req.query.from as string) : null;
+    const to = req.query.to ? new Date(req.query.to as string) : null;
+    const ranged = from && to && !isNaN(+from) && !isNaN(+to);
+    if (ranged && (+to! <= +from! || +to! - +from! > 8 * 86_400_000)) {
+      throw badRequest("from/to must span at most 8 days");
+    }
     const { rows } = await query(
       `SELECT s.id, s.title, s.start_time, s.end_time, s.is_filler, s.is_ad_break, s.is_live,
               v.id AS video_id, v.title AS video_title, v.thumbnail_url, v.duration_seconds,
@@ -34,10 +44,12 @@ router.get(
        FROM schedule s
        LEFT JOIN videos v ON v.id = s.video_id
        WHERE s.channel_id = $1
-         AND s.start_time >= $2::date
-         AND s.start_time <  ($2::date + interval '1 day')
+         AND s.start_time >= $2::timestamptz
+         AND s.start_time <  $3::timestamptz
        ORDER BY s.start_time ASC`,
-      [req.params.channelId, date]
+      ranged
+        ? [req.params.channelId, from!.toISOString(), to!.toISOString()]
+        : [req.params.channelId, `${date}T00:00:00Z`, new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString()]
     );
     ok(res, { date, items: rows });
   })
@@ -73,6 +85,158 @@ router.post(
     ]);
     if (!rowCount) throw notFound("Channel not found");
     ok(res, { server: env.LIVE_INGEST_URL, streamKey });
+  })
+);
+
+// ── Go Live studio ──────────────────────────────────────────────────────────
+
+async function streamKeyOf(channelId: string): Promise<string | null> {
+  const { rows } = await query<{ stream_key: string | null }>("SELECT stream_key FROM channels WHERE id = $1", [channelId]);
+  if (!rows[0]) throw notFound("Channel not found");
+  return rows[0].stream_key;
+}
+
+// GET /api/channels/:channelId/live-input/status
+// Is an encoder (or the webcam) connected, and is the channel live right now?
+router.get(
+  "/channels/:channelId/live-input/status",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const channelId = req.params.channelId;
+    const key = await streamKeyOf(channelId);
+    let feed: LiveFeedInfo = { connected: false };
+    let reachable = true;
+    if (key) {
+      try {
+        const r = await fetch(`${env.STREAMING_INTERNAL_URL}/stat`, { signal: AbortSignal.timeout(3000) });
+        if (!r.ok) throw new Error(String(r.status));
+        feed = liveFeedInfo(await r.text(), key);
+      } catch {
+        reachable = false;
+      }
+    }
+    const live = await query<{ id: string; title: string; start_time: Date; end_time: Date }>(
+      `SELECT id, title, start_time, end_time FROM schedule
+       WHERE channel_id = $1 AND is_live AND end_time > NOW() ORDER BY start_time LIMIT 1`,
+      [channelId]
+    );
+    const slot = live.rows[0] ?? null;
+    ok(res, {
+      hasKey: Boolean(key),
+      streamingServerReachable: reachable,
+      feed,
+      onAir: Boolean(slot && +new Date(slot.start_time) <= Date.now()),
+      liveSlot: slot,
+    });
+  })
+);
+
+// GET /api/channels/:channelId/live-input/preview/:file
+// The raw feed, for the studio's preview player. The streaming server names
+// these files by stream key, so the platform fetches them and hands them over
+// under neutral names; the key never reaches the browser's address bar.
+router.get(
+  "/channels/:channelId/live-input/preview/:file",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const key = await streamKeyOf(req.params.channelId);
+    const file = req.params.file;
+    if (!key) throw notFound("No stream key");
+    const seg = /^seg-(\d+)\.ts$/.exec(file);
+    if (file !== "index.m3u8" && !seg) throw notFound("Not found");
+    const upstream = await fetch(
+      `${env.STREAMING_INTERNAL_URL}/preview/${key}${seg ? `-${seg[1]}.ts` : ".m3u8"}`,
+      { signal: AbortSignal.timeout(8000) }
+    ).catch(() => null);
+    if (!upstream?.ok) throw notFound("No feed yet");
+    res.set("Cache-Control", "no-store");
+    if (seg) {
+      res.type("video/mp2t").send(Buffer.from(await upstream.arrayBuffer()));
+      return;
+    }
+    const text = (await upstream.text()).replace(new RegExp(`^${key}-(\\d+)\\.ts$`, "gm"), "seg-$1.ts");
+    res.type("application/vnd.apple.mpegurl").send(text);
+  })
+);
+
+// POST /api/channels/:channelId/live-input/webcam-token
+// A five-minute pass that lets this browser send its camera to the channel.
+router.post(
+  "/channels/:channelId/live-input/webcam-token",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    if (!(await streamKeyOf(req.params.channelId))) throw badRequest("Create a stream key first", "NO_STREAM_KEY");
+    const token = jwt.sign({ type: "webcam", channelId: req.params.channelId, sub: req.user!.id }, env.JWT_ACCESS_SECRET, { expiresIn: "5m" });
+    ok(res, { token, path: "/webcam-ingest/" });
+  })
+);
+
+// POST /api/channels/:channelId/go-live { title, minutes, replace? }
+// Put the channel live right now. Whatever is airing is cut short and anything
+// scheduled inside the window is removed, so the caller must pass replace:true
+// once the person has seen what will be replaced.
+router.post(
+  "/channels/:channelId/go-live",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const channelId = req.params.channelId;
+    const title = String(req.body?.title ?? "").trim().slice(0, 200);
+    const minutes = Number(req.body?.minutes);
+    if (!title) throw badRequest("Give the show a title");
+    if (!(minutes >= 5 && minutes <= 480)) throw badRequest("Length must be 5 minutes to 8 hours");
+    if (!(await streamKeyOf(channelId))) throw badRequest("Create a stream key first", "NO_STREAM_KEY");
+
+    const result = await transaction(async (client) => {
+      const now = new Date();
+      const end = new Date(+now + minutes * 60_000);
+      const clash = await client.query<{ id: string; title: string; start_time: Date; is_live: boolean; is_ad_break: boolean }>(
+        `SELECT id, title, start_time, is_live, is_ad_break FROM schedule
+         WHERE channel_id = $1 AND end_time > $2 AND start_time < $3 ORDER BY start_time`,
+        [channelId, now, end]
+      );
+      const airing = clash.rows.filter((r) => +new Date(r.start_time) <= +now);
+      const upcoming = clash.rows.filter((r) => +new Date(r.start_time) > +now);
+      if (airing.some((r) => r.is_live)) throw badRequest("This channel is already live", "ALREADY_LIVE");
+      if (clash.rows.length && req.body?.replace !== true) {
+        return { needsConfirm: true as const, replaces: clash.rows.map((r) => ({ title: r.is_ad_break ? "Ad break" : r.title, start: r.start_time, airingNow: +new Date(r.start_time) <= +now })) };
+      }
+      if (airing.length) await client.query("UPDATE schedule SET end_time = $2 WHERE id = ANY($1)", [airing.map((r) => r.id), now]);
+      if (upcoming.length) await client.query("DELETE FROM schedule WHERE id = ANY($1)", [upcoming.map((r) => r.id)]);
+      const ins = await client.query(
+        `INSERT INTO schedule (channel_id, title, start_time, end_time, is_live, created_by)
+         VALUES ($1,$2,$3,$4,true,$5) RETURNING id, title, start_time, end_time`,
+        [channelId, title, now, end, req.user!.id]
+      );
+      return { needsConfirm: false as const, item: ins.rows[0], replaced: clash.rows.length };
+    });
+    if (!result.needsConfirm) {
+      await redisClient.set(`playout:cut:${channelId}`, "1", "EX", 15);
+      emitScheduleUpdated(channelId);
+    }
+    ok(res, result, result.needsConfirm ? 200 : 201);
+  })
+);
+
+// POST /api/channels/:channelId/end-live
+// End the live show that is on air now; the channel returns to its schedule.
+router.post(
+  "/channels/:channelId/end-live",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const channelId = req.params.channelId;
+    const r = await query(
+      "UPDATE schedule SET end_time = NOW() WHERE channel_id = $1 AND is_live AND start_time <= NOW() AND end_time > NOW()",
+      [channelId]
+    );
+    if (!r.rowCount) throw badRequest("No live show is on air", "NOT_LIVE");
+    await redisClient.set(`playout:cut:${channelId}`, "1", "EX", 15);
+    emitScheduleUpdated(channelId);
+    ok(res, { ended: true });
   })
 );
 
@@ -308,6 +472,131 @@ router.post(
       },
       201
     );
+  })
+);
+
+// Insert a copy of schedule row `src` at a new start, unless something is
+// already scheduled there. Returns true when the copy was placed.
+const COPY_SQL = `
+  INSERT INTO schedule (channel_id, video_id, title, start_time, end_time, is_ad_break, ad_pod_id, is_live, created_by)
+  SELECT s.channel_id, s.video_id, s.title, $2::timestamptz, $2::timestamptz + (s.end_time - s.start_time),
+         s.is_ad_break, s.ad_pod_id, s.is_live, $3
+  FROM schedule s
+  WHERE s.id = $1
+    AND NOT EXISTS (
+      SELECT 1 FROM schedule o
+      WHERE o.channel_id = s.channel_id
+        AND tstzrange(o.start_time, o.end_time) && tstzrange($2::timestamptz, $2::timestamptz + (s.end_time - s.start_time))
+    )`;
+
+function emitScheduleUpdated(channelId: string) {
+  try {
+    getIo().to(rooms.channel(channelId)).emit("schedule-updated", { channelId });
+  } catch {
+    /* socket optional */
+  }
+}
+
+// POST /api/schedule/:itemId/repeat { starts: ISO[] }
+// Repeat one slot (program, ad break or live show) at each given start time.
+// The caller works out the dates in its own time zone, so "every weekday at
+// 7pm" stays 7pm across clock changes. Occurrences that would overlap are
+// skipped and counted.
+router.post(
+  "/schedule/:itemId/repeat",
+  authenticate,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const itemId = req.params.itemId;
+    const starts = (req.body?.starts as unknown[]) ?? [];
+    if (!isUuid(itemId)) throw notFound("Schedule item not found");
+    if (!Array.isArray(starts) || starts.length === 0 || starts.length > 200) {
+      throw badRequest("starts must list 1 to 200 times");
+    }
+    const times = starts.map((t) => new Date(String(t)));
+    if (times.some((t) => isNaN(+t) || +t < Date.now())) {
+      throw badRequest("Every repeat must be a valid time in the future");
+    }
+    const item = await query<{ channel_id: string }>("SELECT channel_id FROM schedule WHERE id = $1", [itemId]);
+    if (!item.rows[0]) throw notFound("Schedule item not found");
+    const access = await getChannelAccess(req.user!, item.rows[0].channel_id);
+    if (!access) throw forbidden("You don't manage this channel");
+
+    let created = 0;
+    await transaction(async (client) => {
+      for (const t of times) {
+        const r = await client.query(COPY_SQL, [itemId, t.toISOString(), req.user!.id]);
+        created += r.rowCount ?? 0;
+      }
+    });
+    emitScheduleUpdated(item.rows[0].channel_id);
+    ok(res, { created, skipped: times.length - created }, 201);
+  })
+);
+
+// POST /api/channels/:channelId/schedule/copy-day { from, targets: ISO[] }
+// Copy the 24 hours starting at `from` (the caller's local midnight) onto each
+// target day (also local midnights). Slots that would overlap are skipped.
+router.post(
+  "/channels/:channelId/schedule/copy-day",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const channelId = req.params.channelId;
+    const from = new Date(String(req.body?.from ?? ""));
+    const targets = ((req.body?.targets as unknown[]) ?? []).map((t) => new Date(String(t)));
+    if (isNaN(+from)) throw badRequest("from is required");
+    if (targets.length === 0 || targets.length > 31 || targets.some((t) => isNaN(+t))) {
+      throw badRequest("targets must list 1 to 31 days");
+    }
+    const source = await query<{ id: string; start_time: Date }>(
+      `SELECT id, start_time FROM schedule
+       WHERE channel_id = $1 AND start_time >= $2 AND start_time < $2::timestamptz + interval '1 day'
+       ORDER BY start_time`,
+      [channelId, from.toISOString()]
+    );
+    if (source.rows.length === 0) throw badRequest("Nothing is scheduled on that day to copy", "NOTHING_TO_COPY");
+
+    let created = 0;
+    let skipped = 0;
+    await transaction(async (client) => {
+      for (const day of targets) {
+        for (const row of source.rows) {
+          const start = new Date(+day + (+new Date(row.start_time) - +from));
+          if (+start < Date.now()) {
+            skipped++;
+            continue;
+          }
+          const r = await client.query(COPY_SQL, [row.id, start.toISOString(), req.user!.id]);
+          if (r.rowCount) created++;
+          else skipped++;
+        }
+      }
+    });
+    emitScheduleUpdated(channelId);
+    ok(res, { created, skipped }, 201);
+  })
+);
+
+// POST /api/channels/:channelId/break-now { seconds }
+// Cut the live show that is on air right now to an ad break, then return to
+// it. The playout engine picks the request up within a second.
+router.post(
+  "/channels/:channelId/break-now",
+  authenticate,
+  channelScheduler,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const channelId = req.params.channelId;
+    const seconds = Number(req.body?.seconds);
+    if (![30, 60, 90, 120, 180].includes(seconds)) throw badRequest("seconds must be 30, 60, 90, 120 or 180");
+    const live = await query(
+      `SELECT id FROM schedule
+       WHERE channel_id = $1 AND is_live AND start_time <= NOW() AND end_time > NOW() + interval '10 seconds'`,
+      [channelId]
+    );
+    if (!live.rows[0]) throw badRequest("A break can only be taken while a live show is on air", "NOT_LIVE");
+    // Expires on its own if the engine never collects it.
+    await redisClient.set(`playout:break:${channelId}`, String(seconds), "EX", 20);
+    ok(res, { seconds });
   })
 );
 

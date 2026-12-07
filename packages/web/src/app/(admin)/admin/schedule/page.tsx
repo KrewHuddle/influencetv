@@ -6,6 +6,9 @@ import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { LiveShowForm } from "@/components/schedule/LiveShowForm";
+import { RepeatFields } from "@/components/schedule/RepeatFields";
+import { ScheduleExtras } from "@/components/schedule/ScheduleExtras";
+import { addDays, localDay, repeatSlot, ymd, type RepeatMode } from "@/components/schedule/repeat";
 
 interface Channel { id: string; name: string }
 interface Item {
@@ -14,7 +17,7 @@ interface Item {
 }
 interface ReadyVideo { id: string; title: string; duration_seconds?: number | null }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => ymd(new Date());
 const iso = (local: string) => (local ? new Date(local).toISOString() : "");
 const hm = (s: string) => new Date(s).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
@@ -27,7 +30,8 @@ export default function AdminSchedulePage() {
   const active = channelId || channels[0]?.id || "";
 
   const { data: schData, mutate } = useSWR<{ items: Item[] }>(
-    active ? `/api/channels/${active}/schedule?date=${date}` : null,
+    // The viewer's own day, not the UTC day.
+    active ? `/api/channels/${active}/schedule?from=${localDay(date).toISOString()}&to=${addDays(localDay(date), 1).toISOString()}` : null,
     swrFetcher,
     { shouldRetryOnError: false }
   );
@@ -37,6 +41,11 @@ export default function AdminSchedulePage() {
   const [pEnd, setPEnd] = useState("");
   const [aStart, setAStart] = useState("");
   const [aEnd, setAEnd] = useState("");
+  const [pMode, setPMode] = useState<RepeatMode>("none");
+  const [pUntil, setPUntil] = useState("");
+  const [aMode, setAMode] = useState<RepeatMode>("none");
+  const [aUntil, setAUntil] = useState("");
+  const [tick, setTick] = useState(0);
   const [busyProgram, setBusyProgram] = useState(false);
   const [busyAdBreak, setBusyAdBreak] = useState(false);
   const [confirmDelId, setConfirmDelId] = useState<string | null>(null);
@@ -79,7 +88,7 @@ export default function AdminSchedulePage() {
         description: d.adBreaks ? `+ ${d.adBreaks} ad breaks` : undefined,
       });
       setSelected([]);
-      void mutate();
+      void mutate(); setTick((t) => t + 1);
     } catch (err) {
       const msg = (err as { response?: { data?: { error?: { message?: string } } } })
         ?.response?.data?.error?.message;
@@ -93,9 +102,10 @@ export default function AdminSchedulePage() {
     e.preventDefault();
     setBusyProgram(true);
     try {
-      await api.post(`/api/channels/${active}/schedule`, { videoId, startTime: iso(pStart), endTime: iso(pEnd) });
-      toast({ title: "Program scheduled" });
-      setVideoId(""); void mutate();
+      const r = await api.post(`/api/channels/${active}/schedule`, { videoId, startTime: iso(pStart), endTime: iso(pEnd) });
+      const more = await repeatSlot(r.data?.data?.item?.id, new Date(pStart), pMode, pUntil);
+      toast({ title: "Program scheduled", description: more });
+      setVideoId(""); void mutate(); setTick((t) => t + 1);
     } catch {
       toast({ title: "Failed (overlap or video not ready)", variant: "error" });
     } finally {
@@ -106,9 +116,10 @@ export default function AdminSchedulePage() {
     e.preventDefault();
     setBusyAdBreak(true);
     try {
-      await api.post(`/api/channels/${active}/schedule`, { isAdBreak: true, startTime: iso(aStart), endTime: iso(aEnd) });
-      toast({ title: "Ad break scheduled" });
-      void mutate();
+      const r = await api.post(`/api/channels/${active}/schedule`, { isAdBreak: true, startTime: iso(aStart), endTime: iso(aEnd) });
+      const more = await repeatSlot(r.data?.data?.item?.id, new Date(aStart), aMode, aUntil);
+      toast({ title: "Ad break scheduled", description: more });
+      void mutate(); setTick((t) => t + 1);
     } catch {
       toast({ title: "Failed (overlap)", variant: "error" });
     } finally {
@@ -119,7 +130,7 @@ export default function AdminSchedulePage() {
     setDeletingId(id);
     try {
       await api.delete(`/api/schedule/${id}`);
-      void mutate();
+      void mutate(); setTick((t) => t + 1);
     } catch {
       toast({ title: "Only future items can be removed", variant: "error" });
     } finally {
@@ -133,7 +144,7 @@ export default function AdminSchedulePage() {
   return (
     <div className="px-6 py-6">
       <h1 className="mb-1 text-[22px] font-black">Programming</h1>
-      <p className="mb-5 text-[12px] text-itv-muted">Schedule programs and ad breaks per channel. Ad breaks are filled live by the ad engine.</p>
+      <p className="mb-5 text-[12px] text-itv-muted">Schedule programs, live shows and ad breaks per channel. Times are in your time zone. Ad breaks are filled by the ad engine when they air.</p>
 
       <div className="mb-5 flex flex-wrap gap-3">
         <select value={active} onChange={(e) => setChannelId(e.target.value)} className="border border-itv-border bg-itv-surface2 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-itv-accent">
@@ -183,6 +194,10 @@ export default function AdminSchedulePage() {
         {!items.length && <p className="p-4 text-sm text-itv-muted">Nothing scheduled for this day.</p>}
       </div>
 
+      {active ? (
+        <ScheduleExtras key={`${active}:${tick}`} channelId={active} date={date} onChanged={() => void mutate()} onPickDay={setDate} />
+      ) : null}
+
       <div className="grid gap-4 md:grid-cols-2">
         <form onSubmit={addProgram} className="space-y-3 border border-itv-border bg-itv-surface p-4">
           <h2 className="text-[13px] font-extrabold">Schedule Program</h2>
@@ -195,6 +210,7 @@ export default function AdminSchedulePage() {
           </label>
           <Input label="Start" type="datetime-local" value={pStart} onChange={(e) => setPStart(e.target.value)} required />
           <Input label="End" type="datetime-local" value={pEnd} onChange={(e) => setPEnd(e.target.value)} required />
+          <RepeatFields mode={pMode} until={pUntil} onMode={setPMode} onUntil={setPUntil} />
           <Button type="submit" className="w-full" disabled={busyProgram}>
             {busyProgram ? "Adding…" : "Add Program"}
           </Button>
@@ -203,11 +219,12 @@ export default function AdminSchedulePage() {
           <h2 className="text-[13px] font-extrabold">Schedule Ad Break</h2>
           <Input label="Start" type="datetime-local" value={aStart} onChange={(e) => setAStart(e.target.value)} required />
           <Input label="End" type="datetime-local" value={aEnd} onChange={(e) => setAEnd(e.target.value)} required />
+          <RepeatFields mode={aMode} until={aUntil} onMode={setAMode} onUntil={setAUntil} />
           <Button type="submit" variant="ghost" className="w-full" disabled={busyAdBreak}>
             {busyAdBreak ? "Adding…" : "Add Ad Break"}
           </Button>
         </form>
-        {active ? <LiveShowForm channelId={active} onAdded={() => void mutate()} /> : null}
+        {active ? <LiveShowForm channelId={active} onAdded={() => { void mutate(); setTick((t) => t + 1); }} /> : null}
       </div>
 
       {/* Auto-fill: playlist scheduling */}

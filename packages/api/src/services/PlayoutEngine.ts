@@ -38,6 +38,7 @@ interface ScheduleItem {
 export class PlayoutEngine {
   private isRunning = false;
   private currentProcess: ChildProcess | null = null;
+  private cutPoll: NodeJS.Timeout | null = null;
   private currentItemId: string | null = null;
 
   constructor(
@@ -61,11 +62,23 @@ export class PlayoutEngine {
       liveHlsUrl(this.slug),
     ]);
     this.safeEmit(rooms.admin(), "channel-online", { channelId: this.channelId });
+    // "Go live now" / "End live" change the schedule under whatever is airing.
+    // They leave a cut request; stop the current item so the loop re-reads
+    // the schedule at once instead of at the item's old end time.
+    this.cutPoll = setInterval(() => {
+      void redisClient
+        .getdel(`playout:cut:${this.channelId}`)
+        .then((v) => {
+          if (v) this.currentProcess?.kill("SIGTERM");
+        })
+        .catch(() => undefined);
+    }, 1000);
     void this.mainLoop();
   }
 
   async stop(markOffline = true): Promise<void> {
     this.isRunning = false;
+    if (this.cutPoll) clearInterval(this.cutPoll);
     await this.killCurrent();
     if (markOffline) {
       await query("UPDATE channels SET status='offline' WHERE id=$1", [this.channelId]);
@@ -232,6 +245,14 @@ export class PlayoutEngine {
     const endMs = new Date(item.end_time).getTime();
     let announced = false;
     while (this.isRunning && Date.now() < endMs - 1000) {
+      // "Take a break now" from the schedule screen: air ads, then come back.
+      const breakSeconds = await this.takeBreakRequest();
+      if (breakSeconds) {
+        const breakEnd = Math.min(endMs, Date.now() + breakSeconds * 1000);
+        await this.playAdBreak({ ...item, end_time: new Date(breakEnd) });
+        announced = false;
+        continue;
+      }
       if (item.stream_key && (await this.liveFeedUp(item.stream_key))) {
         if (!announced) {
           await this.broadcastNowPlaying(item, 0, true);
@@ -241,6 +262,18 @@ export class PlayoutEngine {
       } else {
         await this.playSlate(Math.min(endMs, Date.now() + 6000));
       }
+    }
+  }
+
+  /** Collect a pending break request for this channel, if any (seconds). */
+  private async takeBreakRequest(peek = false): Promise<number> {
+    try {
+      const key = `playout:break:${this.channelId}`;
+      const v = await redisClient.get(key);
+      if (v && !peek) await redisClient.del(key);
+      return v ? Number(v) || 0 : 0;
+    } catch {
+      return 0;
     }
   }
 
@@ -276,7 +309,15 @@ export class PlayoutEngine {
         if (!this.isRunning || Date.now() >= endMs) {
           clearInterval(watchdog);
           proc.kill("SIGTERM");
+          return;
         }
+        // A break was requested: stop relaying so playLive can air it.
+        void this.takeBreakRequest(true).then((s) => {
+          if (s) {
+            clearInterval(watchdog);
+            proc.kill("SIGTERM");
+          }
+        });
       }, 1000);
       const done = () => {
         clearInterval(watchdog);
