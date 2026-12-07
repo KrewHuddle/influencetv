@@ -1,24 +1,76 @@
 "use client";
-import { useMemo } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
-import { Billboard, type BillboardItem } from "@/components/home/Billboard";
-import { ChannelTile, Shelf, VideoTile, type TileChannel, type TileVideo } from "@/components/home/Shelf";
+import { formatDuration } from "@/lib/constants";
 
-interface BrowseVideo extends TileVideo {
-  view_count?: number | null;
-}
-interface HomeChannel extends TileChannel {
-  banner_url?: string | null;
+interface HomeVideo {
+  id: string;
+  title: string;
+  description?: string | null;
+  thumbnail_url?: string | null;
+  creator_name?: string | null;
+  duration_seconds?: number | null;
   genre?: string | null;
+}
+interface HomeChannel {
+  id: string;
+  name: string;
+  slug: string;
+  number?: number | null;
+  genre?: string | null;
+  thumbnail_url?: string | null;
+  banner_url?: string | null;
+  current_show?: string | null;
 }
 
 const swrOpts = { shouldRetryOnError: false, revalidateOnFocus: false } as const;
+const WRAP = "mx-auto w-full max-w-[1600px] px-4 sm:px-8 lg:px-16";
+
+/** Artwork that degrades to a tinted panel, never a broken-image icon. */
+function Art({ src, className = "" }: { src?: string | null; className?: string }) {
+  const [broken, setBroken] = useState(false);
+  if (!src || broken) return <div aria-hidden className={`bg-itv-surface2 ${className}`} />;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} className={`object-cover ${className}`} />
+  );
+}
+
+/** Section opener: small label, big condensed headline, optional link. */
+function SectionHead({
+  eyebrow,
+  title,
+  href,
+  linkLabel,
+}: {
+  eyebrow: string;
+  title: string;
+  href?: string;
+  linkLabel?: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-4 border-b border-itv-border pb-5">
+      <div>
+        <p className="itv-eyebrow">{eyebrow}</p>
+        <h2 className="mt-1.5 font-display text-[clamp(2.5rem,5vw,4rem)] font-bold leading-[0.95]">{title}</h2>
+      </div>
+      {href ? (
+        <Link href={href} className="text-[15px] font-semibold text-itv-text hover:text-itv-accent">
+          {linkLabel} <span aria-hidden>↗</span>
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+const showLine = (v: HomeVideo) => [v.creator_name, v.genre].filter(Boolean).join(" · ");
 
 /**
- * Home: a featured billboard, then shelves. Everything shown is real catalogue
- * data; a shelf with nothing in it is left out rather than padded.
+ * Home, editorial layout: a headliner beside three more picks, the latest
+ * episodes with their descriptions, the live channels, then the channel grid.
+ * Only real catalogue data is shown; an empty section is left out.
  */
 export default function HomePage() {
   const { data: chData, isLoading: chLoading } = useSWR<{ channels: HomeChannel[] }>(
@@ -26,165 +78,215 @@ export default function HomePage() {
     swrFetcher,
     { ...swrOpts, refreshInterval: 60_000 }
   );
-  const { data: newData, isLoading: newLoading } = useSWR<{ items: BrowseVideo[] }>(
-    "/api/browse?sort=new&limit=40",
-    swrFetcher,
-    swrOpts
-  );
-  const { data: popData } = useSWR<{ items: BrowseVideo[] }>(
-    "/api/browse?sort=trending&limit=20",
+  const { data: newData, isLoading: newLoading } = useSWR<{ items: HomeVideo[] }>(
+    "/api/browse?sort=new&limit=24",
     swrFetcher,
     swrOpts
   );
 
   const channels = chData?.channels ?? [];
   const latest = newData?.items ?? [];
-  const popular = popData?.items ?? [];
   const loading = chLoading || newLoading;
+  const onAir = channels.filter((c) => c.current_show);
+  const liveNow = onAir[0];
 
-  // Up to five featured slots: whatever is on air first, then the newest titles.
-  const featured = useMemo<BillboardItem[]>(() => {
-    const live: BillboardItem[] = channels
-      .filter((c) => c.current_show)
-      .slice(0, 2)
-      .map((c) => ({
-        key: `ch-${c.id}`,
-        href: `/live/${c.slug}`,
-        title: c.current_show as string,
-        eyebrow: `On now · ${c.name}`,
-        image: c.banner_url ?? null,
-        live: true,
-      }));
-    const titles: BillboardItem[] = latest
-      .filter((v) => v.thumbnail_url)
-      .slice(0, 5 - live.length)
-      .map((v) => ({
-        key: `v-${v.id}`,
-        href: `/watch/${v.id}`,
-        title: v.title,
-        eyebrow: [v.genre, v.creator_name].filter(Boolean).join(" · ") || "New on the network",
-        image: v.thumbnail_url,
-        durationSeconds: v.duration_seconds,
-      }));
-    return [...live, ...titles];
-  }, [channels, latest]);
-
-  // One shelf per genre that has enough titles to be worth a row.
-  const byGenre = useMemo(() => {
-    const groups = new Map<string, BrowseVideo[]>();
-    for (const v of latest) {
-      const g = v.genre?.trim();
-      if (!g) continue;
-      groups.set(g, [...(groups.get(g) ?? []), v]);
-    }
-    return [...groups.entries()].filter(([, items]) => items.length >= 3).slice(0, 6);
-  }, [latest]);
-
-  const empty = !loading && channels.length === 0 && latest.length === 0;
+  const [lead, ...rest] = latest;
+  const side = rest.slice(0, 3);
+  const episodes = rest.slice(3, 9).length >= 3 ? rest.slice(3, 9) : rest.slice(0, 6);
 
   return (
-    <>
-      {featured.length > 0 ? (
-        <Billboard items={featured} />
-      ) : (
-        <section className="relative isolate flex min-h-[62vh] items-end overflow-hidden">
-          <div className="absolute inset-0 -z-10 bg-[radial-gradient(120%_90%_at_75%_20%,#3a0b10_0%,#150507_45%,#0b0b0b_80%)]" />
-          <div className="mx-auto w-full max-w-[1600px] px-4 pb-14 pt-[calc(var(--topbar-h)+3rem)] sm:px-8 lg:px-12">
+    <div className="pt-[var(--topbar-h)]">
+      {/* network strip */}
+      <div className="border-b border-itv-border2">
+        <div className={`${WRAP} flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-2.5 text-[12px] text-itv-muted`}>
+          <span>Stories. Culture. Faith. Life.</span>
+          {liveNow ? (
+            <Link href={`/live/${liveNow.slug}`} className="hover:text-itv-text">
+              <span className="mr-1.5 inline-block h-1.5 w-1.5 animate-live-pulse rounded-full bg-itv-live align-middle" />
+              Live now: {liveNow.current_show} on {liveNow.name}{" "}
+              <span className="ml-1 font-semibold text-itv-text">Watch ↗</span>
+            </Link>
+          ) : (
+            <Link href="/live" className="hover:text-itv-text">
+              Live TV guide <span aria-hidden>↗</span>
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {/* headliner */}
+      <section className={`${WRAP} pt-6`}>
+        {lead ? (
+          <div className="flex flex-wrap gap-4">
+            <Link
+              href={`/watch/${lead.id}`}
+              className="group relative flex min-h-[420px] min-w-0 flex-[2_1_560px] flex-col justify-end overflow-hidden bg-itv-surface2 p-6 sm:min-h-[520px] sm:p-9"
+            >
+              <Art src={lead.thumbnail_url} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-[1.03]" />
+              <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black via-black/55 to-transparent" />
+              <div className="relative">
+                <p className="itv-eyebrow text-white/80">The headliner{showLine(lead) ? ` · ${showLine(lead)}` : ""}</p>
+                <h1 className="mt-2.5 max-w-3xl font-display text-[clamp(2.75rem,7vw,6.25rem)] font-extrabold leading-[0.88] tracking-[-0.02em]">
+                  {lead.title}
+                </h1>
+                {lead.description ? (
+                  <p className="mt-4 line-clamp-2 max-w-xl text-[17px] leading-relaxed text-white/85">{lead.description}</p>
+                ) : null}
+                <span className="mt-6 inline-flex items-center gap-2 bg-itv-accent px-6 py-3.5 text-[16px] font-bold text-itv-on-accent transition-colors group-hover:bg-itv-accent-strong">
+                  <span aria-hidden>▸</span> Watch now
+                  {lead.duration_seconds ? (
+                    <span className="font-mono text-[13px] font-normal opacity-80">{formatDuration(lead.duration_seconds)}</span>
+                  ) : null}
+                </span>
+              </div>
+            </Link>
+            {side.length > 0 ? (
+              <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-4">
+                {side.map((v) => (
+                  <Link
+                    key={v.id}
+                    href={`/watch/${v.id}`}
+                    className="group relative flex min-h-[160px] flex-1 flex-col justify-end overflow-hidden bg-itv-surface2 p-5"
+                  >
+                    <Art src={v.thumbnail_url} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-[1.04]" />
+                    <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
+                    <p className="itv-eyebrow relative text-white/75">{showLine(v) || "New"}</p>
+                    <h2 className="relative mt-1.5 font-display text-[30px] font-bold leading-[0.95]">{v.title}</h2>
+                  </Link>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="bg-itv-surface px-6 py-20 sm:px-12">
             <p className="itv-eyebrow">Influence TV Network</p>
-            <h1 className="mt-3 max-w-3xl font-display text-[clamp(2.5rem,6vw,4.75rem)] font-bold leading-[0.95]">
+            <h1 className="mt-2.5 max-w-3xl font-display text-[clamp(2.75rem,7vw,6.25rem)] font-extrabold leading-[0.88] tracking-[-0.02em]">
               Stories. Culture. Faith. Life.
             </h1>
-            <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-itv-muted">
-              {loading
-                ? "Loading what's on…"
-                : "Free live channels and on-demand shows. New programming is on the way."}
+            <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-itv-muted">
+              {loading ? "Loading what's on…" : "Free live channels and on-demand shows. New programming is on the way."}
             </p>
-            <div className="mt-7 flex flex-wrap gap-3">
-              <Link
-                href="/live"
-                className="bg-itv-accent px-6 py-3 text-[15px] font-semibold text-itv-on-accent hover:bg-itv-accent-strong"
-              >
-                Live TV
+            <Link href="/live" className="mt-7 inline-block bg-itv-accent px-6 py-3.5 text-[16px] font-bold text-itv-on-accent hover:bg-itv-accent-strong">
+              Live TV ↗
+            </Link>
+          </div>
+        )}
+      </section>
+
+      {/* latest episodes */}
+      {episodes.length > 0 ? (
+        <section className={`${WRAP} pt-16 sm:pt-20`}>
+          <SectionHead eyebrow="Fresh conversations" title="Latest on the network." href="/browse" linkLabel="Full episode library" />
+          <div className="mt-7 grid gap-x-5 gap-y-9 sm:grid-cols-2 lg:grid-cols-3">
+            {episodes.map((v) => (
+              <Link key={v.id} href={`/watch/${v.id}`} className="group block">
+                <div className="relative aspect-video overflow-hidden bg-itv-surface2">
+                  <Art src={v.thumbnail_url} className="h-full w-full transition-transform duration-300 group-hover:scale-[1.04]" />
+                  {v.duration_seconds ? (
+                    <span className="absolute bottom-2.5 right-2.5 bg-itv-bg px-1.5 py-0.5 font-mono text-[12px] tabular-nums">
+                      {formatDuration(v.duration_seconds)}
+                    </span>
+                  ) : null}
+                </div>
+                {showLine(v) ? <p className="itv-eyebrow mt-3.5">{showLine(v)}</p> : null}
+                <h3 className="mt-1.5 text-[21px] font-bold leading-tight group-hover:text-itv-accent">{v.title}</h3>
+                {v.description ? (
+                  <p className="mt-1.5 line-clamp-2 text-[14px] leading-relaxed text-itv-muted">{v.description}</p>
+                ) : null}
               </Link>
-              <Link
-                href="/browse"
-                className="border border-itv-border px-6 py-3 text-[15px] font-semibold text-itv-text hover:border-itv-muted"
-              >
-                Browse on demand
-              </Link>
-            </div>
+            ))}
           </div>
         </section>
-      )}
+      ) : null}
 
-      <div className="space-y-14 py-10">
-        {channels.length > 0 ? (
-          <Shelf title="Live TV" eyebrow="On the air" href="/live">
-            {channels.map((c) => (
-              <ChannelTile key={c.id} channel={c} />
-            ))}
-          </Shelf>
-        ) : null}
-
-        {latest.length > 0 ? (
-          <Shelf title="Latest on the network" eyebrow="Just added" href="/browse">
-            {latest.slice(0, 14).map((v) => (
-              <VideoTile key={v.id} video={v} />
-            ))}
-          </Shelf>
-        ) : null}
-
-        {popular.length > 0 ? (
-          <Shelf title="Most watched" eyebrow="Popular now" href="/browse?sort=popular">
-            {popular.slice(0, 14).map((v) => (
-              <VideoTile key={v.id} video={v} />
-            ))}
-          </Shelf>
-        ) : null}
-
-        {byGenre.map(([genre, items]) => (
-          <Shelf key={genre} title={genre} href={`/browse?genre=${encodeURIComponent(genre)}`}>
-            {items.slice(0, 14).map((v) => (
-              <VideoTile key={v.id} video={v} />
-            ))}
-          </Shelf>
-        ))}
-
-        {empty ? (
-          <p className="mx-auto max-w-[1600px] px-4 text-[15px] text-itv-muted sm:px-8 lg:px-12">
-            Nothing has been published yet. Channels and shows will appear here as they go live.
-          </p>
-        ) : null}
-
-        <section className="mx-auto max-w-[1600px] px-4 sm:px-8 lg:px-12">
-          <div className="grid gap-6 border border-itv-border2 bg-itv-surface p-8 md:grid-cols-[1.5fr_1fr] md:items-center md:p-12">
-            <div>
-              <p className="itv-eyebrow text-itv-accent">Free to watch</p>
-              <h2 className="mt-2 font-display text-[clamp(2rem,4vw,3.25rem)] font-bold leading-[0.95]">
-                Watch on the big screen.
+      {/* live channels */}
+      {channels.length > 0 ? (
+        <section className="mt-16 bg-itv-surface py-14 sm:mt-20">
+          <div className={`${WRAP} flex flex-wrap items-center gap-x-12 gap-y-8`}>
+            <div className="flex-[1_1_340px]">
+              <p className="itv-eyebrow text-itv-accent">Live TV · Free · No sign-up</p>
+              <h2 className="mt-2 font-display text-[clamp(2.5rem,5vw,4rem)] font-bold leading-[0.95]">
+                Always on.
+                <br />
+                {channels.length} {channels.length === 1 ? "channel" : "channels"}.
               </h2>
-              <p className="mt-3 max-w-lg text-[16px] leading-relaxed text-itv-muted">
-                Create a free account to keep your place across devices, then link your TV with a
-                code. No card needed.
+              <p className="mt-3.5 max-w-md text-[17px] leading-relaxed text-itv-muted">
+                Tune in like TV. Pick a channel and it is already playing.
               </p>
-            </div>
-            <div className="flex flex-wrap gap-3 md:justify-end">
-              <Link
-                href="/register"
-                className="bg-itv-accent px-6 py-3 text-[15px] font-semibold text-itv-on-accent hover:bg-itv-accent-strong"
-              >
-                Create free account
-              </Link>
-              <Link
-                href="/activate"
-                className="border border-itv-border px-6 py-3 text-[15px] font-semibold text-itv-text hover:border-itv-muted"
-              >
-                Activate a TV
+              <Link href="/live" className="mt-6 inline-block bg-itv-accent px-6 py-3.5 text-[16px] font-bold text-itv-on-accent hover:bg-itv-accent-strong">
+                Open the guide ↗
               </Link>
             </div>
+            <ul className="min-w-0 flex-[2_1_520px]">
+              {channels.slice(0, 6).map((c) => (
+                <li key={c.id} className="border-t border-itv-border last:border-b">
+                  <Link href={`/live/${c.slug}`} className="group flex items-center gap-5 py-4">
+                    <span className="w-12 shrink-0 font-display text-[40px] font-extrabold leading-none tabular-nums text-itv-faint group-hover:text-itv-text">
+                      {String(c.number ?? 0).padStart(2, "0")}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[19px] font-bold">{c.current_show ?? c.name}</span>
+                      <span className="mt-0.5 block truncate text-[13px] text-itv-muted">
+                        {c.current_show ? c.name : "Nothing scheduled right now"}
+                      </span>
+                    </span>
+                    <span className={`itv-eyebrow shrink-0 ${c.current_show ? "text-itv-accent" : ""}`}>
+                      {c.current_show ? "On now ↗" : "Off air"}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
         </section>
-      </div>
-    </>
+      ) : null}
+
+      {/* channels */}
+      {channels.length > 0 ? (
+        <section className={`${WRAP} pt-16 sm:pt-20`}>
+          <SectionHead eyebrow="Influence TV channels" title="Find your channel." href="/live" linkLabel="All channels" />
+          <div className="mt-7 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+            {channels.map((c) => (
+              <Link
+                key={c.id}
+                href={`/live/${c.slug}`}
+                className="group relative flex aspect-[2/3] flex-col justify-end overflow-hidden bg-itv-surface2 p-4"
+              >
+                <Art src={c.thumbnail_url ?? c.banner_url} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-[1.05]" />
+                <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
+                <span className="relative font-display text-[28px] font-bold leading-[0.95]">{c.name}</span>
+                <span className="relative mt-1.5 text-[12px] text-white/70">
+                  CH {c.number ?? "—"}
+                  {c.genre ? ` · ${c.genre}` : ""}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* closing call */}
+      <section className={`${WRAP} pt-16 sm:pt-20`}>
+        <div className="flex flex-wrap items-end justify-between gap-6 border-t border-itv-border pt-8">
+          <div>
+            <p className="itv-eyebrow">Free to watch</p>
+            <h2 className="mt-1.5 font-display text-[clamp(2.25rem,4.5vw,3.5rem)] font-bold leading-[0.95]">
+              Take it to the big screen.
+            </h2>
+            <p className="mt-3 max-w-lg text-[16px] leading-relaxed text-itv-muted">
+              Create a free account to keep your place, then link your TV with a code. No card needed.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Link href="/register" className="bg-itv-accent px-6 py-3.5 text-[16px] font-bold text-itv-on-accent hover:bg-itv-accent-strong">
+              Create free account
+            </Link>
+            <Link href="/activate" className="border border-itv-border px-6 py-3.5 text-[16px] font-semibold hover:border-itv-muted">
+              Activate a TV
+            </Link>
+          </div>
+        </div>
+      </section>
+    </div>
   );
 }

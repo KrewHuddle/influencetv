@@ -49,6 +49,7 @@ router.get(
       `SELECT
          v.id, v.title, v.thumbnail_url, v.duration_seconds, v.view_count,
          v.genre, v.type, v.youtube_video_id,
+         LEFT(v.description, 240) AS description,
          v.is_patron_exclusive AS is_patron,
          v.is_premium,
          u.display_name AS creator_name,

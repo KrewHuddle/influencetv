@@ -33,8 +33,8 @@ export function Wordmark({ className = "" }: { className?: string }) {
 }
 
 /**
- * Viewer-facing top navigation, all screen sizes. It floats clear over the
- * home billboard and turns solid once the page scrolls (or on any other page).
+ * Viewer-facing top navigation, all screen sizes. A hairline appears under it
+ * once the page scrolls.
  */
 export function SiteHeader() {
   const path = usePathname();
@@ -51,7 +51,6 @@ export function SiteHeader() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  const overHero = path === "/" && !scrolled;
   const isActive = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
 
   const submitSearch = (e: React.FormEvent) => {
@@ -71,13 +70,11 @@ export function SiteHeader() {
 
   return (
     <header
-      className={`fixed inset-x-0 top-0 z-header h-[var(--topbar-h)] transition-colors duration-200 ${
-        overHero
-          ? "bg-gradient-to-b from-black/80 to-transparent"
-          : "border-b border-itv-border2 bg-itv-bg/95 backdrop-blur"
+      className={`fixed inset-x-0 top-0 z-header h-[var(--topbar-h)] bg-itv-bg/95 backdrop-blur transition-[border-color] duration-200 ${
+        scrolled ? "border-b border-itv-border2" : "border-b border-transparent"
       }`}
     >
-      <div className="mx-auto flex h-full max-w-[1600px] items-center gap-8 px-4 sm:px-8 lg:px-12">
+      <div className="mx-auto flex h-full max-w-[1600px] items-center gap-8 px-4 sm:px-8 lg:px-16">
         <Wordmark />
 
         <nav aria-label="Main" className="hidden items-center gap-7 lg:flex">

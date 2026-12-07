@@ -22,16 +22,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // The home billboard runs up underneath the (transparent) header; every
-  // other page starts below it.
-  const underHeader = path === "/";
-
   return (
     <>
       <SiteHeader />
       <main
         id="content"
-        className={`min-h-screen pb-20 lg:pb-0 ${underHeader ? "" : "pt-[var(--topbar-h)]"}`}
+        className={`min-h-screen pb-20 lg:pb-0 ${path === "/" ? "" : "pt-[var(--topbar-h)]"}`}
       >
         {children}
       </main>

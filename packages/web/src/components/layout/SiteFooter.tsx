@@ -32,7 +32,7 @@ const COLUMNS: Array<{ title: string; links: Array<{ href: string; label: string
 export function SiteFooter() {
   return (
     <footer className="mt-20 border-t border-itv-border2 bg-itv-surface">
-      <div className="mx-auto grid max-w-[1600px] gap-10 px-4 py-12 sm:px-8 md:grid-cols-[1.4fr_repeat(3,1fr)] lg:px-12">
+      <div className="mx-auto grid max-w-[1600px] gap-10 px-4 py-12 sm:px-8 md:grid-cols-[1.4fr_repeat(3,1fr)] lg:px-16">
         <div>
           <Wordmark />
           <p className="mt-4 max-w-xs text-[14px] leading-relaxed text-itv-muted">
@@ -56,7 +56,7 @@ export function SiteFooter() {
         ))}
       </div>
       <div className="border-t border-itv-border2">
-        <p className="mx-auto max-w-[1600px] px-4 py-5 text-[12px] text-itv-faint sm:px-8 lg:px-12">
+        <p className="mx-auto max-w-[1600px] px-4 py-5 text-[12px] text-itv-faint sm:px-8 lg:px-16">
           © {new Date().getFullYear()} Influence TV Network
         </p>
       </div>
