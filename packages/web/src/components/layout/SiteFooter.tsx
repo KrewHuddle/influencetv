@@ -56,9 +56,13 @@ export function SiteFooter() {
         ))}
       </div>
       <div className="border-t border-itv-border2">
-        <p className="mx-auto max-w-[1600px] px-4 py-5 text-[12px] text-itv-faint sm:px-8 lg:px-16">
-          © {new Date().getFullYear()} Influence TV Network
-        </p>
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-5 text-[12px] text-itv-faint sm:px-8 lg:px-16">
+          <p>© {new Date().getFullYear()} Influence TV Network</p>
+          <p className="flex gap-5">
+            <Link href="/terms" className="hover:text-itv-text">Terms of Service</Link>
+            <Link href="/privacy" className="hover:text-itv-text">Privacy Policy</Link>
+          </p>
+        </div>
       </div>
     </footer>
   );
