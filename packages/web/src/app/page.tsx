@@ -4,6 +4,7 @@ import Link from "next/link";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import { formatDuration } from "@/lib/constants";
+import { SHOWS, showHref } from "@/lib/shows";
 
 interface HomeVideo {
   id: string;
@@ -285,20 +286,61 @@ export default function HomePage() {
               <Link
                 key={c.id}
                 href={`/live/${c.slug}`}
-                className="group relative flex aspect-[2/3] flex-col justify-end overflow-hidden bg-itv-surface2 p-4"
+                className="group relative flex aspect-square flex-col justify-end overflow-hidden bg-itv-surface2 p-4"
               >
-                <Art src={c.thumbnail_url ?? c.banner_url} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-[1.05]" />
-                <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
-                <span className="relative font-display text-[28px] font-bold leading-[0.95]">{c.name}</span>
-                <span className="relative mt-1.5 text-[12px] text-white/70">
-                  CH {c.number ?? "—"}
-                  {c.genre ? ` · ${c.genre}` : ""}
-                </span>
+                {c.thumbnail_url ? null : <Art src={c.banner_url} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-[1.05]" />}
+                {c.thumbnail_url ? (
+                  // Cover art carries the channel's own title, so only tag the number.
+                  // The name sits underneath and shows if the cover fails to load.
+                  <>
+                    <span className="relative font-display text-[28px] font-bold leading-[0.95]">{c.name}</span>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={c.thumbnail_url}
+                      alt=""
+                      loading="lazy"
+                      onError={(e) => { e.currentTarget.style.display = "none"; }}
+                      className="absolute inset-0 h-full w-full bg-itv-bg object-cover transition-transform duration-500 group-hover:scale-[1.05]"
+                    />
+                    <span className="absolute left-0 top-0 bg-black/80 px-2 py-1 text-[11px] font-bold tracking-wide">CH {c.number ?? "—"}</span>
+                  </>
+                ) : (
+                  <>
+                    <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
+                    <span className="relative font-display text-[28px] font-bold leading-[0.95]">{c.name}</span>
+                    <span className="relative mt-1.5 text-[12px] text-white/70">
+                      CH {c.number ?? "—"}
+                      {c.genre ? ` · ${c.genre}` : ""}
+                    </span>
+                  </>
+                )}
               </Link>
             ))}
           </div>
         </section>
       ) : null}
+
+      {/* shows */}
+      <section className={`${WRAP} pt-16 sm:pt-20`}>
+        <SectionHead eyebrow="Originals" title="Shows on the network." href="/browse" linkLabel="On Demand" />
+        <div className="mt-7 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+          {SHOWS.map((show) => (
+            <Link key={show.slug} href={showHref(show, channels)} className="group block">
+              <span className="relative block aspect-square overflow-hidden bg-itv-surface2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={show.poster}
+                  alt=""
+                  loading="lazy"
+                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.05]"
+                />
+              </span>
+              <span className="mt-3 block font-display text-[20px] font-bold leading-tight">{show.title}</span>
+              <span className="mt-1 block text-[13px] leading-snug text-itv-muted">{show.tagline}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
 
       {/* closing call */}
       <section className={`${WRAP} pt-16 sm:pt-20`}>

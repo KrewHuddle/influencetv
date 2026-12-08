@@ -28,6 +28,13 @@ const mono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "Influence TV Network | Stories. Culture. Faith. Life.",
   description: "Free live channels and on-demand shows from the Influence TV Network.",
+  metadataBase: new URL("https://app.influencetvnetwork.com"),
+  openGraph: {
+    title: "Influence TV Network",
+    description: "Stories. Culture. Faith. Life. Free live channels and on-demand shows.",
+    images: [{ url: "/art/brand/network-banner-1920x1080.png", width: 1920, height: 1080 }],
+  },
+  twitter: { card: "summary_large_image", images: ["/art/brand/network-banner-1920x1080.png"] },
 };
 
 export default function RootLayout({

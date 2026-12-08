@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { formatDuration } from "@/lib/constants";
+import { SHOWS, showHref } from "@/lib/shows";
 
 export interface TVVideo {
   id: string;
@@ -29,6 +30,8 @@ export interface Spot {
   title: string;
   blurb?: string | null;
   image?: string | null;
+  /** Cover art shown whole at the right when there is no wide image. */
+  poster?: string | null;
   meta?: string;
 }
 
@@ -50,7 +53,9 @@ export const channelSpot = (c: TVChannel): Spot => ({
   title: c.current_show ?? c.name,
   meta: c.current_show ? c.name : c.genre ?? undefined,
   blurb: c.current_show ? null : "Nothing scheduled right now.",
-  image: c.banner_url ?? c.thumbnail_url,
+  image: c.banner_url,
+  // Cover art is square; stretched across the screen it crops to a blur of lettering.
+  poster: c.banner_url ? null : c.thumbnail_url,
 });
 
 export function Art({ src, className = "" }: { src?: string | null; className?: string }) {
@@ -73,11 +78,18 @@ export function TVTopBar() {
   const path = usePathname();
   return (
     <div className="absolute inset-x-[5vw] top-[2.6vw] z-10 flex items-center gap-[3.5vw]">
-      <div className="leading-none">
-        <span className="font-display text-[2vw] font-bold uppercase tracking-[-0.02em]">
-          Influence <span className="text-itv-accent">TV</span>
-        </span>
-        <span className="mt-[0.2vw] block text-[0.6vw] font-semibold uppercase tracking-[0.5em] text-itv-muted">Network</span>
+      <div className="flex items-center gap-[0.8vw] leading-none">
+        <svg viewBox="0 0 512 512" aria-hidden className="h-[3vw] w-[3vw] shrink-0">
+          <rect x="24" y="24" width="464" height="464" rx="20" fill="#373d40" />
+          <rect x="88" y="84" width="98" height="314" fill="#ef00d8" />
+          <path d="M215 84h70l87 124V84h55v314h-62l-95-130v130h-55z" fill="#ef00d8" />
+        </svg>
+        <div>
+          <span className="block font-display text-[2vw] font-bold uppercase tracking-[-0.02em]">
+            Influence <span className="text-itv-accent">TV</span>
+          </span>
+          <span className="mt-[0.2vw] block text-[0.6vw] font-semibold uppercase tracking-[0.5em] text-itv-cyan">Network</span>
+        </div>
       </div>
       <nav data-tv-row aria-label="Main" className="flex items-center gap-[1vw]">
         {NAV.map((n) => {
@@ -109,6 +121,16 @@ export function Spotlight({ spot, fallbackTitle, tall = true }: { spot: Spot | n
       <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-itv-bg via-itv-bg/75 to-transparent" />
       <div aria-hidden className="absolute inset-x-0 top-0 h-[9vw] bg-gradient-to-b from-itv-bg/90 to-transparent" />
       <div aria-hidden className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-itv-bg to-transparent" />
+      {!spot?.image && spot?.poster ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          key={spot.poster}
+          src={spot.poster}
+          alt=""
+          onError={(e) => { e.currentTarget.style.display = "none"; }}
+          className="absolute bottom-[1.6vw] right-[5vw] h-[78%] w-auto max-w-[36vw] animate-rise bg-itv-bg object-contain"
+        />
+      ) : null}
       <TVTopBar />
       <div className="absolute bottom-[1.6vw] left-[5vw] max-w-[54vw]">
         <p className="itv-eyebrow text-[1vw]">{spot?.eyebrow ?? "Stories. Culture. Faith. Life."}</p>
@@ -250,21 +272,61 @@ export function ChannelRow(props: { eyebrow?: string; title: string; channels: T
           href={`/tv/live/${c.slug}`}
           data-tv={start && i === 0 ? "start" : ""}
           onFocus={() => onSpot(channelSpot(c))}
-          className="relative flex aspect-[2/3] w-[13.5vw] shrink-0 flex-col justify-end overflow-hidden bg-itv-surface p-[1vw]"
+          className="relative flex aspect-square w-[16vw] shrink-0 flex-col justify-end overflow-hidden bg-itv-surface p-[1vw]"
         >
-          {c.thumbnail_url ?? c.banner_url ? (
-            <Art src={c.thumbnail_url ?? c.banner_url} className="absolute inset-0 h-full w-full" />
+          {c.thumbnail_url ? (
+            // Cover art carries the channel's own title, so only tag the number.
+            // The name sits underneath and shows if the cover fails to load.
+            <>
+              <span className="relative font-display text-[1.9vw] font-bold leading-[0.95]">{c.name}</span>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={c.thumbnail_url}
+                alt=""
+                onError={(e) => { e.currentTarget.style.display = "none"; }}
+                className="absolute inset-0 h-full w-full bg-itv-bg object-cover"
+              />
+              <span className="absolute left-0 top-0 bg-black/80 px-[0.6vw] py-[0.3vw] text-[0.85vw] font-bold">CH {c.number ?? "—"}</span>
+            </>
           ) : (
-            <span aria-hidden className="absolute right-[0.6vw] top-[0.2vw] font-display text-[6.5vw] font-extrabold leading-none tabular-nums text-itv-surface3">
-              {chNo(c)}
-            </span>
+            <>
+              {c.banner_url ? (
+                <Art src={c.banner_url} className="absolute inset-0 h-full w-full" />
+              ) : (
+                <span aria-hidden className="absolute right-[0.6vw] top-[0.2vw] font-display text-[6.5vw] font-extrabold leading-none tabular-nums text-itv-surface3">
+                  {chNo(c)}
+                </span>
+              )}
+              <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
+              <span className="relative font-display text-[1.9vw] font-bold leading-[0.95]">{c.name}</span>
+              <span className="relative mt-[0.4vw] text-[0.9vw] text-white/70">
+                CH {c.number ?? "—"}
+                {c.genre ? ` · ${c.genre}` : ""}
+              </span>
+            </>
           )}
-          <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
-          <span className="relative font-display text-[1.9vw] font-bold leading-[0.95]">{c.name}</span>
-          <span className="relative mt-[0.4vw] text-[0.9vw] text-white/70">
-            CH {c.number ?? "—"}
-            {c.genre ? ` · ${c.genre}` : ""}
-          </span>
+        </Link>
+      ))}
+    </Row>
+  );
+}
+
+/** Show posters: "Shows on the network." */
+export function ShowRow(props: { eyebrow?: string; title: string; channels: TVChannel[]; onSpot: (s: Spot) => void }) {
+  const { channels, onSpot, ...head } = props;
+  return (
+    <Row {...head}>
+      {SHOWS.map((show) => (
+        <Link
+          key={show.slug}
+          href={showHref(show, channels, "/tv")}
+          data-tv=""
+          onFocus={() => onSpot({ eyebrow: show.host, title: show.title, blurb: show.tagline, poster: show.poster })}
+          className="relative block aspect-square w-[16vw] shrink-0 overflow-hidden bg-itv-surface"
+        >
+          <span className="sr-only">{show.title}</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={show.poster} alt="" className="absolute inset-0 h-full w-full object-cover" />
         </Link>
       ))}
     </Row>

@@ -42,7 +42,7 @@ export default function AdminProductsPage() {
             </div>
             {tab === "pending" && (
               <div className="flex gap-2">
-                <button onClick={() => act(p.id, "approve")} className="px-3 py-1 text-[11px] font-bold uppercase tracking-[1px] text-white" style={{ background: "var(--itv-accent)" }}>Approve</button>
+                <button onClick={() => act(p.id, "approve")} className="px-3 py-1 text-[11px] font-bold uppercase tracking-[1px] text-itv-on-accent" style={{ background: "var(--itv-accent)" }}>Approve</button>
                 <button onClick={() => act(p.id, "reject")} className="border border-itv-border px-3 py-1 text-[11px] font-bold uppercase tracking-[1px] hover:bg-itv-hover">Reject</button>
               </div>
             )}

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Influence TV">
+  <rect x="24" y="24" width="464" height="464" rx="20" fill="#373d40"/>
+  <rect x="88" y="84" width="98" height="314" fill="#ef00d8"/>
+  <path d="M215 84h70l87 124V84h55v314h-62l-95-130v130h-55z" fill="#ef00d8"/>
+</svg>

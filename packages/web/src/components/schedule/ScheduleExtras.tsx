@@ -158,7 +158,7 @@ export function ScheduleExtras(props: { channelId: string; date: string; onChang
                     <button
                       type="button"
                       onClick={() => onPickDay(ymd(d))}
-                      className={`block h-8 w-full truncate px-1 text-[11px] font-bold ${selected ? "bg-itv-accent text-white" : "text-itv-muted hover:text-itv-text"}`}
+                      className={`block h-8 w-full truncate px-1 text-[11px] font-bold ${selected ? "bg-itv-accent text-itv-on-accent" : "text-itv-muted hover:text-itv-text"}`}
                       title="Open this day"
                     >
                       {d.toLocaleDateString([], { weekday: "short", day: "numeric" })} · {Math.round(filled / 3_600_000)}h
@@ -175,7 +175,7 @@ export function ScheduleExtras(props: { channelId: string; date: string; onChang
                             title={`${clock(new Date(i.start_time))} – ${clock(new Date(i.end_time))}  ${i.is_ad_break ? "Ad break" : i.title}${i.is_live ? " (live)" : ""}`}
                             style={{ top, height }}
                             className={`absolute inset-x-0.5 overflow-hidden px-1 text-[10px] leading-tight ${
-                              i.is_ad_break ? "bg-itv-accent text-white" : i.is_live ? "bg-white text-black" : "bg-itv-surface3 text-itv-text"
+                              i.is_ad_break ? "bg-itv-accent text-itv-on-accent" : i.is_live ? "bg-white text-black" : "bg-itv-surface3 text-itv-text"
                             }`}
                           >
                             {height >= 12 ? (i.is_ad_break ? "Ads" : i.title) : null}

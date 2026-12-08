@@ -18,15 +18,22 @@ const SECONDARY = [
   { href: "/community", label: "Community" },
 ] as const;
 
-/** Network wordmark, matching the Influence TV Nation site. */
+/** Network logo: the IN mark beside the wordmark. */
 export function Wordmark({ className = "" }: { className?: string }) {
   return (
-    <Link href="/" aria-label="Influence TV Network, home" className={`block shrink-0 leading-none ${className}`}>
-      <span className="font-display text-[25px] font-bold uppercase tracking-[-0.5px] text-itv-text">
-        Influence <span className="text-itv-accent">TV</span>
-      </span>
-      <span className="mt-0.5 block text-[8px] font-semibold uppercase tracking-[0.5em] text-itv-muted">
-        Network
+    <Link href="/" aria-label="Influence TV Network, home" className={`flex shrink-0 items-center gap-2.5 leading-none ${className}`}>
+      <svg viewBox="0 0 512 512" aria-hidden className="h-9 w-9 shrink-0">
+        <rect x="24" y="24" width="464" height="464" rx="20" fill="#373d40" />
+        <rect x="88" y="84" width="98" height="314" fill="#ef00d8" />
+        <path d="M215 84h70l87 124V84h55v314h-62l-95-130v130h-55z" fill="#ef00d8" />
+      </svg>
+      <span className="block">
+        <span className="block font-display text-[25px] font-bold uppercase tracking-[-0.5px] text-itv-text">
+          Influence <span className="text-itv-accent">TV</span>
+        </span>
+        <span className="mt-0.5 block text-[8px] font-semibold uppercase tracking-[0.5em] text-itv-cyan">
+          Network
+        </span>
       </span>
     </Link>
   );
