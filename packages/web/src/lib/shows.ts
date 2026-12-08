@@ -1,4 +1,4 @@
-/** Shows on the network, with their poster art (files in public/art).
+/** Shows on the network, with their square cover art (files in public/art/shows).
  *  A show opens its home channel when one matches by name, otherwise a search
  *  for its episodes. */
 export type Show = {
@@ -15,25 +15,32 @@ export const SHOWS: Show[] = [
   {
     slug: "good-morning-dreamers",
     title: "Good Morning Dreamers",
-    tagline: "Faith for the journey. Fuel for the day.",
+    tagline: "A new day. A new possibility.",
     host: "With host TR Burns",
-    poster: "/art/shows/good-morning-dreamers-poster.png",
+    poster: "/art/shows/good-morning-dreamers.jpg",
   },
   {
     slug: "dreamers-and-winners",
     title: "Dreamers & Winners",
-    tagline: "Entrepreneurship, faith and life.",
+    tagline: "Building people. Building businesses. Building a better tomorrow.",
     host: "The podcast with TR Burns",
-    poster: "/art/channels/dreamers-and-winners-poster.png",
+    poster: "/art/shows/dreamers-and-winners.jpg",
     channelName: "Dreamers",
   },
   {
     slug: "our-tapestry-life",
     title: "Our Tapestry Life",
-    tagline: "Faith, marriage and life.",
-    host: "Podcast with TR & Mya Burns",
-    poster: "/art/channels/our-tapestry-life-poster.png",
+    tagline: "Marriage, life, faith and real talk.",
+    host: "Hosted by TR & Mya Burns",
+    poster: "/art/shows/our-tapestry-life.jpg",
     channelName: "Tapestry",
+  },
+  {
+    slug: "titus-and-the-dream-riders",
+    title: "Titus & The Dream Riders",
+    tagline: "Let the adventure begin.",
+    host: "Animated series",
+    poster: "/art/shows/titus-and-the-dream-riders.jpg",
   },
 ];
 

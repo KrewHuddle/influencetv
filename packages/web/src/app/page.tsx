@@ -286,12 +286,12 @@ export default function HomePage() {
               <Link
                 key={c.id}
                 href={`/live/${c.slug}`}
-                className="group relative flex aspect-[2/3] flex-col justify-end overflow-hidden bg-itv-surface2 p-4"
+                className="group relative flex aspect-square flex-col justify-end overflow-hidden bg-itv-surface2 p-4"
               >
                 {c.thumbnail_url ? null : <Art src={c.banner_url} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-[1.05]" />}
                 {c.thumbnail_url ? (
-                  // A poster carries the channel's own title, so only tag the number.
-                  // The name sits underneath and shows if the poster fails to load.
+                  // Cover art carries the channel's own title, so only tag the number.
+                  // The name sits underneath and shows if the cover fails to load.
                   <>
                     <span className="relative font-display text-[28px] font-bold leading-[0.95]">{c.name}</span>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -323,10 +323,10 @@ export default function HomePage() {
       {/* shows */}
       <section className={`${WRAP} pt-16 sm:pt-20`}>
         <SectionHead eyebrow="Originals" title="Shows on the network." href="/browse" linkLabel="On Demand" />
-        <div className="mt-7 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="mt-7 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
           {SHOWS.map((show) => (
             <Link key={show.slug} href={showHref(show, channels)} className="group block">
-              <span className="relative block aspect-[2/3] overflow-hidden bg-itv-surface2">
+              <span className="relative block aspect-square overflow-hidden bg-itv-surface2">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={show.poster}

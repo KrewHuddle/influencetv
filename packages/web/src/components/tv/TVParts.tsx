@@ -30,7 +30,7 @@ export interface Spot {
   title: string;
   blurb?: string | null;
   image?: string | null;
-  /** Upright art shown whole at the right when there is no wide image. */
+  /** Cover art shown whole at the right when there is no wide image. */
   poster?: string | null;
   meta?: string;
 }
@@ -54,7 +54,7 @@ export const channelSpot = (c: TVChannel): Spot => ({
   meta: c.current_show ? c.name : c.genre ?? undefined,
   blurb: c.current_show ? null : "Nothing scheduled right now.",
   image: c.banner_url,
-  // A poster is upright; stretched across the screen it crops to a blur of lettering.
+  // Cover art is square; stretched across the screen it crops to a blur of lettering.
   poster: c.banner_url ? null : c.thumbnail_url,
 });
 
@@ -272,11 +272,11 @@ export function ChannelRow(props: { eyebrow?: string; title: string; channels: T
           href={`/tv/live/${c.slug}`}
           data-tv={start && i === 0 ? "start" : ""}
           onFocus={() => onSpot(channelSpot(c))}
-          className="relative flex aspect-[2/3] w-[13.5vw] shrink-0 flex-col justify-end overflow-hidden bg-itv-surface p-[1vw]"
+          className="relative flex aspect-square w-[16vw] shrink-0 flex-col justify-end overflow-hidden bg-itv-surface p-[1vw]"
         >
           {c.thumbnail_url ? (
-            // A poster carries the channel's own title, so only tag the number.
-            // The name sits underneath and shows if the poster fails to load.
+            // Cover art carries the channel's own title, so only tag the number.
+            // The name sits underneath and shows if the cover fails to load.
             <>
               <span className="relative font-display text-[1.9vw] font-bold leading-[0.95]">{c.name}</span>
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -322,7 +322,7 @@ export function ShowRow(props: { eyebrow?: string; title: string; channels: TVCh
           href={showHref(show, channels, "/tv")}
           data-tv=""
           onFocus={() => onSpot({ eyebrow: show.host, title: show.title, blurb: show.tagline, poster: show.poster })}
-          className="relative block aspect-[2/3] w-[13.5vw] shrink-0 overflow-hidden bg-itv-surface"
+          className="relative block aspect-square w-[16vw] shrink-0 overflow-hidden bg-itv-surface"
         >
           <span className="sr-only">{show.title}</span>
           {/* eslint-disable-next-line @next/next/no-img-element */}
