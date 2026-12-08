@@ -32,6 +32,7 @@ interface ScheduleItem {
   ad_pod_id?: string | null;
   is_live?: boolean;
   stream_key?: string | null;
+  duration_seconds?: number | null;
 }
 
 /** Drives one channel's continuous playout to rtmp://localhost/vod/{slug}. */
@@ -119,7 +120,22 @@ export class PlayoutEngine {
           if (untilNext > GAP_FILLER_THRESHOLD) {
             const filler = await this.pickFiller();
             if (filler) {
-              await this.playItem(filler, true);
+              // Play the whole video, or up to the next scheduled program if
+              // that comes first, so an unscheduled channel runs as a
+              // continuous shuffle instead of five-minute pieces.
+              const length = (filler.duration_seconds ?? 300) * 1000;
+              filler.end_time = new Date(Math.min(nextStartMs ?? Infinity, Date.now() + length + 2000));
+              // If something gets scheduled for right now while it plays, cut to it.
+              const guard = setInterval(() => {
+                void this.currentScheduleItem()
+                  .then((due) => { if (due) this.currentProcess?.kill("SIGTERM"); })
+                  .catch(() => undefined);
+              }, 15_000);
+              try {
+                await this.playItem(filler, true);
+              } finally {
+                clearInterval(guard);
+              }
               continue;
             }
           }
@@ -173,7 +189,7 @@ export class PlayoutEngine {
   private async pickFiller(): Promise<ScheduleItem | null> {
     const { rows: curated } = await query<ScheduleItem>(
       `SELECT v.id AS video_id, v.title, v.s3_original_key, v.s3_mezzanine_key,
-              v.hls_url, v.thumbnail_url, c.slug,
+              v.hls_url, v.thumbnail_url, c.slug, v.duration_seconds,
               NOW() AS start_time, NOW() + interval '5 minutes' AS end_time,
               gen_random_uuid() AS id
        FROM channels c
@@ -189,13 +205,16 @@ export class PlayoutEngine {
 
     const { rows } = await query<ScheduleItem>(
       `SELECT v.id AS video_id, v.title, v.s3_original_key, v.s3_mezzanine_key,
-              v.hls_url, v.thumbnail_url, c.slug,
+              v.hls_url, v.thumbnail_url, c.slug, v.duration_seconds,
               NOW() AS start_time, NOW() + interval '5 minutes' AS end_time,
               gen_random_uuid() AS id
        FROM videos v CROSS JOIN channels c
        WHERE c.id = $1 AND v.status='ready'
          AND NOT v.is_premium AND NOT v.is_patron_exclusive
          AND (v.s3_mezzanine_key IS NOT NULL OR v.s3_original_key IS NOT NULL)
+         -- Not upright phone clips, and not an advertiser's spot.
+         AND v.is_vertical IS NOT TRUE
+         AND NOT EXISTS (SELECT 1 FROM ad_campaigns ac WHERE ac.video_id = v.id)
        ORDER BY random() LIMIT 1`,
       [this.channelId]
     );
