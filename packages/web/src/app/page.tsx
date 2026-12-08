@@ -5,6 +5,7 @@ import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import { formatDuration } from "@/lib/constants";
 import { SHOWS, showHref } from "@/lib/shows";
+import { VideoPlayer } from "@/components/video/VideoPlayer";
 
 interface HomeVideo {
   id: string;
@@ -24,6 +25,9 @@ interface HomeChannel {
   thumbnail_url?: string | null;
   banner_url?: string | null;
   current_show?: string | null;
+  is_main?: boolean;
+  mode?: "live" | "on_demand";
+  hls_output_url?: string | null;
 }
 
 const swrOpts = { shouldRetryOnError: false, revalidateOnFocus: false } as const;
@@ -66,6 +70,43 @@ function SectionHead({
   );
 }
 
+/** A square channel tile: its cover art, or its name over a plain tile. */
+function ChannelTile({ c, href }: { c: HomeChannel; href: string }) {
+  return (
+    <Link
+      href={href}
+      className="group relative flex aspect-square flex-col justify-end overflow-hidden bg-itv-surface2 p-4"
+    >
+      {c.thumbnail_url ? null : <Art src={c.banner_url} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-[1.05]" />}
+      {c.thumbnail_url ? (
+        // Cover art carries the channel's own title, so only tag the number.
+        // The name sits underneath and shows if the cover fails to load.
+        <>
+          <span className="relative font-display text-[28px] font-bold leading-[0.95]">{c.name}</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={c.thumbnail_url}
+            alt=""
+            loading="lazy"
+            onError={(e) => { e.currentTarget.style.display = "none"; }}
+            className="absolute inset-0 h-full w-full bg-itv-bg object-cover transition-transform duration-500 group-hover:scale-[1.05]"
+          />
+          <span className="absolute left-0 top-0 bg-black/80 px-2 py-1 text-[11px] font-bold tracking-wide">CH {c.number ?? "—"}</span>
+        </>
+      ) : (
+        <>
+          <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
+          <span className="relative font-display text-[28px] font-bold leading-[0.95]">{c.name}</span>
+          <span className="relative mt-1.5 text-[12px] text-white/70">
+            CH {c.number ?? "—"}
+            {c.genre ? ` · ${c.genre}` : ""}
+          </span>
+        </>
+      )}
+    </Link>
+  );
+}
+
 /** Drop trailing hashtags ("… #shorts") from a title for display. */
 const cleanTitle = (t: string) => t.replace(/(\s+#[\w-]+)+\s*$/u, "").trim() || t;
 
@@ -95,13 +136,19 @@ export default function HomePage() {
     swrOpts
   );
 
-  const channels = chData?.channels ?? [];
+  const all = chData?.channels ?? [];
+  // The main channel plays at the top; the rest are one step away.
+  const main = all.find((c) => c.is_main);
+  const channels = all.filter((c) => c.mode !== "on_demand");
+  const onDemandChannels = all.filter((c) => c.mode === "on_demand");
   const latest = newData?.items ?? [];
   const shorts = tallData?.items ?? [];
   const loading = chLoading || newLoading;
   const onAir = channels.filter((c) => c.current_show);
   const liveNow = onAir[0];
 
+  // With the main channel on top, its title is the page's heading.
+  const LeadTitle = main ? "h2" : "h1";
   const [lead, ...rest] = latest;
   const side = rest.slice(0, 3);
   const episodes = rest.slice(3, 9).length >= 3 ? rest.slice(3, 9) : rest.slice(0, 6);
@@ -126,6 +173,48 @@ export default function HomePage() {
         </div>
       </div>
 
+      {/* the main channel, playing */}
+      {main ? (
+        <section className={`${WRAP} pt-6`}>
+          <div className="flex flex-wrap gap-4">
+            <div className="relative min-w-0 flex-[2_1_560px] bg-black">
+              {main.hls_output_url ? (
+                <VideoPlayer hlsUrl={main.hls_output_url} posterUrl={main.banner_url ?? undefined} />
+              ) : (
+                <div className="flex aspect-video items-center justify-center text-itv-muted">The channel is starting up.</div>
+              )}
+            </div>
+            <div className="flex min-w-0 flex-[1_1_300px] flex-col justify-between gap-6 bg-itv-surface p-6">
+              <div>
+                <p className="itv-eyebrow">
+                  <span className="mr-1.5 inline-block h-1.5 w-1.5 animate-live-pulse rounded-full bg-itv-live align-middle" />
+                  On now · Channel {main.number ?? 1}
+                </p>
+                <h1 className="mt-2.5 font-display text-[clamp(2rem,3.4vw,3.25rem)] font-extrabold leading-[0.92] tracking-[-0.01em]">
+                  {main.current_show ?? main.name}
+                </h1>
+                <p className="mt-3 text-[15px] leading-relaxed text-itv-muted">
+                  {main.current_show ? `Playing live on ${main.name}.` : "Free, live, and always on."} It starts muted; tap the video for sound.
+                </p>
+              </div>
+              <div className="flex flex-col gap-2.5">
+                <Link href={`/live/${main.slug}`} className="bg-itv-accent px-5 py-3.5 text-center text-[16px] font-bold text-itv-on-accent hover:bg-itv-accent-strong">
+                  <span aria-hidden>▸</span> Watch full screen
+                </Link>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Link href="/live" className="border border-itv-border px-4 py-3 text-center text-[14px] font-bold hover:border-itv-cyan hover:text-itv-cyan">
+                    More channels
+                  </Link>
+                  <Link href="/browse" className="border border-itv-border px-4 py-3 text-center text-[14px] font-bold hover:border-itv-cyan hover:text-itv-cyan">
+                    On Demand
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
       {/* headliner */}
       <section className={`${WRAP} pt-6`}>
         {lead ? (
@@ -138,9 +227,9 @@ export default function HomePage() {
               <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black via-black/55 to-transparent" />
               <div className="relative">
                 <p className="itv-eyebrow text-white/80">The headliner{showLine(lead) ? ` · ${showLine(lead)}` : ""}</p>
-                <h1 className="mt-2.5 max-w-3xl font-display text-[clamp(2.75rem,7vw,6.25rem)] font-extrabold leading-[0.88] tracking-[-0.02em]">
+                <LeadTitle className="mt-2.5 max-w-3xl font-display text-[clamp(2.75rem,7vw,6.25rem)] font-extrabold leading-[0.88] tracking-[-0.02em]">
                   {lead.title}
-                </h1>
+                </LeadTitle>
                 {lead.description ? (
                   <p className="mt-4 line-clamp-2 max-w-xl text-[17px] leading-relaxed text-white/85">{lead.description}</p>
                 ) : null}
@@ -283,38 +372,19 @@ export default function HomePage() {
           <SectionHead eyebrow="Influence TV channels" title="Find your channel." href="/live" linkLabel="All channels" />
           <div className="mt-7 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
             {channels.map((c) => (
-              <Link
-                key={c.id}
-                href={`/live/${c.slug}`}
-                className="group relative flex aspect-square flex-col justify-end overflow-hidden bg-itv-surface2 p-4"
-              >
-                {c.thumbnail_url ? null : <Art src={c.banner_url} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-[1.05]" />}
-                {c.thumbnail_url ? (
-                  // Cover art carries the channel's own title, so only tag the number.
-                  // The name sits underneath and shows if the cover fails to load.
-                  <>
-                    <span className="relative font-display text-[28px] font-bold leading-[0.95]">{c.name}</span>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={c.thumbnail_url}
-                      alt=""
-                      loading="lazy"
-                      onError={(e) => { e.currentTarget.style.display = "none"; }}
-                      className="absolute inset-0 h-full w-full bg-itv-bg object-cover transition-transform duration-500 group-hover:scale-[1.05]"
-                    />
-                    <span className="absolute left-0 top-0 bg-black/80 px-2 py-1 text-[11px] font-bold tracking-wide">CH {c.number ?? "—"}</span>
-                  </>
-                ) : (
-                  <>
-                    <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
-                    <span className="relative font-display text-[28px] font-bold leading-[0.95]">{c.name}</span>
-                    <span className="relative mt-1.5 text-[12px] text-white/70">
-                      CH {c.number ?? "—"}
-                      {c.genre ? ` · ${c.genre}` : ""}
-                    </span>
-                  </>
-                )}
-              </Link>
+              <ChannelTile key={c.id} c={c} href={`/live/${c.slug}`} />
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* on-demand channels */}
+      {onDemandChannels.length > 0 ? (
+        <section className={`${WRAP} pt-16 sm:pt-20`}>
+          <SectionHead eyebrow="Watch any time" title="On-demand channels." href="/browse" linkLabel="On Demand" />
+          <div className="mt-7 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+            {onDemandChannels.map((c) => (
+              <ChannelTile key={c.id} c={c} href={`/browse?channel=${c.slug}`} />
             ))}
           </div>
         </section>

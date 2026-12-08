@@ -15,6 +15,7 @@ interface Channel {
   status?: string;
   hls_output_url?: string | null;
   current_show?: string | null;
+  mode?: "live" | "on_demand";
 }
 
 export default function TVLivePage() {
@@ -42,7 +43,7 @@ export default function TVLivePage() {
   const surf = useCallback(
     (key: string) => {
       if (key !== "ArrowUp" && key !== "ArrowDown") return false;
-      const list = (all?.channels ?? []).filter((c) => c.current_show || c.hls_output_url);
+      const list = (all?.channels ?? []).filter((c) => c.mode !== "on_demand" && (c.current_show || c.hls_output_url));
       if (list.length < 2 || !channel) return false;
       const at = list.findIndex((c) => c.id === channel.id);
       const next = list[(Math.max(at, 0) + (key === "ArrowUp" ? 1 : -1) + list.length) % list.length];

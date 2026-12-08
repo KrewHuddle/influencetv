@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import { exitTVApp, useTVNav } from "@/components/tv/useTVNav";
@@ -15,7 +16,24 @@ export default function TVHomePage() {
   const { data: nw, isLoading: l2 } = useSWR<{ items: TVVideo[] }>("/api/browse?sort=new&limit=24&shape=wide", swrFetcher, tvSwr);
   const { data: tl } = useSWR<{ items: TVVideo[] }>("/api/browse?sort=new&limit=12&shape=tall", swrFetcher, tvSwr);
 
-  const channels = ch?.channels ?? [];
+  const all = ch?.channels ?? [];
+  const main = all.find((c) => c.is_main);
+  const channels = all.filter((c) => c.mode !== "on_demand");
+  const onDemand = all.filter((c) => c.mode === "on_demand");
+
+  // Opening the app lands on the main channel, already playing. Back from
+  // there returns here, and it only happens once per app launch.
+  const router = useRouter();
+  useEffect(() => {
+    if (!main) return;
+    try {
+      if (sessionStorage.getItem("itv.tv.opened")) return;
+      sessionStorage.setItem("itv.tv.opened", "1");
+    } catch {
+      return; // no storage: don't risk bouncing back here on every visit
+    }
+    router.push(`/tv/live/${main.slug}`);
+  }, [main, router]);
   const latest = nw?.items ?? [];
   const shorts = tl?.items ?? [];
   const loading = l1 || l2;
@@ -44,6 +62,9 @@ export default function TVHomePage() {
         ) : null}
         {channels.length > 0 ? (
           <ChannelRow eyebrow="Influence TV channels" title="Find your channel." channels={channels} onSpot={setSpot} />
+        ) : null}
+        {onDemand.length > 0 ? (
+          <ChannelRow eyebrow="Watch any time" title="On-demand channels." channels={onDemand} onSpot={setSpot} onDemand />
         ) : null}
         {!loading ? <ShowRow eyebrow="Originals" title="Shows on the network." channels={channels} onSpot={setSpot} /> : null}
         {empty ? <p className="mt-[3vw] px-[5vw] text-[1.5vw] text-itv-muted">Nothing has been published yet. Check back soon.</p> : null}

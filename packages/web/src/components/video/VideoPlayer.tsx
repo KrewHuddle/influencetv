@@ -101,10 +101,17 @@ export function VideoPlayer({
         setLevels(["Auto", ...data.levels.map((l) => `${l.height}p`)]);
         applyOffset();
       });
+      let mediaRecoveries = 0;
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (data.fatal) {
           if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
-          else {
+          else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 3) {
+            // A bad segment or decoder hiccup: rebuild the media pipeline and carry on.
+            mediaRecoveries += 1;
+            console.warn("[player] recovering from media error:", data.details);
+            hls.recoverMediaError();
+          } else {
+            console.warn("[player] fatal error:", data.type, data.details);
             setLoading(false);
             setError("Playback error");
           }

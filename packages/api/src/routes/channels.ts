@@ -31,6 +31,8 @@ const CHANNEL_SELECT = `
   c.hls_output_url,
   c.viewer_count,
   c.requires_premium,
+  c.is_main,
+  c.mode,
   (row_number() OVER (ORDER BY c.created_at))::int AS number,
   np.title AS current_show
 `;
@@ -57,7 +59,7 @@ router.get(
        FROM channels c
        ${NOW_PLAYING_LATERAL}
        ${liveOnly ? "WHERE c.status = 'active'" : ""}
-       ORDER BY (c.status = 'active') DESC, number ASC`
+       ORDER BY c.is_main DESC, (c.mode = 'live') DESC, (c.status = 'active') DESC, number ASC`
     );
     ok(res, { channels: rows });
   })
@@ -85,7 +87,8 @@ router.get(
              AND s.start_time < NOW() + interval '12 hours'
          ), '[]'::json) AS items
        FROM channels c
-       ORDER BY number ASC`
+       WHERE c.mode = 'live'
+       ORDER BY c.is_main DESC, number ASC`
     );
     ok(res, { channels: rows });
   })
@@ -100,7 +103,7 @@ router.get(
          c.id, c.name, c.slug, c.genre, c.status,
          c.artwork_url AS thumbnail_url,
          c.banner_url, c.description,
-         c.hls_output_url, c.viewer_count, c.requires_premium,
+         c.hls_output_url, c.viewer_count, c.requires_premium, c.is_main, c.mode,
          (SELECT COUNT(*)::int + 1 FROM channels c2 WHERE c2.created_at < c.created_at) AS number,
          np.title AS current_show
        FROM channels c

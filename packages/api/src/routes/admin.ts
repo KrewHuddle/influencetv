@@ -102,14 +102,14 @@ router.get(
   "/channels",
   asyncHandler(async (_req, res) => {
     const { rows } = await query(
-      `SELECT c.id, c.name, c.slug, c.genre, c.status, c.viewer_count, c.requires_premium,
+      `SELECT c.id, c.name, c.slug, c.genre, c.status, c.viewer_count, c.requires_premium, c.is_main, c.mode,
               (SELECT string_agg(COALESCE(u.display_name, u.email), ', ' ORDER BY m.created_at)
                  FROM channel_members m JOIN users u ON u.id = m.user_id
                 WHERE m.channel_id = c.id AND m.role = 'owner') AS owners,
               (SELECT string_agg(i.email, ', ' ORDER BY i.created_at)
                  FROM channel_invites i
                 WHERE i.channel_id = c.id AND i.role = 'owner') AS invited_owners
-       FROM channels c ORDER BY c.name`
+       FROM channels c ORDER BY c.is_main DESC, c.name`
     );
     ok(res, { channels: rows });
   })
@@ -199,6 +199,35 @@ router.patch(
     if (!rows[0]) throw notFound("Channel not found");
     await logAudit(req, "channel.update", "channel", req.params.id, req.body);
     ok(res, { channel: rows[0] });
+  })
+);
+
+// POST /api/admin/channels/:id/role — make it the main channel, or switch it
+// between a 24-hour live channel and an on-demand channel.
+router.post(
+  "/channels/:id/role",
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const { isMain, mode } = req.body as { isMain?: boolean; mode?: string };
+    if (mode !== undefined && mode !== "live" && mode !== "on_demand") throw badRequest("mode must be live or on_demand");
+    const cur = await query<{ slug: string; is_main: boolean; mode: string }>(
+      "SELECT slug, is_main, mode FROM channels WHERE id=$1", [req.params.id]
+    );
+    const c = cur.rows[0];
+    if (!c) throw notFound("Channel not found");
+    const nextMode = mode ?? c.mode;
+    const nextMain = isMain ?? c.is_main;
+    if (nextMain && nextMode !== "live") throw badRequest("The main channel has to be a live channel", "MAIN_MUST_BE_LIVE");
+    if (nextMain && !c.is_main) await query("UPDATE channels SET is_main=false WHERE is_main");
+    await query("UPDATE channels SET is_main=$2, mode=$3, updated_at=NOW() WHERE id=$1", [req.params.id, nextMain, nextMode]);
+    // Start or stop its 24-hour stream to match.
+    if (nextMode !== c.mode) {
+      await redisClient.publish(
+        "apex:playout:control",
+        JSON.stringify({ action: nextMode === "live" ? "start" : "stop", channelId: req.params.id, slug: c.slug })
+      );
+    }
+    await logAudit(req, "channel.role", "channel", req.params.id, { isMain: nextMain, mode: nextMode });
+    ok(res, { channel: { id: req.params.id, is_main: nextMain, mode: nextMode } });
   })
 );
 

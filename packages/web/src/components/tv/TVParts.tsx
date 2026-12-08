@@ -23,6 +23,8 @@ export interface TVChannel {
   thumbnail_url?: string | null;
   banner_url?: string | null;
   current_show?: string | null;
+  is_main?: boolean;
+  mode?: "live" | "on_demand";
 }
 /** What the top of the screen describes: whatever tile is selected. */
 export interface Spot {
@@ -262,14 +264,14 @@ export function LiveRow(props: { eyebrow?: string; title: string; channels: TVCh
 }
 
 /** Channel posters: "Find your channel." */
-export function ChannelRow(props: { eyebrow?: string; title: string; channels: TVChannel[]; onSpot: (s: Spot) => void; start?: boolean }) {
-  const { channels, onSpot, start, ...head } = props;
+export function ChannelRow(props: { eyebrow?: string; title: string; channels: TVChannel[]; onSpot: (s: Spot) => void; start?: boolean; onDemand?: boolean }) {
+  const { channels, onSpot, start, onDemand, ...head } = props;
   return (
     <Row {...head}>
       {channels.map((c, i) => (
         <Link
           key={c.id}
-          href={`/tv/live/${c.slug}`}
+          href={onDemand ? "/tv/browse" : `/tv/live/${c.slug}`}
           data-tv={start && i === 0 ? "start" : ""}
           onFocus={() => onSpot(channelSpot(c))}
           className="relative flex aspect-square w-[16vw] shrink-0 flex-col justify-end overflow-hidden bg-itv-surface p-[1vw]"
