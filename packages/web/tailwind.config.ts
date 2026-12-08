@@ -21,9 +21,11 @@ const config: Config = {
           // signature accents
           accent: "var(--itv-accent)",
           "accent-strong": "var(--itv-accent-strong)",
-          "accent-dim": "rgba(225,29,46,0.14)",
-          "accent-border": "rgba(225,29,46,0.45)",
+          "accent-dim": "rgba(239,0,216,0.14)",
+          "accent-border": "rgba(239,0,216,0.45)",
           "on-accent": "var(--itv-on-accent)",
+          cyan: "var(--itv-cyan)",
+          "cyan-dim": "rgba(0,174,239,0.14)",
           gold: "var(--itv-gold)",
           "gold-dim": "rgba(217,164,65,0.14)",
           "gold-border": "rgba(217,164,65,0.35)",
@@ -61,7 +63,7 @@ const config: Config = {
         toast: "100",
       },
       boxShadow: {
-        "glow-accent": "0 0 0 1px rgba(225,29,46,0.5)",
+        "glow-accent": "0 0 0 1px rgba(239,0,216,0.5)",
         "glow-gold": "0 0 0 1px rgba(217,164,65,0.45)",
         "glow-live": "0 0 0 1px rgba(225,29,46,0.5)",
         card: "0 2px 8px -2px rgba(0,0,0,0.5), 0 12px 40px -18px rgba(0,0,0,0.7)",

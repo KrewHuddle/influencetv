@@ -287,12 +287,22 @@ export default function HomePage() {
                 href={`/live/${c.slug}`}
                 className="group relative flex aspect-[2/3] flex-col justify-end overflow-hidden bg-itv-surface2 p-4"
               >
-                <Art src={c.thumbnail_url ?? c.banner_url} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-[1.05]" />
+                {c.thumbnail_url ? null : <Art src={c.banner_url} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-[1.05]" />}
                 {c.thumbnail_url ? (
                   // A poster carries the channel's own title, so only tag the number.
-                  <span className="absolute left-0 top-0 bg-black/80 px-2 py-1 text-[11px] font-bold tracking-wide">
-                    <span className="sr-only">{c.name}, </span>CH {c.number ?? "—"}
-                  </span>
+                  // The name sits underneath and shows if the poster fails to load.
+                  <>
+                    <span className="relative font-display text-[28px] font-bold leading-[0.95]">{c.name}</span>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={c.thumbnail_url}
+                      alt=""
+                      loading="lazy"
+                      onError={(e) => { e.currentTarget.style.display = "none"; }}
+                      className="absolute inset-0 h-full w-full bg-itv-bg object-cover transition-transform duration-500 group-hover:scale-[1.05]"
+                    />
+                    <span className="absolute left-0 top-0 bg-black/80 px-2 py-1 text-[11px] font-bold tracking-wide">CH {c.number ?? "—"}</span>
+                  </>
                 ) : (
                   <>
                     <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />

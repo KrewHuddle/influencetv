@@ -1,5 +1,5 @@
 /* Influence TV Network — house style, shared with the Influence TV Nation
- * site: near-black paper, white type, one red accent, square corners,
+ * site: near-black paper, white type, the logo's magenta and cyan, square corners,
  * Barlow Condensed headlines over Barlow body. Layout is free-streaming-TV:
  * top navigation, a featured billboard, then horizontal rails. */
 
@@ -22,11 +22,12 @@
   --itv-border2: #232323;
 
   /* ── accents ── */
-  --itv-accent: #e11d2e;            /* brand red — primary actions, live, active nav */
-  --itv-accent-strong: #f0293b;     /* hover */
-  --itv-on-accent: #ffffff;         /* text on the red */
+  --itv-accent: #ef00d8;            /* logo magenta — primary actions, active nav */
+  --itv-accent-strong: #ff38e8;     /* hover */
+  --itv-on-accent: #0b0b0b;         /* text on the magenta (white fails contrast) */
+  --itv-cyan: #00aeef;              /* logo cyan — labels, links, focus ring */
   --itv-gold: #d9a441;              /* membership / patron */
-  --itv-live: #e11d2e;              /* on-air */
+  --itv-live: #e11d2e;              /* on-air stays broadcast red */
   --itv-success: #3ecf8e;
   --itv-warn: #d9a441;
   --itv-text: #ffffff;
@@ -76,7 +77,7 @@ body {
  * focus-visible ring opt out via outline-none. No border-radius override —
  * outlines follow the element's own radius. */
 :focus-visible {
-  outline: 2px solid var(--itv-accent);
+  outline: 2px solid var(--itv-cyan);
   outline-offset: 2px;
 }
 
@@ -94,7 +95,7 @@ body {
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--itv-muted);
+  color: var(--itv-cyan);
 }
 
 /* ── motion primitives ── */
