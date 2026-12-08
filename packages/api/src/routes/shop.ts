@@ -2,7 +2,7 @@ import { Router, type Router as ExpressRouter } from "express";
 import { query, transaction } from "../config/database";
 import { stripe, PLATFORM_FEE } from "../config/stripe";
 import { authenticate } from "../middleware/auth";
-import { requirePlan, requireRole } from "../middleware/requireRole";
+import { requireRole } from "../middleware/requireRole";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
 import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
@@ -266,8 +266,8 @@ router.get(
 // POST /api/shop/checkout (premium or ultra)
 router.post(
   "/checkout",
+  // Anyone with an account can buy; a paid plan is not needed to shop.
   authenticate,
-  requirePlan("premium", "ultra"),
   asyncHandler(async (req: AuthedRequest, res) => {
     const { items, shippingAddress } = req.body as {
       items: CartItem[];

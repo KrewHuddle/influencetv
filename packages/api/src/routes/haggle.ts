@@ -3,7 +3,6 @@ import { query } from "../config/database";
 import { redisClient } from "../config/redis";
 import { stripeEnabled } from "../config/stripe";
 import { authenticate } from "../middleware/auth";
-import { requirePlan } from "../middleware/requireRole";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
 import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
@@ -106,11 +105,10 @@ router.post(
   })
 );
 
-// ───────────────────────── POST /auctions/:id/bid (premium+) ─────────────────────────
+// ───────────────────────── POST /auctions/:id/bid (any signed-in viewer) ─────────────────────────
 router.post(
   "/auctions/:id/bid",
   authenticate,
-  requirePlan("premium"),
   asyncHandler(async (req: AuthedRequest, res) => {
     const { amountCents, maxAmountCents } = req.body as {
       amountCents: number;
@@ -136,7 +134,6 @@ router.post(
 router.post(
   "/auctions/:id/proxy-bid",
   authenticate,
-  requirePlan("premium"),
   asyncHandler(async (req: AuthedRequest, res) => {
     const { maxAmountCents } = req.body as { maxAmountCents: number };
     const a = await loadAuction(req.params.id);
