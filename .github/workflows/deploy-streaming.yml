@@ -32,10 +32,13 @@ jobs:
             chmod +x /usr/local/bin/apex-create-master.sh /usr/local/bin/apex-hls-init.sh
             mkdir -p /var/www/preview && chown www-data:www-data /var/www/preview
             nginx -t && systemctl reload nginx
-            # Transcoding stays on the platform server; this box airs the channels.
+            # Uploaded videos are processed here: this is the server with ffmpeg.
+            # It runs at the lowest priority so it only uses CPU the channels
+            # are not using, one video at a time.
             pnpm install --frozen-lockfile
             pnpm --filter @apex/shared build
             pnpm --filter @apex/api build
             pm2 restart apex-playout || pm2 start bash --name apex-playout --cwd /root/apex -- -c "pnpm --filter @apex/api playout"
+            pm2 restart apex-transcode || TRANSCODE_CONCURRENCY=1 pm2 start bash --name apex-transcode --cwd /root/apex -- -c "nice -n 19 pnpm --filter @apex/api worker:transcode"
             pm2 restart apex-webcam || pm2 start bash --name apex-webcam --cwd /root/apex -- -c "pnpm --filter @apex/api webcam-relay"
             pm2 save
