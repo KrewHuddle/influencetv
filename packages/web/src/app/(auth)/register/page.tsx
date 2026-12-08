@@ -8,6 +8,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { AuthShell } from "@/components/auth/AuthShell";
 
 function strength(pw: string): { label: string; cls: string } {
   let score = 0;
@@ -59,9 +60,12 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="grid min-h-[calc(100vh-4rem)] place-items-center px-6">
-      <div className="w-full max-w-sm rounded-2xl border border-itv-border bg-itv-surface p-8">
-        <h1 className="mb-6 text-center font-display text-2xl">Create Account</h1>
+    <AuthShell
+      eyebrow="Free to watch"
+      title="Create your account."
+      intro="Save your place, follow channels, and pick up on any screen."
+      footer={<>Already have an account? <Link href="/login" className="font-semibold text-itv-text">Sign in</Link></>}
+    >
         <form onSubmit={submit} className="space-y-4">
           <Input label="Name" autoComplete="name" value={displayName} onChange={(e) => setName(e.target.value)} />
           <Input label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -89,16 +93,12 @@ export default function RegisterPage() {
           </div>
           <label className="flex items-start gap-2 text-xs text-itv-muted">
             <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-0.5" />
-            I agree to the Terms of Service and Privacy Policy.
+            <span>I agree to the <Link href="/terms" target="_blank" className="text-itv-text underline">Terms of Service</Link> and <Link href="/privacy" target="_blank" className="text-itv-text underline">Privacy Policy</Link>.</span>
           </label>
           <Button type="submit" disabled={busy || !agree} className="w-full">
             {busy ? "Creating…" : "Create Account"}
           </Button>
         </form>
-        <p className="mt-4 text-center text-xs text-itv-muted">
-          Have an account? <Link href="/login" className="text-itv-text">Sign in</Link>
-        </p>
-      </div>
-    </div>
+    </AuthShell>
   );
 }

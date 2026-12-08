@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { API_URL } from "@/lib/constants";
+import { AuthShell } from "@/components/auth/AuthShell";
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -31,7 +32,7 @@ export default function LoginPage() {
       if (status === 429) {
         toast({ title: "Too many attempts", description: "Sign-in is temporarily locked — wait 15 minutes and try once.", variant: "error" });
       } else if (status === 401 || status === 403) {
-        toast({ title: "Sign in failed", description: "Check your credentials", variant: "error" });
+        toast({ title: "Sign in failed", description: "That email and password don\u2019t match. If you just signed up, confirm your email first.", variant: "error" });
       } else {
         toast({ title: "Sign in failed", description: "Something went wrong — try again.", variant: "error" });
       }
@@ -41,9 +42,16 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="grid min-h-[calc(100vh-4rem)] place-items-center px-6">
-      <div className="w-full max-w-sm rounded-2xl border border-itv-border bg-itv-surface p-8">
-        <h1 className="mb-6 text-center font-display text-2xl">INFLUENCE TV</h1>
+    <AuthShell
+      eyebrow="Welcome back"
+      title="Sign in."
+      footer={
+        <span className="flex justify-between">
+          <Link href="/forgot-password" className="hover:text-itv-text">Forgot your password?</Link>
+          <Link href="/register" className="font-semibold text-itv-text">Create an account</Link>
+        </span>
+      }
+    >
         <a href={`${API_URL}/api/auth/google`}>
           <Button variant="ghost" className="w-full">
             Continue with Google
@@ -77,11 +85,6 @@ export default function LoginPage() {
             {busy ? "Signing in…" : "Sign In"}
           </Button>
         </form>
-        <div className="mt-4 flex justify-between text-xs text-itv-muted">
-          <Link href="/forgot-password" className="hover:text-itv-text">Forgot password?</Link>
-          <Link href="/register" className="hover:text-itv-text">Create account</Link>
-        </div>
-      </div>
-    </div>
+    </AuthShell>
   );
 }
