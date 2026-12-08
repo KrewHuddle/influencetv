@@ -26,7 +26,8 @@ function run(cmd: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args);
     let stderr = "";
-    p.stderr.on("data", (d) => (stderr += d.toString()));
+    // Keep only the tail: hours of progress lines would otherwise pile up in memory.
+    p.stderr.on("data", (d) => (stderr = (stderr + d.toString()).slice(-4000)));
     p.on("error", reject);
     p.on("close", (code) =>
       code === 0

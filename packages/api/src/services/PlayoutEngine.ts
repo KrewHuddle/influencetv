@@ -461,8 +461,11 @@ export class PlayoutEngine {
     itemId: string
   ): Promise<void> {
     return new Promise<void>((resolve) => {
+      // Never pipe ffmpeg's output without reading it: its progress lines fill
+      // the pipe after a few minutes and ffmpeg then blocks forever, which
+      // freezes the channel mid-program while the process still looks alive.
       const proc = spawn("ffmpeg", this.buildFFmpegArgs(localPath, seek), {
-        stdio: ["ignore", "ignore", "pipe"],
+        stdio: ["ignore", "ignore", "ignore"],
       });
       this.currentProcess = proc;
       this.currentItemId = itemId;
@@ -514,6 +517,7 @@ export class PlayoutEngine {
 
   private buildFFmpegArgs(localPath: string, seekOffset: number): string[] {
     return [
+      "-nostats", "-loglevel", "error",
       "-re",
       "-ss", String(seekOffset),
       "-i", localPath,
