@@ -27,7 +27,8 @@ class PlayoutManager {
    */
   async startAll(): Promise<void> {
     const { rows } = await query<{ id: string; slug: string }>(
-      "SELECT id, slug FROM channels"
+      // On-demand channels have no 24-hour stream to run.
+      "SELECT id, slug FROM channels WHERE mode = 'live'"
     );
     await Promise.all(rows.map((c) => this.startChannel(c.id, c.slug)));
   }

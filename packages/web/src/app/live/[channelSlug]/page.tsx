@@ -1,6 +1,8 @@
 "use client";
+import { useEffect } from "react";
 import Link from "next/link";
 import useSWR from "swr";
+import { useRouter } from "next/navigation";
 import { swrFetcher } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Spinner";
@@ -18,6 +20,7 @@ interface Channel {
   number?: number | null;
   hls_output_url: string | null;
   viewer_count?: number | null;
+  mode?: "live" | "on_demand";
 }
 
 const kfmt = (n?: number | null) =>
@@ -36,6 +39,11 @@ export default function ChannelPlayerPage({
     { shouldRetryOnError: false }
   );
   const channel = data?.channel;
+  // An on-demand channel has no live stream: show its library instead.
+  const router = useRouter();
+  useEffect(() => {
+    if (channel?.mode === "on_demand") router.replace(`/browse?channel=${channel.slug}`);
+  }, [channel, router]);
   const { currentItem, elapsedSeconds } = useTuneIn(channel?.id ?? null);
   const canChat = user && user.plan !== "free";
 

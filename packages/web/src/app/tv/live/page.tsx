@@ -11,7 +11,7 @@ import { Rows, Spot, Spotlight, TVChannel, channelSpot, tvSwr } from "@/componen
 export default function TVGuidePage() {
   const router = useRouter();
   const { data, isLoading } = useSWR<{ channels: TVChannel[] }>("/api/channels", swrFetcher, { ...tvSwr, refreshInterval: 60_000 });
-  const channels = data?.channels ?? [];
+  const channels = (data?.channels ?? []).filter((c) => c.mode !== "on_demand");
 
   const [spot, setSpot] = useState<Spot | null>(null);
   useEffect(() => {

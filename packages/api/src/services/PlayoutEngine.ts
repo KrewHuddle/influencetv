@@ -356,7 +356,17 @@ export class PlayoutEngine {
 
     // Impression = one per concurrent viewer, counted once as the break starts.
     const viewers = await this.currentViewerCount();
-    await adDecisionEngine.recordImpressions(selections, viewers, "linear", this.channelId);
+    // Ad money follows the show: credit the home channel of the program this
+    // break sits in or follows, wherever it is airing (e.g. on the main channel).
+    const home = await query<{ channel_id: string | null }>(
+      `SELECT v.channel_id
+         FROM schedule s JOIN videos v ON v.id = s.video_id
+        WHERE s.channel_id = $1 AND s.start_time <= $2 AND NOT s.is_ad_break
+        ORDER BY s.start_time DESC LIMIT 1`,
+      [this.channelId, item.start_time]
+    ).catch(() => null);
+    const creditTo = home?.rows[0]?.channel_id ?? this.channelId;
+    await adDecisionEngine.recordImpressions(selections, viewers, "linear", creditTo);
     await this.broadcastAdBreak(endMs);
 
     for (const sel of selections) {

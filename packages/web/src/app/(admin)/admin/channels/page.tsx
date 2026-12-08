@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/Input";
 
 interface Channel {
   id: string; name: string; slug: string; genre?: string | null;
-  status: string; viewer_count: number; requires_premium: boolean;
+  status: string; viewer_count: number; requires_premium: boolean; is_main: boolean; mode: "live" | "on_demand";
   owners?: string | null; invited_owners?: string | null;
 }
 
@@ -54,6 +54,20 @@ export default function AdminChannelsPage() {
   const [killConfirm, setKillConfirm] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const setRole = async (c: Channel, body: { isMain?: boolean; mode?: string }, done: string) => {
+    setBusyId(c.id);
+    try {
+      await api.post(`/api/admin/channels/${c.id}/role`, body);
+      toast({ title: done });
+      void mutate();
+    } catch (err) {
+      const msg = (err as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message;
+      toast({ title: "Couldn't update channel", description: msg, variant: "error" });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const setStatus = async (c: Channel, status: string) => {
     setBusyId(c.id);
     try {
@@ -89,7 +103,11 @@ export default function AdminChannelsPage() {
         {channels.map((c) => (
           <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 border border-itv-border bg-itv-surface p-3">
             <div>
-              <p className="text-sm font-bold">{c.name} <span className="text-itv-faint">/{c.slug}</span></p>
+              <p className="text-sm font-bold">
+                {c.name} <span className="text-itv-faint">/{c.slug}</span>
+                {c.is_main ? <span className="ml-2 bg-itv-accent px-1.5 py-0.5 text-[10px] font-bold uppercase text-itv-on-accent">Main channel</span> : null}
+                {c.mode === "on_demand" ? <span className="ml-2 border border-itv-cyan px-1.5 py-0.5 text-[10px] font-bold uppercase text-itv-cyan">On demand</span> : null}
+              </p>
               <p className="text-[11px] text-itv-faint">{c.genre ?? "—"} · {c.status} · {c.viewer_count} viewers</p>
               <p className="text-[11px] text-itv-muted">
                 {c.owners
@@ -99,13 +117,33 @@ export default function AdminChannelsPage() {
                     : "No owner assigned — run by the network"}
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Link
                 href={`/studio/channels/${c.id}`}
                 className="border border-itv-border px-3 py-1 text-[11px] font-bold uppercase tracking-[1px] hover:bg-itv-hover"
               >
                 Manage
               </Link>
+              {!c.is_main && c.mode === "live" ? (
+                <button
+                  onClick={() => setRole(c, { isMain: true }, `${c.name} is now the main channel`)}
+                  disabled={busyId === c.id}
+                  title="The home page and the TV app open on the main channel"
+                  className="border border-itv-border px-3 py-1 text-[11px] font-bold uppercase tracking-[1px] hover:bg-itv-hover disabled:opacity-40"
+                >
+                  Make main
+                </button>
+              ) : null}
+              {!c.is_main ? (
+                <button
+                  onClick={() => setRole(c, { mode: c.mode === "live" ? "on_demand" : "live" }, c.mode === "live" ? `${c.name} is now on demand only` : `${c.name} is a live channel again`)}
+                  disabled={busyId === c.id}
+                  title={c.mode === "live" ? "Stop its 24-hour stream; keep its page and library" : "Start its 24-hour stream again"}
+                  className="border border-itv-border px-3 py-1 text-[11px] font-bold uppercase tracking-[1px] hover:bg-itv-hover disabled:opacity-40"
+                >
+                  {c.mode === "live" ? "Make on demand" : "Make live"}
+                </button>
+              ) : null}
               <button
                 onClick={() => setStatus(c, c.status === "active" ? "offline" : "active")}
                 disabled={busyId === c.id}
