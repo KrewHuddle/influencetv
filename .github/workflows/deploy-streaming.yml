@@ -42,7 +42,10 @@ jobs:
             # Restarting it would throw away the video being processed (hours of
             # work for a film). While one is in progress it is left running and
             # picks this update up on the next deploy that finds it idle.
-            if pgrep -f "ffmpeg.*apex-transcoding" >/dev/null; then
+            # Busy = ffmpeg is working on an upload, or its work folder was
+            # written to in the last 30 minutes (covers the gaps between
+            # steps and the upload of the finished files).
+            if pgrep -a -x ffmpeg | grep -q apex-transcoding || [ -n "$(find /tmp/apex-transcoding -type f -mmin -30 2>/dev/null | head -1)" ]; then
               echo "A video is being processed: leaving apex-transcode running."
             else
               pm2 restart apex-transcode || TRANSCODE_CONCURRENCY=1 pm2 start bash --name apex-transcode --cwd /root/apex -- -c "nice -n 19 pnpm --filter @apex/api worker:transcode"
