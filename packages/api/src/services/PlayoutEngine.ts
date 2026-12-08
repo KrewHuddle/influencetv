@@ -427,7 +427,7 @@ export class PlayoutEngine {
     if (custom && existsSync(custom)) {
       return [
         "-stream_loop", "-1", "-re", "-i", custom,
-        "-c:v", "libx264", "-preset", "veryfast", "-b:v", "800k", "-g", "60",
+        "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "800k", "-g", "60",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "96k",
         "-f", "flv", out,
@@ -445,7 +445,7 @@ export class PlayoutEngine {
       "-f", "lavfi", "-i", "color=c=0x141417:s=1280x720:r=30",
       "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
       ...text,
-      "-c:v", "libx264", "-preset", "veryfast", "-b:v", "800k", "-g", "60",
+      "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "800k", "-g", "60",
       "-pix_fmt", "yuv420p",
       "-c:a", "aac", "-b:a", "96k",
       "-f", "flv", out,
