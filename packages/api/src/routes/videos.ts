@@ -35,9 +35,6 @@ router.patch(
   authenticate,
   asyncHandler(async (req: AuthedRequest, res) => {
     await loadOwned(req.params.videoId, req);
-    if (await isScheduledOrPlaying(req.params.videoId)) {
-      throw badRequest("Cannot edit a scheduled video", "VIDEO_SCHEDULED");
-    }
     const { title, description, rating, tags, isPatronExclusive, patronTierId } =
       req.body as {
         title?: string;
@@ -47,6 +44,10 @@ router.patch(
         isPatronExclusive?: boolean;
         patronTierId?: string | null;
       };
+    // Wording can change any time. Who may watch it cannot change while it is on the schedule.
+    if ((isPatronExclusive !== undefined || patronTierId !== undefined) && (await isScheduledOrPlaying(req.params.videoId))) {
+      throw badRequest("Can\u2019t change who can watch a video while it is scheduled", "VIDEO_SCHEDULED");
+    }
     const { rows } = await query(
       `UPDATE videos SET
          title = COALESCE($1, title),
@@ -63,6 +64,10 @@ router.patch(
         isPatronExclusive ?? null, patronTierId ?? null, req.params.videoId,
       ]
     );
+    // A new title also shows on airings that have not started yet.
+    if (typeof title === "string" && title.trim()) {
+      await query("UPDATE schedule SET title = $1 WHERE video_id = $2 AND start_time > NOW()", [title, req.params.videoId]);
+    }
     ok(res, { video: rows[0] });
   })
 );

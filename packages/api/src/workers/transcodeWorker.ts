@@ -1,5 +1,5 @@
 import { spawn } from "child_process";
-import { mkdir, rm, readdir } from "fs/promises";
+import { mkdir, rm, readdir, writeFile } from "fs/promises";
 import { join } from "path";
 import { Worker, type Job } from "bullmq";
 import { TRANSCODE_QUEUE, type TranscodeJob } from "../config/queue";
@@ -14,12 +14,12 @@ import { logger } from "../config/logger";
 
 const WORK_ROOT = "/tmp/apex-transcoding";
 
-// HLS ladder: [name, resolution, videoBitrate(k), maxrate(k), bufsize(k)]
-const LADDER: Array<[string, string, string]> = [
-  ["1080p", "1920x1080", "2500k"],
-  ["720p", "1280x720", "1500k"],
-  ["480p", "854x480", "600k"],
-  ["360p", "640x360", "400k"],
+// HLS ladder, tallest first: [name, height, video bitrate].
+const LADDER: Array<[string, number, string]> = [
+  ["1080p", 1080, "2500k"],
+  ["720p", 720, "1500k"],
+  ["480p", 480, "600k"],
+  ["360p", 360, "400k"],
 ];
 
 function run(cmd: string, args: string[]): Promise<void> {
@@ -37,19 +37,122 @@ function run(cmd: string, args: string[]): Promise<void> {
   });
 }
 
-function probeDurationSeconds(file: string): Promise<number> {
+export interface SourceInfo {
+  durationSeconds: number;
+  /** Size as a viewer sees it (after any rotation flag). */
+  width: number;
+  height: number;
+}
+
+/** Length and on-screen size of a video file. */
+export function probeSource(file: string): Promise<SourceInfo> {
   return new Promise((resolve, reject) => {
     const p = spawn("ffprobe", [
-      "-v", "error",
-      "-show_entries", "format=duration",
-      "-of", "default=noprint_wrappers=1:nokey=1",
-      file,
+      "-v", "error", "-select_streams", "v:0",
+      "-show_entries", "format=duration:stream=width,height:stream_tags=rotate:stream_side_data=rotation",
+      "-of", "json", file,
     ]);
     let out = "";
     p.stdout.on("data", (d) => (out += d.toString()));
     p.on("error", reject);
-    p.on("close", () => resolve(Math.round(parseFloat(out.trim()) || 0)));
+    p.on("close", () => {
+      try {
+        const j = JSON.parse(out) as {
+          format?: { duration?: string };
+          streams?: Array<{ width?: number; height?: number; tags?: { rotate?: string }; side_data_list?: Array<{ rotation?: number }> }>;
+        };
+        const st = j.streams?.[0] ?? {};
+        const rot = Math.abs(Number(st.side_data_list?.find((d) => d.rotation != null)?.rotation ?? st.tags?.rotate ?? 0)) % 180;
+        const w = st.width ?? 0;
+        const h = st.height ?? 0;
+        resolve({
+          durationSeconds: Math.round(parseFloat(j.format?.duration ?? "0") || 0),
+          width: rot === 90 ? h : w,
+          height: rot === 90 ? w : h,
+        });
+      } catch (err) {
+        reject(err);
+      }
+    });
   });
+}
+
+const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
+
+export interface TranscodeResult {
+  source: SourceInfo;
+  /** Rendition folder names that were made, tallest first. */
+  renditions: string[];
+  mezzanine: string;
+  master: string;
+}
+
+/**
+ * Turn an upload into the HLS ladder plus the playout mezzanine, in `dir`.
+ *
+ * One ffmpeg run decodes the source once and writes the mezzanine and every
+ * smaller size side by side. The tallest size is then cut straight from the
+ * mezzanine without encoding it a second time. Sizes taller than the source
+ * are skipped: a 720p upload is not blown up to 1080p.
+ */
+export async function transcodeToHls(original: string, dir: string): Promise<TranscodeResult> {
+  const source = await probeSource(original);
+  const srcH = source.height || 1080;
+  const srcW = source.width || 1920;
+  const fits = LADDER.filter(([, h]) => h <= srcH);
+  const ladder = fits.length ? fits : [LADDER[LADDER.length - 1]];
+  const [topName, topH] = ladder[0];
+  const lower = ladder.slice(1);
+  const mezzanine = join(dir, "mezzanine.mp4");
+
+  const hlsOut = (name: string) => {
+    const outDir = join(dir, name);
+    return [
+      "-hls_time", "6", "-hls_list_size", "0", "-hls_playlist_type", "vod",
+      "-hls_segment_filename", join(outDir, "seg_%03d.ts"),
+      "-f", "hls", join(outDir, "index.m3u8"),
+    ];
+  };
+  for (const [name] of ladder) await mkdir(join(dir, name), { recursive: true });
+
+  // A keyframe every 2 seconds whatever the frame rate, so sizes line up and
+  // the tallest one can be cut from the mezzanine without re-encoding.
+  const gop = ["-force_key_frames", "expr:gte(t,n_forced*2)", "-sc_threshold", "0"];
+  const audio = ["-c:a", "aac", "-b:a", "128k", "-ac", "2"];
+  const split =
+    `[0:v]split=${lower.length + 1}[m]${lower.map((_, i) => `[s${i}]`).join("")};` +
+    `[m]scale=-2:${topH}[vm]` +
+    lower.map(([, h], i) => `;[s${i}]scale=-2:${h}[v${i}]`).join("");
+
+  await run("ffmpeg", [
+    "-y", "-nostats", "-loglevel", "error", "-i", original,
+    "-filter_complex", split,
+    // playout mezzanine (also the source of the tallest HLS size)
+    "-map", "[vm]", "-map", "0:a:0?",
+    "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p",
+    ...gop, ...audio, "-movflags", "+faststart", mezzanine,
+    ...lower.flatMap(([name, , bitrate], i) => [
+      "-map", `[v${i}]`, "-map", "0:a:0?",
+      "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-pix_fmt", "yuv420p",
+      "-b:v", bitrate, ...gop, ...audio, ...hlsOut(name),
+    ]),
+  ]);
+
+  await run("ffmpeg", [
+    "-y", "-nostats", "-loglevel", "error", "-i", mezzanine,
+    "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", ...hlsOut(topName),
+  ]);
+
+  const masterLines = ["#EXTM3U", "#EXT-X-VERSION:3"];
+  for (const [name, h, bitrate] of ladder) {
+    masterLines.push(
+      `#EXT-X-STREAM-INF:BANDWIDTH=${parseInt(bitrate) * 1000},RESOLUTION=${even((srcW * h) / srcH)}x${h}`,
+      `${name}/index.m3u8`
+    );
+  }
+  const master = join(dir, "master.m3u8");
+  await writeFile(master, masterLines.join("\n") + "\n");
+  return { source, renditions: ladder.map(([n]) => n), mezzanine, master };
 }
 
 const contentTypeFor = (name: string) =>
@@ -73,39 +176,13 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
   try {
     // 1. Download source.
     await downloadToFile(buckets.uploads, s3OriginalKey, original);
-    const duration = await probeDurationSeconds(original);
     await redisClient.set(`transcode:progress:${videoId}`, "20", "EX", 3600);
 
-    // 2. Transcode each rendition to HLS.
-    const masterLines = ["#EXTM3U", "#EXT-X-VERSION:3"];
-    for (let i = 0; i < LADDER.length; i++) {
-      const [name, res, bitrate] = LADDER[i];
-      const outDir = join(dir, name);
-      await mkdir(outDir, { recursive: true });
-      await run("ffmpeg", [
-        "-i", original,
-        "-vf", `scale=${res}`,
-        "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main",
-        "-b:v", bitrate, "-c:a", "aac", "-b:a", "128k",
-        "-hls_time", "6", "-hls_list_size", "0",
-        "-hls_segment_filename", join(outDir, "seg_%03d.ts"),
-        "-f", "hls", join(outDir, "index.m3u8"),
-      ]);
-      const bw = parseInt(bitrate) * 1000;
-      masterLines.push(
-        `#EXT-X-STREAM-INF:BANDWIDTH=${bw},RESOLUTION=${res}`,
-        `${name}/index.m3u8`
-      );
-      await redisClient.set(
-        `transcode:progress:${videoId}`,
-        String(20 + Math.round(((i + 1) / LADDER.length) * 60)),
-        "EX", 3600
-      );
-    }
-
-    // 3. Master playlist.
-    const master = join(dir, "master.m3u8");
-    await run("bash", ["-c", `printf '%s\\n' ${masterLines.map((l) => `'${l}'`).join(" ")} > '${master}'`]);
+    // 2-3. Every size, the playout mezzanine and the master playlist.
+    const { source, mezzanine: mezz } = await transcodeToHls(original, dir);
+    const duration = source.durationSeconds;
+    const isVertical = source.height > source.width;
+    await redisClient.set(`transcode:progress:${videoId}`, "80", "EX", 3600);
 
     // 4. Thumbnail at 10% of duration.
     const thumb = join(dir, "thumbnail.jpg");
@@ -132,20 +209,8 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
     const thumbKey = `thumbnails/${videoId}.jpg`;
     await uploadFile(buckets.videos, thumbKey, thumb, "image/jpeg", "public-read");
 
-    // 6.5 Normalized mezzanine for linear playout → PERMANENT assets bucket
-    // (the uploads source expires after 24h). 1080p H.264 High + AAC, fixed 2s
-    // GOP so `-c copy` streaming and program boundaries are clean.
-    const mezz = join(dir, "mezzanine.mp4");
-    await run("ffmpeg", [
-      "-i", original,
-      "-vf", "scale=-2:1080",
-      "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high",
-      "-pix_fmt", "yuv420p",
-      "-g", "48", "-keyint_min", "48", "-sc_threshold", "0",
-      "-c:a", "aac", "-b:a", "128k",
-      "-movflags", "+faststart",
-      mezz,
-    ]);
+    // 6.5 The mezzanine goes to the PERMANENT assets bucket for linear playout
+    // (the uploads source expires after 24h).
     const mezzKey = `mezzanine/${videoId}.mp4`;
     await uploadFile(buckets.assets, mezzKey, mezz, "video/mp4");
 
@@ -155,9 +220,10 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
     await query(
       `UPDATE videos SET status='ready', hls_url=$1, s3_hls_key=$2,
          thumbnail_url=$3, duration_seconds=$4, s3_mezzanine_key=$5,
+         is_vertical=$7, rejection_reason=NULL,
          published_at=COALESCE(published_at, NOW())
        WHERE id=$6`,
-      [hlsUrl, `${videoId}/hls/`, thumbnailUrl, duration, mezzKey, videoId]
+      [hlsUrl, `${videoId}/hls/`, thumbnailUrl, duration, mezzKey, videoId, isVertical]
     );
     await redisClient.set(`transcode:progress:${videoId}`, "100", "EX", 3600);
 

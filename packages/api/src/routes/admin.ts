@@ -502,6 +502,8 @@ router.get(
     params.push(p.limit, p.offset);
     const items = await query(
       `SELECT v.id, v.title, v.status, v.type, v.rating, v.view_count, v.created_at,
+              v.duration_seconds, v.is_vertical, v.rejection_reason,
+              (v.hls_url IS NOT NULL OR v.youtube_video_id IS NOT NULL) AS playable,
               u.display_name AS creator_name
        FROM videos v JOIN users u ON u.id=v.creator_id ${where}
        ORDER BY v.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -518,7 +520,14 @@ router.get(
 router.patch(
   "/videos/:id/approve",
   asyncHandler(async (req: AuthedRequest, res) => {
-    await query("UPDATE videos SET status='ready' WHERE id=$1", [req.params.id]);
+    // Approving is a moderation decision. It can't make a video playable
+    // before processing has produced something to play.
+    const r = await query(
+      `UPDATE videos SET status='ready', rejection_reason=NULL
+        WHERE id=$1 AND (hls_url IS NOT NULL OR youtube_video_id IS NOT NULL)`,
+      [req.params.id]
+    );
+    if (!r.rowCount) throw badRequest("This video hasn\u2019t finished processing yet", "NOT_PROCESSED");
     await logAudit(req, "video.approve", "video", req.params.id);
     ok(res, { success: true });
   })

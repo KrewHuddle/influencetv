@@ -22,6 +22,9 @@ import { getIo, rooms } from "../sockets";
 import type { AuthedRequest } from "../types";
 
 const router: ExpressRouter = Router();
+
+const isMainChannel = async (channelId: string): Promise<boolean> =>
+  Boolean((await query("SELECT 1 FROM channels WHERE id = $1 AND is_main", [channelId])).rowCount);
 // Who may program a channel: network staff (any channel, any video) or a
 // member of that channel's team (their channel, their team's uploads only).
 const channelScheduler = requireChannelAccess();
@@ -285,13 +288,17 @@ router.post(
     // An ad break has no video (the playout engine fills it from ad campaigns).
     let programTitle = title ?? "Ad Break";
     if (videoId) {
-      const v = await query<{ status: string; title: string }>(
-        "SELECT status, title FROM videos WHERE id = $1",
+      const v = await query<{ status: string; title: string; is_vertical: boolean | null }>(
+        "SELECT status, title, is_vertical FROM videos WHERE id = $1",
         [videoId]
       );
       if (!v.rows[0]) throw notFound("Video not found");
       if (v.rows[0].status !== "ready") {
         throw badRequest("Video is not ready to schedule", "VIDEO_NOT_READY");
+      }
+      // The main channel is watched on TVs: full-screen videos only.
+      if (v.rows[0].is_vertical && (await isMainChannel(channelId))) {
+        throw badRequest("Phone-sized videos can\u2019t go on the main channel", "VERTICAL_ON_MAIN");
       }
       programTitle = title ?? v.rows[0].title;
     }
@@ -357,10 +364,12 @@ router.post(
     if (end - start > 7 * 24 * 3600_000) throw badRequest("Window too large (max 7 days)");
 
     // Ready videos with durations, preserving request order.
+    // On the main channel, phone-sized videos are left out.
     const vres = await query<{ id: string; title: string; duration_seconds: number | null }>(
       `SELECT id, title, duration_seconds FROM videos
-       WHERE id = ANY($1::uuid[]) AND status = 'ready'`,
-      [videoIds]
+       WHERE id = ANY($1::uuid[]) AND status = 'ready'
+         AND ($2::boolean IS NOT TRUE OR is_vertical IS NOT TRUE)`,
+      [videoIds, await isMainChannel(channelId)]
     );
     // A channel team may only program its own uploads.
     const allowed =

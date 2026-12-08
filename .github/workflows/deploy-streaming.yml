@@ -39,6 +39,13 @@ jobs:
             pnpm --filter @apex/shared build
             pnpm --filter @apex/api build
             pm2 restart apex-playout || pm2 start bash --name apex-playout --cwd /root/apex -- -c "pnpm --filter @apex/api playout"
-            pm2 restart apex-transcode || TRANSCODE_CONCURRENCY=1 pm2 start bash --name apex-transcode --cwd /root/apex -- -c "nice -n 19 pnpm --filter @apex/api worker:transcode"
+            # Restarting it would throw away the video being processed (hours of
+            # work for a film). While one is in progress it is left running and
+            # picks this update up on the next deploy that finds it idle.
+            if pgrep -f "ffmpeg.*apex-transcoding" >/dev/null; then
+              echo "A video is being processed: leaving apex-transcode running."
+            else
+              pm2 restart apex-transcode || TRANSCODE_CONCURRENCY=1 pm2 start bash --name apex-transcode --cwd /root/apex -- -c "nice -n 19 pnpm --filter @apex/api worker:transcode"
+            fi
             pm2 restart apex-webcam || pm2 start bash --name apex-webcam --cwd /root/apex -- -c "pnpm --filter @apex/api webcam-relay"
             pm2 save
