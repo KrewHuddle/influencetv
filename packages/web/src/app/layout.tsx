@@ -28,7 +28,7 @@ const mono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "Influence TV Network | Stories. Culture. Faith. Life.",
   description: "Free live channels and on-demand shows from the Influence TV Network.",
-  metadataBase: new URL("https://app.influencetvnetwork.com"),
+  metadataBase: new URL("https://influencetvnetwork.com"),
   openGraph: {
     title: "Influence TV Network",
     description: "Stories. Culture. Faith. Life. Free live channels and on-demand shows.",
