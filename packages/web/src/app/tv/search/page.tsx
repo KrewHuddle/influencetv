@@ -19,6 +19,9 @@ export default function TVSearchPage() {
 
   // Keep the query when coming back from a video.
   useEffect(() => {
+    // A show tile arrives with its title in the address; that wins over the kept query.
+    const asked = new URLSearchParams(window.location.search).get("q");
+    if (asked) { setQ(asked.toUpperCase().slice(0, 40)); return; }
     try { setQ(sessionStorage.getItem(STORE) ?? ""); } catch { /* storage off */ }
   }, []);
   useEffect(() => {

@@ -4,6 +4,7 @@ import Link from "next/link";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import { formatDuration } from "@/lib/constants";
+import { SHOWS, showHref } from "@/lib/shows";
 
 interface HomeVideo {
   id: string;
@@ -318,6 +319,28 @@ export default function HomePage() {
           </div>
         </section>
       ) : null}
+
+      {/* shows */}
+      <section className={`${WRAP} pt-16 sm:pt-20`}>
+        <SectionHead eyebrow="Originals" title="Shows on the network." href="/browse" linkLabel="On Demand" />
+        <div className="mt-7 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+          {SHOWS.map((show) => (
+            <Link key={show.slug} href={showHref(show, channels)} className="group block">
+              <span className="relative block aspect-[2/3] overflow-hidden bg-itv-surface2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={show.poster}
+                  alt=""
+                  loading="lazy"
+                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.05]"
+                />
+              </span>
+              <span className="mt-3 block font-display text-[20px] font-bold leading-tight">{show.title}</span>
+              <span className="mt-1 block text-[13px] leading-snug text-itv-muted">{show.tagline}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
 
       {/* closing call */}
       <section className={`${WRAP} pt-16 sm:pt-20`}>

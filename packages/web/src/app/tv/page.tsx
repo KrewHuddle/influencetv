@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import { exitTVApp, useTVNav } from "@/components/tv/useTVNav";
-import { ChannelRow, LiveRow, Rows, Spot, Spotlight, TallRow, TVChannel, TVVideo, VideoRow, tvSwr, videoSpot } from "@/components/tv/TVParts";
+import { ChannelRow, LiveRow, Rows, ShowRow, Spot, Spotlight, TallRow, TVChannel, TVVideo, VideoRow, tvSwr, videoSpot } from "@/components/tv/TVParts";
 
 /**
  * TV home. Same sections, wording and order as the website's home page:
@@ -45,6 +45,7 @@ export default function TVHomePage() {
         {channels.length > 0 ? (
           <ChannelRow eyebrow="Influence TV channels" title="Find your channel." channels={channels} onSpot={setSpot} />
         ) : null}
+        {!loading ? <ShowRow eyebrow="Originals" title="Shows on the network." channels={channels} onSpot={setSpot} /> : null}
         {empty ? <p className="mt-[3vw] px-[5vw] text-[1.5vw] text-itv-muted">Nothing has been published yet. Check back soon.</p> : null}
       </Rows>
     </div>

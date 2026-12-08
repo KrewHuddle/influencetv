@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { formatDuration } from "@/lib/constants";
+import { SHOWS, showHref } from "@/lib/shows";
 
 export interface TVVideo {
   id: string;
@@ -304,6 +305,28 @@ export function ChannelRow(props: { eyebrow?: string; title: string; channels: T
               </span>
             </>
           )}
+        </Link>
+      ))}
+    </Row>
+  );
+}
+
+/** Show posters: "Shows on the network." */
+export function ShowRow(props: { eyebrow?: string; title: string; channels: TVChannel[]; onSpot: (s: Spot) => void }) {
+  const { channels, onSpot, ...head } = props;
+  return (
+    <Row {...head}>
+      {SHOWS.map((show) => (
+        <Link
+          key={show.slug}
+          href={showHref(show, channels, "/tv")}
+          data-tv=""
+          onFocus={() => onSpot({ eyebrow: show.host, title: show.title, blurb: show.tagline, poster: show.poster })}
+          className="relative block aspect-[2/3] w-[13.5vw] shrink-0 overflow-hidden bg-itv-surface"
+        >
+          <span className="sr-only">{show.title}</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={show.poster} alt="" className="absolute inset-0 h-full w-full object-cover" />
         </Link>
       ))}
     </Row>
