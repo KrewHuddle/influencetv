@@ -139,3 +139,9 @@ body {
 }
 .tv-root [data-tv]:focus { outline-color: #fff; transform: scale(1.045); z-index: 2; }
 .tv-root [data-tv].tv-flat:focus { transform: none; }
+
+/* A promo tile swapping to its next image. */
+@keyframes itv-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

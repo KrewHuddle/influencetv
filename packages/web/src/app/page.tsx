@@ -5,6 +5,7 @@ import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import { formatDuration } from "@/lib/constants";
 import { SHOWS, showHref } from "@/lib/shows";
+import { PromoGrid, type Promo } from "@/components/home/PromoGrid";
 import { LinearPlayer } from "@/components/video/LinearPlayer";
 import { useTuneIn } from "@/hooks/useTuneIn";
 
@@ -16,6 +17,8 @@ interface HomeVideo {
   creator_name?: string | null;
   duration_seconds?: number | null;
   genre?: string | null;
+  /** Present on the mixed feed. */
+  channel_name?: string | null;
 }
 interface HomeChannel {
   id: string;
@@ -151,6 +154,21 @@ export default function HomePage() {
 
   // With the main channel on top, its title is the page's heading.
   const lead = latest[0];
+  // What the tiles under the main channel can promote: every show, then the
+  // newest full-length video from each channel (the feed takes turns between
+  // channels). They rotate, so it isn't always the same four.
+  const promos: Promo[] = [];
+  const featured = latest.filter((v) => v.thumbnail_url).slice(0, 8);
+  for (let i = 0; i < Math.max(SHOWS.length, featured.length); i++) {
+    const show = SHOWS[i];
+    if (show) {
+      promos.push({ key: `show:${show.slug}`, image: show.poster.replace(/\.jpg$/, "-wide.jpg"), href: showHref(show, all), title: show.title, note: show.host });
+    }
+    const v = featured[i];
+    if (v) {
+      promos.push({ key: `video:${v.id}`, image: v.thumbnail_url as string, href: `/watch/${v.id}`, title: cleanTitle(v.title), note: v.channel_name ?? undefined });
+    }
+  }
   // The feed takes turns between channels, so these six span the network.
   const episodes = latest.slice(0, 6);
 
@@ -234,27 +252,7 @@ export default function HomePage() {
         ) : (
           <>
             {main ? null : <h1 className="sr-only">Influence TV Network</h1>}
-            <div className="grid gap-4 sm:grid-cols-2">
-              {SHOWS.map((show) => (
-                <Link key={show.slug} href={showHref(show, all)} className="group block" aria-label={`${show.title}: ${show.tagline}`}>
-                  <div className="relative aspect-video overflow-hidden bg-itv-surface2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={show.poster.replace(/\.jpg$/, "-wide.jpg")}
-                      alt=""
-                      loading="lazy"
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                    />
-                  </div>
-                  <div className="flex items-baseline justify-between gap-3 pt-3">
-                    <p className="min-w-0 truncate text-[14px] text-itv-muted">
-                      <span className="font-bold text-itv-text">{show.title}</span> · {show.host}
-                    </p>
-                    <span className="shrink-0 text-[14px] font-bold text-itv-cyan group-hover:text-itv-accent">Watch ↗</span>
-                  </div>
-                </Link>
-              ))}
-            </div>
+            <PromoGrid promos={promos} />
           </>
         )}
       </section>
