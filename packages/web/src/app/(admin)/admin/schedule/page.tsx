@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/Input";
 import { LiveShowForm } from "@/components/schedule/LiveShowForm";
 import { RepeatFields } from "@/components/schedule/RepeatFields";
 import { ScheduleExtras } from "@/components/schedule/ScheduleExtras";
+import { DayTimeline, SelectedBlock, type TimelineItem } from "@/components/schedule/DayTimeline";
 import { addDays, localDay, repeatSlot, ymd, type RepeatMode } from "@/components/schedule/repeat";
 
 interface Channel { id: string; name: string }
@@ -141,6 +142,30 @@ export default function AdminSchedulePage() {
 
   const items = schData?.items ?? [];
 
+  // ── timeline: pick a time, move a block ──
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedItem = items.find((it) => it.id === selectedId) ?? null;
+  const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  const pickTime = (at: Date) => {
+    const v = localInput(at);
+    setPStart(v);
+    setAStart(v);
+    setFStart(v);
+    toast({ title: `Start time set to ${hm(at.toISOString())}`, description: "Choose what to schedule below." });
+    document.getElementById("schedule-forms")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const move = async (it: TimelineItem, start: Date) => {
+    try {
+      await api.patch(`/api/schedule/${it.id}`, { startTime: start.toISOString() });
+      toast({ title: `Moved to ${hm(start.toISOString())}` });
+      void mutate();
+      setTick((t) => t + 1);
+    } catch (err) {
+      const msg = (err as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message;
+      toast({ title: "Couldn\u2019t move it", description: msg ?? "Try another time", variant: "error" });
+    }
+  };
+
   return (
     <div className="px-6 py-6">
       <h1 className="mb-1 text-[22px] font-black">Programming</h1>
@@ -153,7 +178,26 @@ export default function AdminSchedulePage() {
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="border border-itv-border bg-itv-surface2 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-itv-accent" />
       </div>
 
-      <div className="mb-8 border border-itv-border">
+      <DayTimeline
+        items={items}
+        dayStart={localDay(date)}
+        onPickTime={pickTime}
+        onMove={move}
+        onSelect={(it) => setSelectedId(it?.id ?? null)}
+        selectedId={selectedId}
+      />
+      {selectedItem ? (
+        <SelectedBlock
+          item={selectedItem}
+          onMove={move}
+          onRemove={(it) => { void del(it.id); setSelectedId(null); }}
+          onClose={() => setSelectedId(null)}
+        />
+      ) : null}
+
+      <details className="mb-8 border border-itv-border">
+        <summary className="cursor-pointer px-4 py-2.5 text-[13px] font-bold">List view ({items.length})</summary>
+        <div className="border-t border-itv-border">
         {items.map((it) => (
           <div key={it.id} className="flex items-center justify-between border-b border-itv-border px-4 py-2.5 text-[13px] last:border-b-0">
             <div className="flex items-center gap-3">
@@ -192,13 +236,14 @@ export default function AdminSchedulePage() {
           </div>
         ))}
         {!items.length && <p className="p-4 text-sm text-itv-muted">Nothing scheduled for this day.</p>}
-      </div>
+        </div>
+      </details>
 
       {active ? (
         <ScheduleExtras key={`${active}:${tick}`} channelId={active} date={date} onChanged={() => void mutate()} onPickDay={setDate} />
       ) : null}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div id="schedule-forms" className="grid scroll-mt-24 gap-4 md:grid-cols-2">
         <form onSubmit={addProgram} className="space-y-3 border border-itv-border bg-itv-surface p-4">
           <h2 className="text-[13px] font-extrabold">Schedule Program</h2>
           <label className="block">

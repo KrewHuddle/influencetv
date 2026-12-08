@@ -627,6 +627,43 @@ router.delete(
   })
 );
 
+// PATCH /api/schedule/:itemId — move a future item to a new start time,
+// keeping its length. Used by the timeline when a block is dragged.
+router.patch(
+  "/schedule/:itemId",
+  authenticate,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const itemId = req.params.itemId;
+    const start = new Date(String((req.body as { startTime?: string }).startTime ?? ""));
+    if (!isUuid(itemId) || Number.isNaN(start.getTime())) throw badRequest("Pick a valid time", "BAD_TIME");
+    if (start.getTime() <= Date.now()) throw badRequest("Pick a time in the future", "IN_PAST");
+    const item = await query<{ channel_id: string }>(
+      "SELECT channel_id FROM schedule WHERE id = $1",
+      [itemId]
+    );
+    if (!item.rows[0]) throw badRequest("Not found or already started", "CANNOT_MOVE");
+    const access = await getChannelAccess(req.user!, item.rows[0].channel_id);
+    if (!access) throw forbidden("You don't manage this channel");
+    try {
+      const moved = await query(
+        `UPDATE schedule
+            SET end_time = $2::timestamptz + (end_time - start_time), start_time = $2
+          WHERE id = $1 AND start_time > NOW()
+          RETURNING id, start_time, end_time`,
+        [itemId, start.toISOString()]
+      );
+      if (!moved.rows[0]) throw badRequest("Not found or already started", "CANNOT_MOVE");
+      ok(res, { item: moved.rows[0] });
+    } catch (err) {
+      // EXCLUDE constraint → it would land on top of another item.
+      if ((err as { code?: string }).code === "23P01") {
+        throw badRequest("That time overlaps something already scheduled", "OVERLAP");
+      }
+      throw err;
+    }
+  })
+);
+
 // GET /api/channels/:channelId/now-playing (public) — what is on right now.
 router.get(
   "/channels/:channelId/now-playing",

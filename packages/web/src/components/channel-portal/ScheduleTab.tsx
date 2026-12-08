@@ -9,6 +9,7 @@ import { GoLiveStudio } from "@/components/schedule/GoLiveStudio";
 import { LiveShowForm } from "@/components/schedule/LiveShowForm";
 import { RepeatFields } from "@/components/schedule/RepeatFields";
 import { ScheduleExtras } from "@/components/schedule/ScheduleExtras";
+import { DayTimeline, SelectedBlock, type TimelineItem } from "@/components/schedule/DayTimeline";
 import { repeatSlot, type RepeatMode } from "@/components/schedule/repeat";
 import {
   apiError,
@@ -220,6 +221,27 @@ export function ScheduleTab({
 
   const now = Date.now();
 
+  // ── timeline: pick a time, move a block ──
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedItem = items.find((it) => it.id === selectedId) ?? null;
+  const pickTime = (at: Date) => {
+    const v = toLocalInput(at);
+    setPStart(v);
+    setAStart(v);
+    setFStart(v);
+    toast({ title: `Start time set to ${formatClock(at.toISOString())}`, description: "Choose what to schedule below." });
+    document.getElementById("schedule-forms")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const move = async (it: TimelineItem, start: Date) => {
+    try {
+      await api.patch(`/api/schedule/${it.id}`, { startTime: start.toISOString() });
+      toast({ title: `Moved to ${formatClock(start.toISOString())}` });
+      refresh();
+    } catch (err) {
+      toast({ title: "Couldn\u2019t move it", description: apiError(err, "Try another time"), variant: "error" });
+    }
+  };
+
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-end gap-3">
@@ -250,7 +272,26 @@ export function ScheduleTab({
 
       <ScheduleExtras key={`${channelId}:${tick}`} channelId={channelId} date={date} onChanged={refresh} onPickDay={setDate} />
 
-      <div className="mb-8 border border-itv-border">
+      <DayTimeline
+        items={items}
+        dayStart={dayStart}
+        onPickTime={pickTime}
+        onMove={move}
+        onSelect={(it) => setSelectedId(it?.id ?? null)}
+        selectedId={selectedId}
+      />
+      {selectedItem ? (
+        <SelectedBlock
+          item={selectedItem}
+          onMove={move}
+          onRemove={(it) => { void remove(it.id); setSelectedId(null); }}
+          onClose={() => setSelectedId(null)}
+        />
+      ) : null}
+
+      <details className="mb-8 border border-itv-border">
+        <summary className="cursor-pointer px-4 py-2.5 text-[13px] font-bold">List view ({items.length})</summary>
+        <div className="border-t border-itv-border">
         {items.map((it) => {
           const started = new Date(it.start_time).getTime() <= now;
           return (
@@ -297,7 +338,8 @@ export function ScheduleTab({
             Nothing scheduled for this day. The channel plays filler until you add programs.
           </p>
         )}
-      </div>
+        </div>
+      </details>
 
       {!ready.length && (
         <p className="mb-6 border border-itv-border bg-itv-surface p-4 text-sm text-itv-muted">
@@ -306,7 +348,7 @@ export function ScheduleTab({
         </p>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div id="schedule-forms" className="grid scroll-mt-24 gap-4 md:grid-cols-2">
         <form onSubmit={addProgram} className="space-y-3 border border-itv-border bg-itv-surface p-4">
           <h2 className="text-[13px] font-extrabold">Add a program</h2>
           <label className="block">
