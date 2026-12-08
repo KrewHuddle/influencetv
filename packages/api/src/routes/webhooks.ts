@@ -8,6 +8,7 @@ import { clearUserCache } from "../middleware/auth";
 import { sendEmail, welcomeEmail } from "../config/email";
 import { estimateStripeFee, PLATFORM_FEE } from "../config/stripe";
 import { getIo, rooms } from "../sockets";
+import { markAdInvoice } from "../services/adBilling";
 
 const router: ExpressRouter = Router();
 
@@ -113,7 +114,11 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
 
     case "invoice.paid": {
       const invoice = event.data.object as Stripe.Invoice;
-      if (!invoice.subscription) break;
+      if (!invoice.subscription) {
+        // An ad or sponsorship invoice we emailed to an advertiser.
+        if (invoice.metadata?.adInvoice) await markAdInvoice(invoice.id, "paid");
+        break;
+      }
       const sub = await stripe.subscriptions.retrieve(invoice.subscription as string);
       if (sub.metadata.creatorId) {
         await recordPatronEarning(sub, invoice);
@@ -137,6 +142,12 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
           [sub.current_period_end, sub.id]
         );
       }
+      break;
+    }
+
+    case "invoice.voided": {
+      const invoice = event.data.object as Stripe.Invoice;
+      if (invoice.metadata?.adInvoice) await markAdInvoice(invoice.id, "void");
       break;
     }
 
