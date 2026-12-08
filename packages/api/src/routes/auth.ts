@@ -69,7 +69,7 @@ router.post(
       displayName?: string;
     };
 
-    const existing = await query("SELECT id FROM users WHERE email = $1", [
+    const existing = await query("SELECT id FROM users WHERE lower(email) = lower(btrim($1))", [
       email,
     ]);
     if (existing.rowCount) throw badRequest("Email already registered", "EMAIL_TAKEN");
@@ -123,7 +123,7 @@ router.post(
 
     const { rows } = await query<UserRow>(
       `SELECT id, email, email_verified, password_hash, display_name, role, subscription_plan, is_active
-       FROM users WHERE email = $1`,
+       FROM users WHERE lower(email) = lower(btrim($1))`,
       [email]
     );
     const user = rows[0];
@@ -336,7 +336,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const { email } = req.body as { email: string };
     const { rows } = await query<UserRow>(
-      "SELECT id, email, email_verified, display_name FROM users WHERE email = $1",
+      "SELECT id, email, email_verified, display_name FROM users WHERE lower(email) = lower(btrim($1))",
       [email]
     );
     const user = rows[0];
@@ -363,7 +363,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const { email } = req.body as { email: string };
     const { rows } = await query<UserRow>(
-      "SELECT id, email, display_name FROM users WHERE email = $1",
+      "SELECT id, email, display_name FROM users WHERE lower(email) = lower(btrim($1))",
       [email]
     );
     const user = rows[0];
@@ -470,7 +470,7 @@ router.get(
 
     const user = await transaction(async (c: PoolClient) => {
       const found = await c.query<UserRow>(
-        "SELECT id, email, display_name, role, subscription_plan FROM users WHERE email = $1",
+        "SELECT id, email, display_name, role, subscription_plan FROM users WHERE lower(email) = lower(btrim($1))",
         [profile.email]
       );
       let u: UserRow;

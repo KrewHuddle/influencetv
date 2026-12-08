@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { Tabs } from "@/components/ui/Tabs";
 import { ScheduleTab } from "@/components/channel-portal/ScheduleTab";
 import { LibraryTab } from "@/components/channel-portal/LibraryTab";
+import { PlaylistTab } from "@/components/channel-portal/PlaylistTab";
 import { TeamTab } from "@/components/channel-portal/TeamTab";
 import { AdSales } from "@/components/ads/AdSales";
 import { SettingsTab } from "@/components/channel-portal/SettingsTab";
@@ -39,7 +40,7 @@ const DAY_MS = 24 * 3600_000;
 export default function ChannelPortalPage() {
   const { channelId } = useParams<{ channelId: string }>();
   const { user } = useAuth();
-  const [tab, setTab] = useState("schedule");
+  const [tab, setTab] = useState<string | null>(null);
   const { data, error, isLoading, mutate } = useSWR<Overview>(
     channelId ? `/api/portal/channels/${channelId}` : null,
     swrFetcher,
@@ -65,6 +66,10 @@ export default function ChannelPortalPage() {
   }
 
   const { channel, access, scheduledUntil, upcomingCount } = data;
+  // A playlist channel loops a playlist instead of following a schedule.
+  const isPlaylist = channel.mode === "playlist";
+  const tabs = isPlaylist ? [{ value: "playlist", label: "Playlist" }, ...TABS.filter((t) => t.value !== "schedule")] : TABS;
+  const active = tab && tabs.some((t) => t.value === tab) ? tab : tabs[0].value;
   const canManageTeam = access === "owner" || user?.role === "super_admin";
   const runsOutMs = scheduledUntil ? new Date(scheduledUntil).getTime() - Date.now() : 0;
   const runningLow = runsOutMs < DAY_MS;
@@ -76,15 +81,21 @@ export default function ChannelPortalPage() {
       </Link>
       <div className="mb-5 mt-2 flex flex-wrap items-center gap-3">
         <h1 className="text-[22px] font-black">{channel.name}</h1>
-        <Badge tone={channel.status === "active" ? "live" : "neutral"} dot={channel.status === "active"}>
-          {channel.status === "active" ? "On air" : channel.status}
-        </Badge>
+        {isPlaylist ? (
+          <Badge tone="neutral">Playlist channel</Badge>
+        ) : (
+          <Badge tone={channel.status === "active" ? "live" : "neutral"} dot={channel.status === "active"}>
+            {channel.status === "active" ? "On air" : channel.status}
+          </Badge>
+        )}
         {channel.requires_premium ? <Badge tone="gold">Premium</Badge> : null}
         <Link href={`/live/${channel.slug}`} className="text-[12px] text-itv-accent hover:underline">
           View channel
         </Link>
       </div>
 
+      {isPlaylist ? null : (
+      <>
       <div className="mb-5 grid grid-cols-2 gap-px bg-itv-border md:grid-cols-3">
         <div className="border border-itv-border bg-itv-surface p-4">
           <p className="text-[9px] font-extrabold uppercase tracking-[2px] text-itv-faint">
@@ -117,14 +128,17 @@ export default function ChannelPortalPage() {
             : "Nothing is scheduled. The channel plays filler until you add programs."}
         </p>
       ) : null}
+      </>
+      )}
 
-      <Tabs items={TABS} value={tab} onChange={setTab} className="mb-6" />
+      <Tabs items={tabs} value={active} onChange={setTab} className="mb-6" />
 
-      {tab === "schedule" && <ScheduleTab channelId={channel.id} onChanged={() => void mutate()} />}
-      {tab === "library" && <LibraryTab channelId={channel.id} />}
-      {tab === "ads" && <AdSales channelId={channel.id} />}
-      {tab === "team" && <TeamTab channelId={channel.id} canManage={canManageTeam} />}
-      {tab === "settings" && <SettingsTab channel={channel} onSaved={() => void mutate()} />}
+      {active === "playlist" && <PlaylistTab channelId={channel.id} onChanged={() => void mutate()} />}
+      {active === "schedule" && <ScheduleTab channelId={channel.id} onChanged={() => void mutate()} />}
+      {active === "library" && <LibraryTab channelId={channel.id} />}
+      {active === "ads" && <AdSales channelId={channel.id} />}
+      {active === "team" && <TeamTab channelId={channel.id} canManage={canManageTeam} />}
+      {active === "settings" && <SettingsTab channel={channel} onSaved={() => void mutate()} />}
     </div>
   );
 }

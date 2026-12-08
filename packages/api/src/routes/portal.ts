@@ -8,6 +8,7 @@ import { buckets, cdnUrl, spacesClient } from "../config/storage";
 import { query, transaction } from "../config/database";
 import { authenticate } from "../middleware/auth";
 import {
+  filterToChannelLibrary,
   isNetworkStaff,
   isUuid,
   requireChannelAccess,
@@ -25,6 +26,7 @@ import {
   lookupYouTubeLink,
   resolveForImport,
 } from "../services/youtube";
+import { loopSeconds, positionAt, type PlaylistEntry } from "../services/playlistClock";
 import type { AuthedRequest } from "../types";
 
 /**
@@ -58,7 +60,7 @@ async function audit(
 }
 
 const CHANNEL_COLUMNS = `c.id, c.name, c.slug, c.description, c.genre, c.status,
-  c.artwork_url, c.banner_url, c.viewer_count, c.requires_premium, c.hls_output_url`;
+  c.artwork_url, c.banner_url, c.viewer_count, c.requires_premium, c.hls_output_url, c.mode`;
 
 // GET /api/portal/channels — channels the caller runs (staff: all of them).
 router.get(
@@ -264,6 +266,111 @@ router.get(
       query<{ n: string }>(`SELECT COUNT(*) AS n ${where}`, [req.params.channelId, status]),
     ]);
     ok(res, paginate(items.rows, Number(total.rows[0].n), { page, limit, offset }));
+  })
+);
+
+// ─────────────────────── playlist channel ───────────────────────
+// A playlist channel loops its list on a shared clock (services/playlistClock).
+
+// GET /api/portal/channels/:channelId/playlist — the list, in order, and where
+// the clock is right now.
+router.get(
+  "/channels/:channelId/playlist",
+  anyMember,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const channelId = req.params.channelId;
+    const [ch, items] = await Promise.all([
+      query<{ mode: string; playlist_started_at: Date | null; playlist_break_seconds: number }>(
+        "SELECT mode, playlist_started_at, playlist_break_seconds FROM channels WHERE id = $1",
+        [channelId]
+      ),
+      query<{
+        id: string; video_id: string; title: string | null; status: string; duration_seconds: number | null;
+        thumbnail_url: string | null; hls_url: string | null; youtube_video_id: string | null;
+      }>(
+        `SELECT p.id, v.id AS video_id, v.title, v.status, v.duration_seconds, v.thumbnail_url,
+                v.hls_url, v.youtube_video_id
+           FROM channel_playlist_items p JOIN videos v ON v.id = p.video_id
+          WHERE p.channel_id = $1 ORDER BY p.position, p.created_at`,
+        [channelId]
+      ),
+    ]);
+    const c = ch.rows[0];
+    const entries: PlaylistEntry[] = items.rows
+      .filter((r) => r.status === "ready")
+      .map((r) => ({
+        videoId: r.video_id, title: r.title ?? "Untitled", durationSeconds: r.duration_seconds ?? 0,
+        hlsUrl: r.hls_url, youtubeVideoId: r.youtube_video_id, thumbnail: r.thumbnail_url,
+      }));
+    const startedAtMs = c.playlist_started_at ? new Date(c.playlist_started_at).getTime() : Date.now();
+    const pos = c.mode === "playlist" ? positionAt(entries, c.playlist_break_seconds, startedAtMs, Date.now()) : null;
+    ok(res, {
+      mode: c.mode,
+      breakSeconds: c.playlist_break_seconds,
+      loopSeconds: loopSeconds(entries, c.playlist_break_seconds),
+      now: pos && {
+        videoId: pos.entry.videoId, title: pos.entry.title, adBreak: pos.kind === "break",
+        nextTitle: pos.next.title, remainingSeconds: pos.remainingSeconds,
+      },
+      items: items.rows.map((r) => ({
+        id: r.id,
+        videoId: r.video_id,
+        title: r.title,
+        status: r.status,
+        durationSeconds: r.duration_seconds,
+        thumbnailUrl: r.thumbnail_url,
+        youtube: Boolean(r.youtube_video_id),
+        // Why a video is being skipped, if it is.
+        skipped:
+          r.status !== "ready" ? "Not ready to play yet"
+          : !r.duration_seconds ? "Its length isn\u2019t known yet"
+          : !r.hls_url && !r.youtube_video_id ? "It has no playable file"
+          : null,
+      })),
+    });
+  })
+);
+
+const playlistSchema = z
+  .object({
+    videoIds: z.array(z.string().uuid()).max(500),
+    breakSeconds: z.number().int().min(0).max(300).optional(),
+  })
+  .strict();
+
+// PUT /api/portal/channels/:channelId/playlist — replace the list and its order.
+// The same video may appear more than once.
+router.put(
+  "/channels/:channelId/playlist",
+  anyMember,
+  validateBody(playlistSchema),
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const channelId = req.params.channelId;
+    const { videoIds, breakSeconds } = req.body as z.infer<typeof playlistSchema>;
+    const unique = [...new Set(videoIds)];
+    if (unique.length > 0) {
+      const found = await query<{ id: string }>("SELECT id FROM videos WHERE id = ANY($1::uuid[])", [unique]);
+      const exists = new Set(found.rows.map((r) => r.id));
+      // A channel team may only program its own library; staff can use any title.
+      const allowed = req.channelAccess === "staff" ? exists : await filterToChannelLibrary(channelId, unique);
+      const bad = unique.find((id) => !exists.has(id) || !allowed.has(id));
+      if (bad) throw badRequest("One of those videos isn\u2019t in this channel\u2019s library", "NOT_IN_LIBRARY");
+    }
+    await transaction(async (c) => {
+      await c.query("DELETE FROM channel_playlist_items WHERE channel_id = $1", [channelId]);
+      if (videoIds.length > 0) {
+        await c.query(
+          `INSERT INTO channel_playlist_items (channel_id, video_id, position)
+           SELECT $1, v, ord FROM unnest($2::uuid[]) WITH ORDINALITY AS t(v, ord)`,
+          [channelId, videoIds]
+        );
+      }
+      if (breakSeconds !== undefined) {
+        await c.query("UPDATE channels SET playlist_break_seconds = $2, updated_at = NOW() WHERE id = $1", [channelId, breakSeconds]);
+      }
+    });
+    await audit(req, "playlist.update", channelId, { count: videoIds.length, breakSeconds });
+    ok(res, { success: true, count: videoIds.length });
   })
 );
 

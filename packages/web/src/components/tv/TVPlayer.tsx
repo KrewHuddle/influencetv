@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
 import { formatDuration } from "@/lib/constants";
+import { loadYouTubeApi, youtubeErrorText, type YTPlayer } from "@/lib/youtubeApi";
 
 interface Props {
   /** Exactly one source: a YouTube id, or an HLS/MP4 address. */
@@ -12,46 +13,13 @@ interface Props {
   title: string;
   subtitle?: string;
   startAt?: number;
+  /** Playlist channels: `startAt` is where the channel's clock was when this
+   *  player was created. Join there, stay on the clock, and don't pause. */
+  clock?: boolean;
   hint?: string;
   onEnded?: () => void;
   /** First refusal on a key (e.g. Up/Down to change channel). Return true if handled. */
   onKey?: (key: string) => boolean;
-}
-
-type YTPlayer = {
-  playVideo(): void;
-  pauseVideo(): void;
-  seekTo(s: number, allowSeekAhead: boolean): void;
-  getCurrentTime(): number;
-  getDuration(): number;
-  getPlayerState(): number;
-  destroy(): void;
-};
-declare global {
-  interface Window {
-    YT?: { Player: new (el: HTMLElement, opts: unknown) => YTPlayer };
-    onYouTubeIframeAPIReady?: () => void;
-  }
-}
-
-let ytApi: Promise<void> | null = null;
-function loadYouTubeApi(): Promise<void> {
-  if (window.YT?.Player) return Promise.resolve();
-  ytApi ??= new Promise<void>((resolve, reject) => {
-    const prev = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => {
-      prev?.();
-      resolve();
-    };
-    const s = document.createElement("script");
-    s.src = "https://www.youtube.com/iframe_api";
-    s.onerror = () => {
-      ytApi = null;
-      reject(new Error("unreachable"));
-    };
-    document.head.appendChild(s);
-  });
-  return ytApi;
 }
 
 const SEEK = 10;
@@ -62,7 +30,7 @@ const OVERLAY_MS = 4000;
  * Enter or Play/Pause toggles, Left/Right skip ten seconds on demand.
  * YouTube titles play in YouTube's own player with its controls hidden.
  */
-export function TVPlayer({ youtubeVideoId, hlsUrl, mode, title, subtitle, startAt = 0, hint, onEnded, onKey }: Props) {
+export function TVPlayer({ youtubeVideoId, hlsUrl, mode, title, subtitle, startAt = 0, clock = false, hint, onEnded, onKey }: Props) {
   const mount = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const yt = useRef<YTPlayer | null>(null);
@@ -113,14 +81,7 @@ export function TVPlayer({ youtubeVideoId, hlsUrl, mode, title, subtitle, startA
               setPaused(e.data === 2);
               if (e.data === 0) ended.current?.();
             },
-            onError: (e: { data: number }) =>
-              setError(
-                e.data === 100
-                  ? "This video was removed or made private."
-                  : [101, 150, 153].includes(e.data)
-                    ? "The owner doesn’t allow this video to play here."
-                    : "This video can’t be played right now."
-              ),
+            onError: (e: { data: number }) => setError(youtubeErrorText(e.data)),
           },
         });
       })
@@ -153,18 +114,31 @@ export function TVPlayer({ youtubeVideoId, hlsUrl, mode, title, subtitle, startA
     } else {
       el.src = hlsUrl;
     }
+    const born = Date.now();
+    const clockNow = () => startAt + (Date.now() - born) / 1000;
     const start = () => {
-      if (mode === "vod" && startAt > 5) el.currentTime = startAt;
+      if (clock) el.currentTime = clockNow();
+      else if (mode === "vod" && startAt > 5) el.currentTime = startAt;
       void el.play().catch(() => setPaused(true));
     };
     el.addEventListener("loadedmetadata", start, { once: true });
+    const sync = clock
+      ? setInterval(() => {
+          if (el.readyState < 2 || el.ended) return;
+          const want = clockNow();
+          if (Number.isFinite(el.duration) && want >= el.duration) return;
+          if (Math.abs(el.currentTime - want) > 6) el.currentTime = want;
+          if (el.paused) void el.play().catch(() => undefined);
+        }, 3000)
+      : undefined;
     return () => {
+      clearInterval(sync);
       el.removeEventListener("loadedmetadata", start);
       hls?.destroy();
       el.removeAttribute("src");
       el.load();
     };
-  }, [hlsUrl, youtubeVideoId, mode, startAt]);
+  }, [hlsUrl, youtubeVideoId, mode, startAt, clock]);
 
   useEffect(() => {
     wake();
@@ -186,6 +160,7 @@ export function TVPlayer({ youtubeVideoId, hlsUrl, mode, title, subtitle, startA
       if (["Escape", "Backspace", "GoBack", "BrowserBack"].includes(e.key) || e.keyCode === 27) return; // page handles Back
       wake();
       if (error) return;
+      if (clock) return; // a playlist channel has no pause
       if (e.key === "Enter" || e.key === " " || e.key === "MediaPlayPause") toggle();
       else if (e.key === "MediaPlay") yt.current?.playVideo() ?? void video.current?.play();
       else if (e.key === "MediaPause") yt.current?.pauseVideo() ?? video.current?.pause();
@@ -196,7 +171,7 @@ export function TVPlayer({ youtubeVideoId, hlsUrl, mode, title, subtitle, startA
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [error, mode, onKey, wake]);
+  }, [error, mode, onKey, wake, clock]);
 
   const live = mode === "live";
   const show = overlay || paused;

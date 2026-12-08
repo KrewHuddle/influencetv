@@ -32,7 +32,8 @@ export const registerSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.string().email(),
+  // Phone keyboards capitalise the first letter and add a trailing space.
+  email: z.string().trim().email(),
   password: z.string().min(1),
 });
 

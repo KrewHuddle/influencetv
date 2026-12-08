@@ -24,7 +24,7 @@ export interface TVChannel {
   banner_url?: string | null;
   current_show?: string | null;
   is_main?: boolean;
-  mode?: "live" | "on_demand";
+  mode?: "live" | "on_demand" | "playlist";
 }
 /** What the top of the screen describes: whatever tile is selected. */
 export interface Spot {

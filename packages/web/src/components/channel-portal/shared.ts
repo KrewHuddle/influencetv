@@ -11,6 +11,7 @@ export interface PortalChannel {
   banner_url: string | null;
   viewer_count: number;
   requires_premium: boolean;
+  mode?: "live" | "on_demand" | "playlist";
   access?: ChannelAccess;
 }
 

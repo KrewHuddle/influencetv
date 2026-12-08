@@ -5,7 +5,8 @@ import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import { formatDuration } from "@/lib/constants";
 import { SHOWS, showHref } from "@/lib/shows";
-import { VideoPlayer } from "@/components/video/VideoPlayer";
+import { LinearPlayer } from "@/components/video/LinearPlayer";
+import { useTuneIn } from "@/hooks/useTuneIn";
 
 interface HomeVideo {
   id: string;
@@ -26,7 +27,7 @@ interface HomeChannel {
   banner_url?: string | null;
   current_show?: string | null;
   is_main?: boolean;
-  mode?: "live" | "on_demand";
+  mode?: "live" | "on_demand" | "playlist";
   hls_output_url?: string | null;
 }
 
@@ -139,6 +140,7 @@ export default function HomePage() {
   const all = chData?.channels ?? [];
   // The main channel plays at the top; the rest are one step away.
   const main = all.find((c) => c.is_main);
+  const { currentItem: nowOnMain } = useTuneIn(main?.id ?? null);
   const channels = all.filter((c) => c.mode !== "on_demand");
   const onDemandChannels = all.filter((c) => c.mode === "on_demand");
   const latest = newData?.items ?? [];
@@ -178,11 +180,11 @@ export default function HomePage() {
         <section className={`${WRAP} pt-6`}>
           <div className="flex flex-wrap gap-4">
             <div className="relative min-w-0 flex-[2_1_560px] bg-black">
-              {main.hls_output_url ? (
-                <VideoPlayer hlsUrl={main.hls_output_url} posterUrl={main.banner_url ?? undefined} />
-              ) : (
-                <div className="flex aspect-video items-center justify-center text-itv-muted">The channel is starting up.</div>
-              )}
+              {/* Stream or scheduled YouTube title, joined where the channel is. */}
+              <LinearPlayer
+                channel={main}
+                offAir={<div className="flex aspect-video items-center justify-center text-itv-muted">The channel is starting up.</div>}
+              />
             </div>
             <div className="flex min-w-0 flex-[1_1_300px] flex-col justify-between gap-6 bg-itv-surface p-6">
               <div>
@@ -191,7 +193,7 @@ export default function HomePage() {
                   On now · Channel {main.number ?? 1}
                 </p>
                 <h1 className="mt-2.5 font-display text-[clamp(2rem,3.4vw,3.25rem)] font-extrabold leading-[0.92] tracking-[-0.01em]">
-                  {main.current_show ?? main.name}
+                  {nowOnMain?.title ?? main.current_show ?? main.name}
                 </h1>
                 <p className="mt-3 text-[15px] leading-relaxed text-itv-muted">
                   {main.current_show ? `Playing live on ${main.name}.` : "Free, live, and always on."} It starts muted; tap the video for sound.

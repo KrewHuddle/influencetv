@@ -203,12 +203,12 @@ router.patch(
 );
 
 // POST /api/admin/channels/:id/role — make it the main channel, or switch it
-// between a 24-hour live channel and an on-demand channel.
+// between a 24-hour live channel, a playlist channel and an on-demand channel.
 router.post(
   "/channels/:id/role",
   asyncHandler(async (req: AuthedRequest, res) => {
     const { isMain, mode } = req.body as { isMain?: boolean; mode?: string };
-    if (mode !== undefined && mode !== "live" && mode !== "on_demand") throw badRequest("mode must be live or on_demand");
+    if (mode !== undefined && !["live", "on_demand", "playlist"].includes(mode)) throw badRequest("mode must be live, on_demand or playlist");
     const cur = await query<{ slug: string; is_main: boolean; mode: string }>(
       "SELECT slug, is_main, mode FROM channels WHERE id=$1", [req.params.id]
     );
@@ -218,9 +218,15 @@ router.post(
     const nextMain = isMain ?? c.is_main;
     if (nextMain && nextMode !== "live") throw badRequest("The main channel has to be a live channel", "MAIN_MUST_BE_LIVE");
     if (nextMain && !c.is_main) await query("UPDATE channels SET is_main=false WHERE is_main");
-    await query("UPDATE channels SET is_main=$2, mode=$3, updated_at=NOW() WHERE id=$1", [req.params.id, nextMain, nextMode]);
-    // Start or stop its 24-hour stream to match.
-    if (nextMode !== c.mode) {
+    // A playlist channel's clock starts the moment it becomes one.
+    await query(
+      `UPDATE channels SET is_main=$2, mode=$3, updated_at=NOW(),
+              playlist_started_at = CASE WHEN $4 THEN NOW() ELSE playlist_started_at END
+        WHERE id=$1`,
+      [req.params.id, nextMain, nextMode, nextMode === "playlist" && c.mode !== "playlist"]
+    );
+    // Start or stop its 24-hour stream to match (only live channels have one).
+    if (nextMode !== c.mode && (nextMode === "live" || c.mode === "live")) {
       await redisClient.publish(
         "apex:playout:control",
         JSON.stringify({ action: nextMode === "live" ? "start" : "stop", channelId: req.params.id, slug: c.slug })

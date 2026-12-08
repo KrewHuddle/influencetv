@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/Input";
 
 interface Channel {
   id: string; name: string; slug: string; genre?: string | null;
-  status: string; viewer_count: number; requires_premium: boolean; is_main: boolean; mode: "live" | "on_demand";
+  status: string; viewer_count: number; requires_premium: boolean; is_main: boolean; mode: "live" | "on_demand" | "playlist";
   owners?: string | null; invited_owners?: string | null;
 }
 
@@ -107,6 +107,7 @@ export default function AdminChannelsPage() {
                 {c.name} <span className="text-itv-faint">/{c.slug}</span>
                 {c.is_main ? <span className="ml-2 bg-itv-accent px-1.5 py-0.5 text-[10px] font-bold uppercase text-itv-on-accent">Main channel</span> : null}
                 {c.mode === "on_demand" ? <span className="ml-2 border border-itv-cyan px-1.5 py-0.5 text-[10px] font-bold uppercase text-itv-cyan">On demand</span> : null}
+                {c.mode === "playlist" ? <span className="ml-2 border border-itv-cyan px-1.5 py-0.5 text-[10px] font-bold uppercase text-itv-cyan">Playlist channel</span> : null}
               </p>
               <p className="text-[11px] text-itv-faint">{c.genre ?? "—"} · {c.status} · {c.viewer_count} viewers</p>
               <p className="text-[11px] text-itv-muted">
@@ -134,7 +135,27 @@ export default function AdminChannelsPage() {
                   Make main
                 </button>
               ) : null}
-              {!c.is_main ? (
+              {!c.is_main && c.mode !== "playlist" ? (
+                <button
+                  onClick={() => setRole(c, { mode: "playlist" }, `${c.name} is now a playlist channel. Build its playlist under Manage.`)}
+                  disabled={busyId === c.id}
+                  title="Loops a playlist in real time with no rewind. Uses no streaming server."
+                  className="border border-itv-border px-3 py-1 text-[11px] font-bold uppercase tracking-[1px] hover:bg-itv-hover disabled:opacity-40"
+                >
+                  Make playlist channel
+                </button>
+              ) : null}
+              {!c.is_main && c.mode === "playlist" ? (
+                <button
+                  onClick={() => setRole(c, { mode: "on_demand" }, `${c.name} is now on demand only`)}
+                  disabled={busyId === c.id}
+                  title="Stop the playlist; keep its page and library"
+                  className="border border-itv-border px-3 py-1 text-[11px] font-bold uppercase tracking-[1px] hover:bg-itv-hover disabled:opacity-40"
+                >
+                  Make on demand
+                </button>
+              ) : null}
+              {!c.is_main && c.mode !== "playlist" ? (
                 <button
                   onClick={() => setRole(c, { mode: c.mode === "live" ? "on_demand" : "live" }, c.mode === "live" ? `${c.name} is now on demand only` : `${c.name} is a live channel again`)}
                   disabled={busyId === c.id}

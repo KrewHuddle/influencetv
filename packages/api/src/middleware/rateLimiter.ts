@@ -26,10 +26,15 @@ export const globalLimiter = rateLimit({
   },
 });
 
-/** Strict limiter for auth endpoints: 5 requests / 15 min per IP. */
+/**
+ * Strict limiter for auth endpoints: 10 failed requests / 15 min per IP.
+ * Successful sign-ins don't count, so a real user is not locked out by
+ * signing in on a few devices.
+ */
 export const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 5,
+  max: 10,
+  skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
   store: store("auth"),
