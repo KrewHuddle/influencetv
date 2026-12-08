@@ -11,6 +11,10 @@ interface AdminVideo {
   status: string;
   creator_name: string | null;
   view_count: number;
+  duration_seconds?: number | null;
+  is_vertical?: boolean | null;
+  /** Processing has produced something to play (or it is a YouTube title). */
+  playable?: boolean;
 }
 
 const TABS = ["all", "processing", "ready", "rejected"];
@@ -24,9 +28,17 @@ export default function AdminContentPage() {
   );
 
   const act = async (id: string, action: "approve" | "reject") => {
-    await api.patch(`/api/admin/videos/${id}/${action}`, action === "reject" ? { reason: "policy" } : {});
+    await api.patch(`/api/admin/videos/${id}/${action}`, action === "reject" ? { reason: "policy" } : {}).catch(() => undefined);
     void mutate();
   };
+  // What the status means in plain words. A video is only really ready once
+  // processing has produced something to play.
+  const label = (v: AdminVideo): string =>
+    v.status === "uploading" ? "Waiting to process"
+    : v.status === "processing" ? "Processing"
+    : v.status === "failed" ? "Processing failed"
+    : v.status === "rejected" ? (v.playable ? "Hidden" : "Hidden until processed")
+    : v.playable ? "Ready" : "Not processed yet";
 
   return (
     <div className="px-6 py-6">
@@ -49,12 +61,21 @@ export default function AdminContentPage() {
           <div key={v.id} className="flex items-center justify-between rounded-lg border border-itv-border bg-itv-surface p-3">
             <div>
               <p className="text-sm">{v.title}</p>
-              <p className="text-xs text-itv-muted">{v.creator_name} · {v.view_count} views</p>
+              <p className="text-xs text-itv-muted">
+                {v.creator_name} · {v.view_count} views
+                {v.duration_seconds ? ` · ${Math.round(v.duration_seconds / 60)} min` : ""}
+                {v.is_vertical ? " · phone-sized" : ""}
+              </p>
             </div>
             <div className="flex items-center gap-2">
-              <Badge>{v.status}</Badge>
-              <Button variant="ghost" className="text-xs" onClick={() => act(v.id, "approve")}>Approve</Button>
-              <Button variant="ghost" className="text-xs text-itv-accent" onClick={() => act(v.id, "reject")}>Reject</Button>
+              <Badge>{label(v)}</Badge>
+              {/* Showing a video needs something to play; hiding one is always possible. */}
+              {v.playable && v.status !== "ready" ? (
+                <Button variant="ghost" className="text-xs" onClick={() => act(v.id, "approve")}>Show</Button>
+              ) : null}
+              {v.status !== "rejected" ? (
+                <Button variant="ghost" className="text-xs text-itv-accent" onClick={() => act(v.id, "reject")}>Hide</Button>
+              ) : null}
             </div>
           </div>
         ))}

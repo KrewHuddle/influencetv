@@ -163,22 +163,37 @@ router.get(
     params.push(offset);
     const offsetIdx = params.length;
 
-    const { rows } = await query(
-      `SELECT
-         v.id, v.title, v.thumbnail_url, v.duration_seconds, v.view_count,
-         v.genre, v.type, v.youtube_video_id, v.is_vertical,
-         LEFT(v.description, 240) AS description,
-         v.is_patron_exclusive AS is_patron,
-         v.is_premium,
-         u.display_name AS creator_name,
-         u.username     AS creator_username
-       FROM videos v
-       JOIN users u ON u.id = v.creator_id
-       WHERE ${where.join(" AND ")}
-       ORDER BY ${sort}
-       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
-      params
-    );
+    // ?mix=1 — take turns between channels (each channel's newest, then each
+    // channel's next, ...) so one channel with a big import can't fill the list.
+    const mixed = req.query.mix === "1" || req.query.mix === "true";
+    const { rows } = mixed
+      ? await query(
+          `SELECT id, title, thumbnail_url, duration_seconds, view_count, genre, type,
+                  youtube_video_id, is_vertical, description, is_patron, is_premium,
+                  creator_name, creator_username, channel_name, channel_slug
+             FROM (
+               SELECT ${VIDEO_COLUMNS},
+                      c.name AS channel_name, c.slug AS channel_slug,
+                      ROW_NUMBER() OVER (PARTITION BY ${CHANNEL_OF} ORDER BY ${sort}) AS turn,
+                      ROW_NUMBER() OVER (ORDER BY ${sort}) AS ord
+                 FROM videos v
+                 JOIN users u ON u.id = v.creator_id
+                 LEFT JOIN channels c ON c.id = ${CHANNEL_OF}
+                WHERE ${where.join(" AND ")}
+             ) t
+            ORDER BY turn, ord
+            LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+          params
+        )
+      : await query(
+          `SELECT ${VIDEO_COLUMNS}
+           FROM videos v
+           JOIN users u ON u.id = v.creator_id
+           WHERE ${where.join(" AND ")}
+           ORDER BY ${sort}
+           LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+          params
+        );
 
     ok(res, { items: rows });
   })

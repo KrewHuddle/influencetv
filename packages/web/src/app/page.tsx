@@ -5,6 +5,7 @@ import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import { formatDuration } from "@/lib/constants";
 import { SHOWS, showHref } from "@/lib/shows";
+import { PromoGrid, type Promo } from "@/components/home/PromoGrid";
 import { LinearPlayer } from "@/components/video/LinearPlayer";
 import { useTuneIn } from "@/hooks/useTuneIn";
 
@@ -16,6 +17,8 @@ interface HomeVideo {
   creator_name?: string | null;
   duration_seconds?: number | null;
   genre?: string | null;
+  /** Present on the mixed feed. */
+  channel_name?: string | null;
 }
 interface HomeChannel {
   id: string;
@@ -127,12 +130,12 @@ export default function HomePage() {
   // Widescreen titles carry the page; portrait ones (Shorts, phone-shot
   // episodes) get their own row of tall tiles further down.
   const { data: newData, isLoading: newLoading } = useSWR<{ items: HomeVideo[] }>(
-    "/api/browse?sort=new&limit=24&shape=wide",
+    "/api/browse?sort=new&limit=24&shape=wide&mix=1",
     swrFetcher,
     swrOpts
   );
   const { data: tallData } = useSWR<{ items: HomeVideo[] }>(
-    "/api/browse?sort=new&limit=12&shape=tall",
+    "/api/browse?sort=new&limit=12&shape=tall&mix=1",
     swrFetcher,
     swrOpts
   );
@@ -150,10 +153,24 @@ export default function HomePage() {
   const liveNow = onAir[0];
 
   // With the main channel on top, its title is the page's heading.
-  const LeadTitle = main ? "h2" : "h1";
-  const [lead, ...rest] = latest;
-  const side = rest.slice(0, 3);
-  const episodes = rest.slice(3, 9).length >= 3 ? rest.slice(3, 9) : rest.slice(0, 6);
+  const lead = latest[0];
+  // What the tiles under the main channel can promote: every show, then the
+  // newest full-length video from each channel (the feed takes turns between
+  // channels). They rotate, so it isn't always the same four.
+  const promos: Promo[] = [];
+  const featured = latest.filter((v) => v.thumbnail_url).slice(0, 8);
+  for (let i = 0; i < Math.max(SHOWS.length, featured.length); i++) {
+    const show = SHOWS[i];
+    if (show) {
+      promos.push({ key: `show:${show.slug}`, image: show.poster.replace(/\.jpg$/, "-wide.jpg"), href: showHref(show, all), title: show.title, note: show.host });
+    }
+    const v = featured[i];
+    if (v) {
+      promos.push({ key: `video:${v.id}`, image: v.thumbnail_url as string, href: `/watch/${v.id}`, title: cleanTitle(v.title), note: v.channel_name ?? undefined });
+    }
+  }
+  // The feed takes turns between channels, so these six span the network.
+  const episodes = latest.slice(0, 6);
 
   return (
     <div className="pt-[var(--topbar-h)]">
@@ -217,62 +234,26 @@ export default function HomePage() {
         </section>
       ) : null}
 
-      {/* headliner */}
+      {/* what the network is promoting: clean artwork, each one a link */}
       <section className={`${WRAP} pt-6`}>
-        {lead ? (
-          <div className="flex flex-wrap gap-4">
-            <Link
-              href={`/watch/${lead.id}`}
-              className="group relative flex min-h-[420px] min-w-0 flex-[2_1_560px] flex-col justify-end overflow-hidden bg-itv-surface2 p-6 sm:min-h-[520px] sm:p-9"
-            >
-              <Art src={lead.thumbnail_url} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-[1.03]" />
-              <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black via-black/55 to-transparent" />
-              <div className="relative">
-                <p className="itv-eyebrow text-white/80">The headliner{showLine(lead) ? ` · ${showLine(lead)}` : ""}</p>
-                <LeadTitle className="mt-2.5 max-w-3xl font-display text-[clamp(2.75rem,7vw,6.25rem)] font-extrabold leading-[0.88] tracking-[-0.02em]">
-                  {lead.title}
-                </LeadTitle>
-                {lead.description ? (
-                  <p className="mt-4 line-clamp-2 max-w-xl text-[17px] leading-relaxed text-white/85">{lead.description}</p>
-                ) : null}
-                <span className="mt-6 inline-flex items-center gap-2 bg-itv-accent px-6 py-3.5 text-[16px] font-bold text-itv-on-accent transition-colors group-hover:bg-itv-accent-strong">
-                  <span aria-hidden>▸</span> Watch now
-                  {lead.duration_seconds ? (
-                    <span className="font-mono text-[13px] font-normal opacity-80">{formatDuration(lead.duration_seconds)}</span>
-                  ) : null}
-                </span>
-              </div>
-            </Link>
-            {side.length > 0 ? (
-              <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-4">
-                {side.map((v) => (
-                  <Link
-                    key={v.id}
-                    href={`/watch/${v.id}`}
-                    className="group relative flex min-h-[160px] flex-1 flex-col justify-end overflow-hidden bg-itv-surface2 p-5"
-                  >
-                    <Art src={v.thumbnail_url} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-[1.04]" />
-                    <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
-                    <p className="itv-eyebrow relative text-white/75">{showLine(v) || "New"}</p>
-                    <h2 className="relative mt-1.5 font-display text-[30px] font-bold leading-[0.95]">{v.title}</h2>
-                  </Link>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        ) : (
+        {!main && !lead ? (
           <div className="bg-itv-surface px-6 py-20 sm:px-12">
             <p className="itv-eyebrow">Influence TV Network</p>
             <h1 className="mt-2.5 max-w-3xl font-display text-[clamp(2.75rem,7vw,6.25rem)] font-extrabold leading-[0.88] tracking-[-0.02em]">
               Stories. Culture. Faith. Life.
             </h1>
             <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-itv-muted">
-              {loading ? "Loading what's on…" : "Free live channels and on-demand shows. New programming is on the way."}
+              {loading ? "Loading what\u2019s on\u2026" : "Free live channels and on-demand shows. New programming is on the way."}
             </p>
             <Link href="/live" className="mt-7 inline-block bg-itv-accent px-6 py-3.5 text-[16px] font-bold text-itv-on-accent hover:bg-itv-accent-strong">
               Live TV ↗
             </Link>
           </div>
+        ) : (
+          <>
+            {main ? null : <h1 className="sr-only">Influence TV Network</h1>}
+            <PromoGrid promos={promos} />
+          </>
         )}
       </section>
 
@@ -391,28 +372,6 @@ export default function HomePage() {
           </div>
         </section>
       ) : null}
-
-      {/* shows */}
-      <section className={`${WRAP} pt-16 sm:pt-20`}>
-        <SectionHead eyebrow="Originals" title="Shows on the network." href="/browse" linkLabel="On Demand" />
-        <div className="mt-7 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-          {SHOWS.map((show) => (
-            <Link key={show.slug} href={showHref(show, channels)} className="group block">
-              <span className="relative block aspect-square overflow-hidden bg-itv-surface2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={show.poster}
-                  alt=""
-                  loading="lazy"
-                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.05]"
-                />
-              </span>
-              <span className="mt-3 block font-display text-[20px] font-bold leading-tight">{show.title}</span>
-              <span className="mt-1 block text-[13px] leading-snug text-itv-muted">{show.tagline}</span>
-            </Link>
-          ))}
-        </div>
-      </section>
 
       {/* closing call */}
       <section className={`${WRAP} pt-16 sm:pt-20`}>
