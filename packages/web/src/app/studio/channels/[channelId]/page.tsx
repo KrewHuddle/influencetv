@@ -11,6 +11,7 @@ import { Tabs } from "@/components/ui/Tabs";
 import { ScheduleTab } from "@/components/channel-portal/ScheduleTab";
 import { LibraryTab } from "@/components/channel-portal/LibraryTab";
 import { TeamTab } from "@/components/channel-portal/TeamTab";
+import { AdSales } from "@/components/ads/AdSales";
 import { SettingsTab } from "@/components/channel-portal/SettingsTab";
 import {
   formatDateTime,
@@ -28,6 +29,7 @@ interface Overview {
 const TABS = [
   { value: "schedule", label: "Schedule" },
   { value: "library", label: "Library" },
+  { value: "ads", label: "Ads" },
   { value: "team", label: "Team" },
   { value: "settings", label: "Settings" },
 ];
@@ -120,6 +122,7 @@ export default function ChannelPortalPage() {
 
       {tab === "schedule" && <ScheduleTab channelId={channel.id} onChanged={() => void mutate()} />}
       {tab === "library" && <LibraryTab channelId={channel.id} />}
+      {tab === "ads" && <AdSales channelId={channel.id} />}
       {tab === "team" && <TeamTab channelId={channel.id} canManage={canManageTeam} />}
       {tab === "settings" && <SettingsTab channel={channel} onSaved={() => void mutate()} />}
     </div>

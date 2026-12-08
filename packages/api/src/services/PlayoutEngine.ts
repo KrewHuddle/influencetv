@@ -339,7 +339,7 @@ export class PlayoutEngine {
   private async playAdBreak(item: ScheduleItem): Promise<void> {
     const endMs = new Date(item.end_time).getTime();
     const target = Math.max(1, Math.floor((endMs - Date.now()) / 1000));
-    const selections = await adDecisionEngine.selectAdsForBreak(target);
+    const selections = await adDecisionEngine.selectAdsForBreak(target, this.channelId);
 
     if (selections.length === 0) {
       // No eligible ad — cover the break with filler rather than dead air.

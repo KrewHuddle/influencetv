@@ -36,7 +36,9 @@ router.get(
       }
     }
 
-    const selections = await adDecisionEngine.selectAdsForBreak(60);
+    // Channel-only campaigns follow the video's channel.
+    const vch = await query<{ channel_id: string | null }>("SELECT channel_id FROM videos WHERE id = $1", [videoId]).catch(() => null);
+    const selections = await adDecisionEngine.selectAdsForBreak(60, vch?.rows[0]?.channel_id ?? null);
     const preroll = selections[0] ?? null;
     const midroll = selections[1] ?? null;
     const served = [preroll, midroll].filter(Boolean) as NonNullable<typeof preroll>[];

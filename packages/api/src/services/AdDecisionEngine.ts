@@ -22,7 +22,7 @@ export type AdContext = "linear" | "vod";
  */
 class AdDecisionEngine {
   /** Pick an ordered list of creatives to fill up to `targetSeconds`. */
-  async selectAdsForBreak(targetSeconds: number): Promise<AdSelection[]> {
+  async selectAdsForBreak(targetSeconds: number, channelId: string | null = null): Promise<AdSelection[]> {
     const { rows } = await query<{
       id: string;
       advertiser_name: string | null;
@@ -41,7 +41,10 @@ class AdDecisionEngine {
          AND (c.end_date   IS NULL OR c.end_date   >= NOW())
          AND (c.impressions_target IS NULL OR c.impressions_served < c.impressions_target)
          AND (c.budget_cents IS NULL OR (c.cpm_cents * c.impressions_served / 1000) < c.budget_cents)
-       ORDER BY c.impressions_served ASC, c.created_at ASC`
+         -- Channel-only campaigns air on their channel; the rest air everywhere.
+         AND (c.channel_id IS NULL OR c.channel_id = $1)
+       ORDER BY c.is_sponsor_spot DESC, c.impressions_served ASC, c.created_at ASC`,
+      [channelId]
     );
 
     const selections: AdSelection[] = [];
