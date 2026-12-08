@@ -9,6 +9,8 @@ import { badRequest, notFound } from "../middleware/errorHandler";
 import { env } from "../config/env";
 import { adDecisionEngine } from "../services/AdDecisionEngine";
 import { adImpressionsTotal } from "../config/metrics";
+import { playlistNow } from "../services/playlists";
+import { isUuid } from "../middleware/channelAccess";
 import type { JwtAccessPayload } from "../types";
 
 const router: ExpressRouter = Router();
@@ -49,6 +51,53 @@ router.get(
     ok(res, {
       preroll: preroll && { creativeVideoId: preroll.creativeVideoId, hlsUrl: preroll.hlsUrl, durationSeconds: preroll.durationSeconds, advertiserName: preroll.advertiserName },
       midroll: midroll && { creativeVideoId: midroll.creativeVideoId, hlsUrl: midroll.hlsUrl, durationSeconds: midroll.durationSeconds, advertiserName: midroll.advertiserName },
+    });
+  })
+);
+
+// GET /api/ads/playlist-break?channelId= — the ads for the break a playlist
+// channel is in right now, fitted to the time left in it. Each viewer's player
+// asks once per break; that is one view per ad, credited to the channel.
+router.get(
+  "/playlist-break",
+  asyncHandler(async (req, res) => {
+    const channelId = req.query.channelId as string;
+    if (!isUuid(channelId)) throw badRequest("channelId required");
+
+    const header = req.headers.authorization;
+    if (header?.startsWith("Bearer ")) {
+      try {
+        const payload = jwt.verify(header.slice(7), env.JWT_ACCESS_SECRET) as JwtAccessPayload;
+        if (payload.plan === "premium" || payload.plan === "ultra") {
+          ok(res, { ads: [] });
+          return;
+        }
+      } catch {
+        /* invalid token → treat as free viewer */
+      }
+    }
+
+    // Only while the channel's clock is actually in a break.
+    const pos = await playlistNow(channelId);
+    if (!pos || pos.kind !== "break" || pos.remainingSeconds < 5) {
+      ok(res, { ads: [] });
+      return;
+    }
+    const picked = await adDecisionEngine.selectAdsForBreak(pos.remainingSeconds, channelId);
+    // Keep only ads that can play in a browser and finish before the break does.
+    const ads: typeof picked = [];
+    let used = 0;
+    for (const a of picked) {
+      if (!a.hlsUrl || used + a.durationSeconds > pos.remainingSeconds) continue;
+      ads.push(a);
+      used += a.durationSeconds;
+    }
+    if (ads.length > 0) {
+      await adDecisionEngine.recordImpressions(ads, 1, "linear", channelId);
+      adImpressionsTotal.inc({ placement: "playlist" }, ads.length);
+    }
+    ok(res, {
+      ads: ads.map((a) => ({ creativeVideoId: a.creativeVideoId, hlsUrl: a.hlsUrl, durationSeconds: a.durationSeconds, advertiserName: a.advertiserName })),
     });
   })
 );

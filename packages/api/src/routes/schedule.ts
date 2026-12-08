@@ -5,6 +5,8 @@ import { query, transaction } from "../config/database";
 import { redisClient } from "../config/redis";
 import { env } from "../config/env";
 import { liveFeedInfo, type LiveFeedInfo } from "../services/liveFeed";
+import { loadPlaylists } from "../services/playlists";
+import { positionAt } from "../services/playlistClock";
 import { authenticate } from "../middleware/auth";
 import {
   filterToChannelLibrary,
@@ -669,6 +671,32 @@ router.get(
   "/channels/:channelId/now-playing",
   asyncHandler(async (req, res) => {
     const channelId = req.params.channelId;
+
+    // A playlist channel has no schedule and no stream: its clock decides
+    // what is on, and the viewer's player loads the video directly.
+    if (isUuid(channelId)) {
+      const pl = (await loadPlaylists([channelId])).get(channelId);
+      if (pl) {
+        const pos = positionAt(pl.entries, pl.breakSeconds, pl.startedAtMs, Date.now());
+        ok(res, {
+          item: pos && {
+            playlist: true,
+            // Changes whenever the player must load something new.
+            key: `${pos.kind}:${pos.entry.videoId}:${pos.startMs}`,
+            adBreak: pos.kind === "break",
+            title: pos.kind === "break" ? `Up next: ${pos.next.title}` : pos.entry.title,
+            nextTitle: pos.next.title,
+            hlsUrl: pos.kind === "video" ? pos.entry.hlsUrl : null,
+            youtubeVideoId: pos.kind === "video" ? pos.entry.youtubeVideoId : null,
+            thumbnail: (pos.kind === "break" ? pos.next : pos.entry).thumbnail,
+            isLive: false,
+            elapsedSeconds: pos.elapsedSeconds,
+            remainingSeconds: pos.remainingSeconds,
+          },
+        });
+        return;
+      }
+    }
 
     // The schedule is the source of truth for what is on. A YouTube slot never
     // reaches the playout stream (it airs a slate), so it is answered from the

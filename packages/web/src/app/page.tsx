@@ -5,8 +5,7 @@ import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import { formatDuration } from "@/lib/constants";
 import { SHOWS, showHref } from "@/lib/shows";
-import { VideoPlayer } from "@/components/video/VideoPlayer";
-import { YouTubePlayer } from "@/components/video/YouTubePlayer";
+import { LinearPlayer } from "@/components/video/LinearPlayer";
 import { useTuneIn } from "@/hooks/useTuneIn";
 
 interface HomeVideo {
@@ -28,7 +27,7 @@ interface HomeChannel {
   banner_url?: string | null;
   current_show?: string | null;
   is_main?: boolean;
-  mode?: "live" | "on_demand";
+  mode?: "live" | "on_demand" | "playlist";
   hls_output_url?: string | null;
 }
 
@@ -141,7 +140,7 @@ export default function HomePage() {
   const all = chData?.channels ?? [];
   // The main channel plays at the top; the rest are one step away.
   const main = all.find((c) => c.is_main);
-  const { currentItem: nowOnMain, elapsedSeconds: mainElapsed } = useTuneIn(main?.id ?? null);
+  const { currentItem: nowOnMain } = useTuneIn(main?.id ?? null);
   const channels = all.filter((c) => c.mode !== "on_demand");
   const onDemandChannels = all.filter((c) => c.mode === "on_demand");
   const latest = newData?.items ?? [];
@@ -181,21 +180,11 @@ export default function HomePage() {
         <section className={`${WRAP} pt-6`}>
           <div className="flex flex-wrap gap-4">
             <div className="relative min-w-0 flex-[2_1_560px] bg-black">
-              {nowOnMain?.youtubeVideoId ? (
-                // This slot is a YouTube title: it plays from YouTube, joined at
-                // the point the channel has reached (the same as the channel page).
-                <YouTubePlayer
-                  youtubeVideoId={nowOnMain.youtubeVideoId}
-                  title={nowOnMain.title}
-                  startOffset={mainElapsed}
-                  autoPlay
-                  linear
-                />
-              ) : main.hls_output_url ? (
-                <VideoPlayer hlsUrl={main.hls_output_url} posterUrl={main.banner_url ?? undefined} />
-              ) : (
-                <div className="flex aspect-video items-center justify-center text-itv-muted">The channel is starting up.</div>
-              )}
+              {/* Stream or scheduled YouTube title, joined where the channel is. */}
+              <LinearPlayer
+                channel={main}
+                offAir={<div className="flex aspect-video items-center justify-center text-itv-muted">The channel is starting up.</div>}
+              />
             </div>
             <div className="flex min-w-0 flex-[1_1_300px] flex-col justify-between gap-6 bg-itv-surface p-6">
               <div>

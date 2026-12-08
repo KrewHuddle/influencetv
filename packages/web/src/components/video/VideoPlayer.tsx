@@ -5,6 +5,7 @@ import { Play, Pause, Volume2, VolumeX } from "lucide-react";
 import { apiGet } from "@/lib/api";
 import { Spinner } from "@/components/ui/Spinner";
 import { Button } from "@/components/ui/Button";
+import { DRIFT_SECONDS, LinearControls, sound } from "./linear";
 
 interface Props {
   hlsUrl: string;
@@ -17,6 +18,12 @@ interface Props {
   /** Cover the parent box (absolute inset-0 + object-cover) instead of the
    * default self-sized 16:9 frame — for full-bleed hero placements. */
   fill?: boolean;
+  /** Channel mode: no scrub bar, no pause, kept on the channel's clock.
+   * `startOffset` is where the channel was when this player was created and
+   * must not change while the same video is on. */
+  linear?: boolean;
+  /** The content (not an ad) played to its end. */
+  onEnded?: () => void;
 }
 
 interface VodAd {
@@ -33,8 +40,13 @@ export function VideoPlayer({
   onTimeUpdate,
   vodVideoId,
   fill = false,
+  linear = false,
+  onEnded,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  // When this player was created, to work out where the channel's clock is now.
+  const bornRef = useRef(Date.now());
   const [levels, setLevels] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -79,15 +91,29 @@ export function VideoPlayer({
     setLoading(true);
     setBlocked(false);
 
+    const playMuted = () => {
+      // Sound-on autoplay is blocked by browsers — start muted and offer unmute.
+      video.muted = true;
+      setMuted(true);
+      void video.play().catch(() => setBlocked(true));
+    };
     const applyOffset = () => {
       setLoading(false);
-      if (activeSeek && activeSeek > 0) video.currentTime = activeSeek;
+      const seekTo = linear && !adPhase ? (startOffset ?? 0) + (Date.now() - bornRef.current) / 1000 : activeSeek;
+      if (seekTo && seekTo > 0) video.currentTime = seekTo;
       // Always autoplay the ad; content honours the prop (or plays after an ad).
       if (autoPlay || adPhase) {
-        // Sound-on autoplay is blocked by browsers — start muted and offer unmute.
-        video.muted = true;
-        setMuted(true);
-        void video.play().catch(() => setBlocked(true));
+        if (linear && sound.allowed) {
+          // The viewer already turned sound on for this channel: keep it on.
+          video.muted = false;
+          setMuted(false);
+          void video.play().catch(() => {
+            sound.allowed = false;
+            playMuted();
+          });
+        } else {
+          playMuted();
+        }
       }
     };
 
@@ -125,13 +151,31 @@ export function VideoPlayer({
       video.addEventListener("loadedmetadata", applyOffset, { once: true });
     }
     return undefined;
-  }, [activeSrc, activeSeek, autoPlay, adPhase]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSrc, activeSeek, autoPlay, adPhase, linear]);
+
+  // Channel mode: no pausing and no falling behind. Every few seconds, put the
+  // video back where the channel's clock says it should be.
+  useEffect(() => {
+    if (!linear) return;
+    const t = setInterval(() => {
+      const video = videoRef.current;
+      if (!video || video.readyState < 2 || video.ended || blocked) return;
+      const want = (startOffset ?? 0) + (Date.now() - bornRef.current) / 1000;
+      if (Number.isFinite(video.duration) && want >= video.duration) return;
+      if (Math.abs(video.currentTime - want) > DRIFT_SECONDS) video.currentTime = want;
+      if (video.paused) void video.play().catch(() => undefined);
+    }, 3000);
+    return () => clearInterval(t);
+  }, [linear, startOffset, blocked]);
 
   // When the pre-roll ends, switch to the content.
   const handleEnded = () => {
     if (adPhase) {
       setAdPhase(false);
       setAdPaused(false);
+    } else {
+      onEnded?.();
     }
   };
 
@@ -144,6 +188,16 @@ export function VideoPlayer({
     if (!video) return;
     video.muted = false;
     setMuted(false);
+    if (linear) sound.allowed = true;
+  };
+
+  const toggleMute = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.muted) return unmute();
+    video.muted = true;
+    setMuted(true);
+    sound.allowed = false;
   };
 
   const resumeBlocked = () => {
@@ -152,6 +206,7 @@ export function VideoPlayer({
     // User gesture — safe to play with sound.
     video.muted = false;
     setMuted(false);
+    if (linear) sound.allowed = true;
     void video
       .play()
       .then(() => setBlocked(false))
@@ -178,11 +233,11 @@ export function VideoPlayer({
   };
 
   return (
-    <div className={fill ? "absolute inset-0 bg-black" : "relative aspect-video w-full bg-black"}>
+    <div ref={boxRef} className={fill ? "absolute inset-0 bg-black" : "relative aspect-video w-full bg-black"}>
       <video
         ref={videoRef}
         poster={adPhase ? undefined : posterUrl}
-        controls={!adPhase}
+        controls={!adPhase && !linear}
         playsInline
         className={fill ? "h-full w-full object-cover" : "h-full w-full"}
         onEnded={handleEnded}
@@ -208,7 +263,10 @@ export function VideoPlayer({
       )}
 
       {/* Unmute affordance while auto-muted. */}
-      {muted && !blocked && !error && (
+      {linear && !blocked && !error && !loading && (
+        <LinearControls muted={muted} onToggleMute={toggleMute} box={boxRef} />
+      )}
+      {muted && !linear && !blocked && !error && (
         <button
           onClick={unmute}
           aria-label="Unmute"
@@ -242,7 +300,7 @@ export function VideoPlayer({
         </button>
       )}
 
-      {!adPhase && levels.length > 1 && (
+      {!adPhase && !linear && levels.length > 1 && (
         <select
           aria-label="Quality"
           onChange={(e) => setLevel(Number(e.target.value))}

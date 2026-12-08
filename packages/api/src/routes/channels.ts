@@ -4,6 +4,22 @@ import { redisClient } from "../config/redis";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
 import { notFound } from "../middleware/errorHandler";
+import { loadPlaylists, positionTitle } from "../services/playlists";
+import { positionAt, slotsBetween } from "../services/playlistClock";
+
+/** Playlist channels have no schedule rows: fill "on now" from their clock. */
+async function withPlaylistNow<T extends { id: string; mode?: string; current_show?: string | null }>(rows: T[]): Promise<T[]> {
+  const ids = rows.filter((r) => r.mode === "playlist").map((r) => r.id);
+  if (ids.length === 0) return rows;
+  const lists = await loadPlaylists(ids);
+  const now = Date.now();
+  return rows.map((r) => {
+    const pl = lists.get(r.id);
+    if (!pl) return r;
+    const pos = positionAt(pl.entries, pl.breakSeconds, pl.startedAtMs, now);
+    return { ...r, current_show: pos ? positionTitle(pos) : null };
+  });
+}
 
 const router: ExpressRouter = Router();
 
@@ -61,7 +77,7 @@ router.get(
        ${liveOnly ? "WHERE c.status = 'active'" : ""}
        ORDER BY c.is_main DESC, (c.mode = 'live') DESC, (c.status = 'active') DESC, number ASC`
     );
-    ok(res, { channels: rows });
+    ok(res, { channels: await withPlaylistNow(rows as Array<{ id: string; mode?: string; current_show?: string | null }>) });
   })
 );
 
@@ -71,7 +87,7 @@ router.get(
   asyncHandler(async (_req, res) => {
     const { rows } = await query(
       `SELECT
-         c.id, c.name, c.slug, c.genre, c.status,
+         c.id, c.name, c.slug, c.genre, c.status, c.mode,
          (row_number() OVER (ORDER BY c.created_at))::int AS number,
          COALESCE((
            SELECT json_agg(json_build_object(
@@ -87,9 +103,25 @@ router.get(
              AND s.start_time < NOW() + interval '12 hours'
          ), '[]'::json) AS items
        FROM channels c
-       WHERE c.mode = 'live'
+       WHERE c.mode IN ('live', 'playlist')
        ORDER BY c.is_main DESC, number ASC`
     );
+    // A playlist channel's guide row comes from its clock, not the schedule.
+    const lists = await loadPlaylists(rows.filter((r) => r.mode === "playlist").map((r) => r.id as string));
+    const now = Date.now();
+    for (const r of rows) {
+      const pl = lists.get(r.id as string);
+      if (!pl) continue;
+      r.items = slotsBetween(pl.entries, pl.breakSeconds, pl.startedAtMs, now, now + 12 * 3600_000)
+        .filter((s) => s.kind === "video")
+        .map((s) => ({
+          id: `${s.entry.videoId}:${s.startMs}`,
+          title: s.entry.title,
+          start_time: new Date(s.startMs).toISOString(),
+          end_time: new Date(s.endMs).toISOString(),
+          genre: r.genre,
+        }));
+    }
     ok(res, { channels: rows });
   })
 );
@@ -113,7 +145,7 @@ router.get(
       [req.params.slug]
     );
     if (!rows[0]) throw notFound("Channel not found");
-    ok(res, { channel: rows[0] });
+    ok(res, { channel: (await withPlaylistNow(rows as Array<{ id: string; mode?: string; current_show?: string | null }>))[0] });
   })
 );
 

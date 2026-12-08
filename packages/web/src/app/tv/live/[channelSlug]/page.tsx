@@ -1,9 +1,10 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import useSWR, { useSWRConfig } from "swr";
 import { swrFetcher } from "@/lib/api";
-import { useTuneIn } from "@/hooks/useTuneIn";
+import { useTuneIn, type NowPlaying } from "@/hooks/useTuneIn";
+import { usePlaylistBreak } from "@/components/video/LinearPlayer";
 import { TVPlayer } from "@/components/tv/TVPlayer";
 import { useTVNav } from "@/components/tv/useTVNav";
 
@@ -15,7 +16,7 @@ interface Channel {
   status?: string;
   hls_output_url?: string | null;
   current_show?: string | null;
-  mode?: "live" | "on_demand";
+  mode?: "live" | "on_demand" | "playlist";
 }
 
 export default function TVLivePage() {
@@ -28,16 +29,11 @@ export default function TVLivePage() {
   const { data: chData, isLoading } = useSWR<{ channel: Channel }>(`/api/channels/slug/${channelSlug}`, swrFetcher, { shouldRetryOnError: false });
   const { data: all } = useSWR<{ channels: Channel[] }>("/api/channels", swrFetcher, { shouldRetryOnError: false });
   const channel = chData?.channel;
-  const { currentItem, elapsedSeconds } = useTuneIn(channel?.id ?? null);
-
-  // Where to join a YouTube slot: fixed once per video, or each poll's later
-  // offset would restart the player.
+  // joinSeconds is fixed once per programme, or each poll's later offset would
+  // restart the player.
+  const { currentItem, itemKey, joinSeconds } = useTuneIn(channel?.id ?? null);
   const yt = currentItem?.youtubeVideoId ?? null;
-  const [join, setJoin] = useState<{ id: string; at: number } | null>(null);
-  useEffect(() => {
-    setJoin((j) => (yt ? (j?.id === yt ? j : { id: yt, at: elapsedSeconds }) : null));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [yt]);
+  const isPlaylist = channel?.mode === "playlist";
 
   // Up/Down: next or previous channel that has something on.
   const surf = useCallback(
@@ -59,7 +55,12 @@ export default function TVLivePage() {
 
   if (isLoading) return <div className="fixed inset-0 bg-black" />;
 
-  const streamOn = Boolean(channel?.hls_output_url && channel.status === "active");
+  const hint = "▲ ▼ Change channel · Back to exit";
+  if (channel && isPlaylist && currentItem?.adBreak) {
+    return <TVBreak key={itemKey} channel={channel} item={currentItem} onDone={refresh} onKey={surf} hint={hint} />;
+  }
+  const playlistVideo = isPlaylist && !yt ? (currentItem?.hlsUrl ?? null) : null;
+  const streamOn = isPlaylist ? Boolean(playlistVideo) : Boolean(channel?.hls_output_url && channel.status === "active");
   if (!channel || (!yt && !streamOn)) {
     return (
       <div className="fixed inset-0 grid place-items-center bg-itv-bg text-center">
@@ -76,16 +77,49 @@ export default function TVLivePage() {
 
   return (
     <TVPlayer
+      key={isPlaylist ? itemKey : undefined}
       youtubeVideoId={yt}
-      hlsUrl={yt ? null : channel.hls_output_url}
+      hlsUrl={yt ? null : (playlistVideo ?? channel.hls_output_url)}
       mode="live"
+      clock={Boolean(playlistVideo)}
       title={currentItem?.title ?? channel.current_show ?? channel.name}
       subtitle={`CH ${channel.number ?? ""} · ${channel.name}`}
-      startAt={yt ? (join?.id === yt ? join.at : elapsedSeconds) : 0}
-      hint="▲ ▼ Change channel · Select Pause · Back to exit"
+      startAt={yt || playlistVideo ? joinSeconds : 0}
+      hint={isPlaylist ? hint : "▲ ▼ Change channel · Select Pause · Back to exit"}
       onKey={surf}
       onEnded={refresh}
     />
+  );
+}
+
+/** The break between two playlist videos on TV: ads if any, then "up next". */
+function TVBreak({ channel, item, onDone, onKey, hint }: { channel: Channel; item: NowPlaying; onDone: () => void; onKey: (key: string) => boolean; hint: string }) {
+  const { ad, adKey, left, adEnded } = usePlaylistBreak(channel.id, item, onDone);
+  if (ad) {
+    return (
+      <TVPlayer
+        key={adKey}
+        hlsUrl={ad.hlsUrl}
+        mode="live"
+        clock
+        title={ad.advertiserName ? `Ad · ${ad.advertiserName}` : "Ad"}
+        subtitle={`CH ${channel.number ?? ""} · ${channel.name}`}
+        hint={hint}
+        onKey={onKey}
+        onEnded={adEnded}
+      />
+    );
+  }
+  return (
+    <div className="fixed inset-0 grid place-items-center bg-itv-bg text-center">
+      <div>
+        <p className="itv-eyebrow text-[1.1vw]">Up next on {channel.name}</p>
+        <p className="mt-[0.6vw] font-display text-[4vw] font-bold leading-none">{item.nextTitle}</p>
+        <p className="mt-[1.2vw] text-[1.5vw] text-itv-muted">Starts in {left}s</p>
+        <p className="mt-[0.6vw] text-[1.2vw] text-itv-faint">{hint}</p>
+        <KeyCatcher onKey={onKey} />
+      </div>
+    </div>
   );
 }
 

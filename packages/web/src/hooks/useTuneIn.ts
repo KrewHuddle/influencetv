@@ -1,5 +1,5 @@
 "use client";
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 
@@ -11,6 +11,13 @@ export interface NowPlaying {
   youtubeVideoId?: string | null;
   elapsedSeconds: number;
   remainingSeconds: number;
+  /** Playlist channels: the viewer's player loads each video itself. */
+  playlist?: boolean;
+  /** Changes whenever the player has to load something new. */
+  key?: string;
+  /** Playlist channels: an ad break between two videos. */
+  adBreak?: boolean;
+  nextTitle?: string;
 }
 
 /** Fetch a channel's current program for tune-in sync (seek offset). */
@@ -31,11 +38,25 @@ export function useTuneIn(channelId: string | null) {
     return () => clearTimeout(t);
   }, [remaining, data, mutate]);
 
+  const item = data?.item ?? null;
+
+  // Where to join the current programme. Fixed once per programme: each poll
+  // reports a later offset, and following it would restart the player.
+  const itemKey = item ? (item.key ?? `${item.youtubeVideoId ?? item.hlsUrl ?? "stream"}`) : null;
+  const join = useRef<{ key: string; at: number } | null>(null);
+  if (itemKey && item && join.current?.key !== itemKey) join.current = { key: itemKey, at: item.elapsedSeconds };
+
+  const refresh = useCallback(() => void mutate(), [mutate]);
+
   return {
-    currentItem: data?.item ?? null,
-    elapsedSeconds: data?.item?.elapsedSeconds ?? 0,
-    isLive: Boolean(data?.item),
+    currentItem: item,
+    elapsedSeconds: item?.elapsedSeconds ?? 0,
+    /** Stable for as long as the same programme is on. */
+    itemKey,
+    joinSeconds: itemKey && join.current?.key === itemKey ? join.current.at : 0,
+    isLive: Boolean(item),
     isLoading,
     error,
+    refresh,
   };
 }

@@ -6,8 +6,7 @@ import { useRouter } from "next/navigation";
 import { swrFetcher } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Spinner";
-import { VideoPlayer } from "@/components/video/VideoPlayer";
-import { YouTubePlayer } from "@/components/video/YouTubePlayer";
+import { LinearPlayer } from "@/components/video/LinearPlayer";
 import { ProductOverlay } from "@/components/shop/ProductOverlay";
 import { HaggleOverlay } from "@/components/shop/HaggleOverlay";
 import { useTuneIn } from "@/hooks/useTuneIn";
@@ -20,7 +19,7 @@ interface Channel {
   number?: number | null;
   hls_output_url: string | null;
   viewer_count?: number | null;
-  mode?: "live" | "on_demand";
+  mode?: "live" | "on_demand" | "playlist";
 }
 
 const kfmt = (n?: number | null) =>
@@ -44,7 +43,7 @@ export default function ChannelPlayerPage({
   useEffect(() => {
     if (channel?.mode === "on_demand") router.replace(`/browse?channel=${channel.slug}`);
   }, [channel, router]);
-  const { currentItem, elapsedSeconds } = useTuneIn(channel?.id ?? null);
+  const { currentItem } = useTuneIn(channel?.id ?? null);
   const canChat = user && user.plan !== "free";
 
   return (
@@ -60,18 +59,10 @@ export default function ChannelPlayerPage({
                 Retry
               </Button>
             </div>
-          ) : currentItem?.youtubeVideoId ? (
-            // This slot is a YouTube title: it plays from YouTube, joined at
+          ) : channel ? (
+            // Stream, scheduled YouTube title or playlist video: all joined at
             // the point the channel has reached.
-            <YouTubePlayer
-              youtubeVideoId={currentItem.youtubeVideoId}
-              title={currentItem.title}
-              startOffset={elapsedSeconds}
-              autoPlay
-              linear
-            />
-          ) : channel?.hls_output_url ? (
-            <VideoPlayer hlsUrl={channel.hls_output_url} startOffset={elapsedSeconds} />
+            <LinearPlayer channel={channel} />
           ) : (
             <div className="grid aspect-video place-items-center border border-itv-border bg-itv-surface text-sm text-itv-faint">
               Channel offline
@@ -87,7 +78,7 @@ export default function ChannelPlayerPage({
           {/* top-right: viewer count */}
           <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-1.5 rounded-[2px] bg-black/60 px-2 py-1 text-[11px]">
             <span className="h-1.5 w-1.5 rounded-full bg-itv-accent" />
-            {kfmt(channel?.viewer_count)}
+            {channel?.mode === "playlist" ? "On now" : kfmt(channel?.viewer_count)}
           </div>
 
           {channel && <ProductOverlay channelId={channel.id} />}
