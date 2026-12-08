@@ -37,3 +37,4 @@ packages/firetv/android/app/src/main/assets/index.android.bundle
 *.keystore
 !debug.keystore
 *.jks
+dump.rdb
