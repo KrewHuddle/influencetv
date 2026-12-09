@@ -2,6 +2,7 @@
 import Link from "next/link";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
+import { FREE_ACCESS } from "@/lib/constants";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -40,6 +41,12 @@ export default function AccountPage() {
         </div>
       </section>
 
+      {FREE_ACCESS && user.plan === "free" ? (
+      <section className="mb-6 rounded-lg border border-itv-border bg-itv-surface p-5">
+        <h2 className="mb-2 font-display text-sm">Your access</h2>
+        <p className="text-sm text-itv-muted">Everything on Influence TV is free: every channel, on demand, chat, watch parties and the shop.</p>
+      </section>
+      ) : (
       <section className="mb-6 rounded-lg border border-itv-border bg-itv-surface p-5">
         <h2 className="mb-2 font-display text-sm">Subscription</h2>
         <p className="text-sm text-itv-muted">
@@ -49,9 +56,10 @@ export default function AccountPage() {
         </p>
         <div className="mt-3 flex gap-2">
           <Link href="/account/subscription"><Button variant="ghost" className="text-xs">Manage</Button></Link>
-          <Link href="/plans"><Button className="text-xs">Upgrade</Button></Link>
+          {FREE_ACCESS ? null : <Link href="/plans"><Button className="text-xs">Upgrade</Button></Link>}
         </div>
       </section>
+      )}
 
       <div className="flex gap-2">
         <Link href="/account/settings"><Button variant="ghost">Settings</Button></Link>

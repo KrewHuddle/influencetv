@@ -1,3 +1,4 @@
+import { FREE_ACCESS } from "../config/access";
 import type { NextFunction, Response } from "express";
 import {
   PLAN_RANK,
@@ -25,6 +26,8 @@ export function requirePlan(...plans: SubscriptionPlan[]) {
   const minRank = Math.min(...plans.map((p) => PLAN_RANK[p]));
   return (req: AuthedRequest, _res: Response, next: NextFunction): void => {
     if (!req.user) return next(unauthorized());
+    // Launch mode: everything is free.
+    if (FREE_ACCESS) return next();
     // super_admin bypasses plan gating
     if (req.user.role === "super_admin") return next();
     if (PLAN_RANK[req.user.plan] < minRank) {

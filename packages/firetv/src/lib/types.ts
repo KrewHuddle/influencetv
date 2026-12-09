@@ -66,6 +66,10 @@ export function formatDuration(totalSeconds: number | null | undefined): string 
   return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
 }
 
+/** Launch mode: every viewer feature is free, so nothing is behind the paywall. */
+export const FREE_ACCESS = true;
+
 export function isPaidPlan(plan: string | null | undefined): boolean {
+  if (FREE_ACCESS) return true;
   return plan === "premium" || plan === "ultra";
 }

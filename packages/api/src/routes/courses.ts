@@ -1,3 +1,4 @@
+import { FREE_ACCESS } from "../config/access";
 import { Router, type Router as ExpressRouter, type Request } from "express";
 import jwt from "jsonwebtoken";
 import { query, transaction } from "../config/database";
@@ -172,7 +173,7 @@ router.post(
 
     // Plan gate: course access_level (free/premium/ultra) vs the user's plan.
     const need = PLAN_RANK[course.access_level as keyof typeof PLAN_RANK] ?? 0;
-    const have = PLAN_RANK[req.user!.plan] ?? 0;
+    const have = FREE_ACCESS ? PLAN_RANK.ultra : PLAN_RANK[req.user!.plan] ?? 0;
     if (have < need) throw forbidden("Upgrade required for this course", { upgradeRequired: true });
 
     await transaction(async (c) => {

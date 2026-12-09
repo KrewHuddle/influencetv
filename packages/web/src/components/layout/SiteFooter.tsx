@@ -23,7 +23,6 @@ const COLUMNS: Array<{ title: string; links: Array<{ href: string; label: string
     links: [
       { href: "/login", label: "Sign in" },
       { href: "/register", label: "Create account" },
-      { href: "/plans", label: "Plans" },
       { href: "/advertise", label: "Advertise" },
       { href: "/partners", label: "Partners" },
       { href: "/activate", label: "Activate a TV" },

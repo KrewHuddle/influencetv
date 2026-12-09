@@ -17,6 +17,9 @@ export const NAV_LINKS = [
   { href: "/community", label: "Community" },
 ] as const;
 
+/** Launch mode: every viewer feature is free (with ads); paid viewer plans are hidden. */
+export const FREE_ACCESS = true;
+
 export const PLANS = [
   {
     id: "free",
