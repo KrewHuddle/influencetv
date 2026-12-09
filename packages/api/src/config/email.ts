@@ -2,15 +2,40 @@ import nodemailer from "nodemailer";
 import { env } from "./env";
 
 // SMTP transport (Resend / SendGrid / any SMTP provider — replaces AWS SES).
+// Timeouts keep a blocked mail port from hanging the request that sends.
 const transporter = nodemailer.createTransport({
   host: env.SMTP_HOST,
   port: env.SMTP_PORT,
   secure: env.SMTP_PORT === 465,
+  connectionTimeout: 10_000,
+  greetingTimeout: 10_000,
+  socketTimeout: 15_000,
   auth:
     env.SMTP_USER && env.SMTP_PASS
       ? { user: env.SMTP_USER, pass: env.SMTP_PASS }
       : undefined,
 });
+
+// Resend is reached over HTTPS when it is the configured provider. DigitalOcean
+// blocks outbound SMTP ports on new accounts, so the web API is the reliable path.
+// The Resend SMTP password is the same API key, so no new setting is needed.
+const useResendApi = /(^|\.)resend\.com$/i.test(env.SMTP_HOST ?? "") && !!env.SMTP_PASS;
+
+async function sendViaResendApi(to: string, subject: string, html: string, text: string) {
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.SMTP_PASS}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ from: env.SMTP_FROM, to: [to], subject, html, text }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    const detail = (await res.text().catch(() => "")).slice(0, 300);
+    throw new Error(`Resend API ${res.status}: ${detail}`);
+  }
+}
 
 /**
  * Send an email via SMTP. In local dev (no SMTP creds) this fails softly:
@@ -28,6 +53,10 @@ export async function sendEmail(
     return;
   }
   try {
+    if (useResendApi) {
+      await sendViaResendApi(to, subject, htmlBody, textBody);
+      return;
+    }
     await transporter.sendMail({
       from: env.SMTP_FROM,
       to,
