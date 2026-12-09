@@ -115,6 +115,47 @@ router.patch(
 
 // GET /api/videos/:videoId (public) — single ready video for the watch page.
 // Also increments view_count (previously never tracked).
+/**
+ * Where a video sits in a published show: the show, its season and number,
+ * and the episodes either side (so the player can offer "Next episode").
+ */
+async function episodeInfo(videoId: string) {
+  const { rows } = await query<{
+    show_id: string; show_title: string; show_slug: string; season_id: string | null;
+    season_number: number | null; season_title: string | null; episode_number: number | null;
+  }>(
+    `SELECT s.id AS show_id, s.title AS show_title, s.slug AS show_slug, v.season_id,
+            se.number AS season_number, se.title AS season_title, v.episode_number
+       FROM videos v JOIN shows s ON s.id = v.show_id
+       LEFT JOIN show_seasons se ON se.id = v.season_id
+      WHERE v.id = $1 AND s.status = 'published'`,
+    [videoId]
+  );
+  const e = rows[0];
+  if (!e) return null;
+  // The whole show in viewing order: seasons by number (no season last), then episode.
+  const order = await query<{ id: string; title: string | null; thumbnail_url: string | null; duration_seconds: number | null; season_number: number | null; episode_number: number | null }>(
+    `SELECT v.id, v.title, v.thumbnail_url, v.duration_seconds, se.number AS season_number, v.episode_number
+       FROM videos v LEFT JOIN show_seasons se ON se.id = v.season_id
+      WHERE v.show_id = $1 AND v.status = 'ready'
+      ORDER BY se.number NULLS LAST, v.episode_number NULLS LAST, v.created_at`,
+    [e.show_id]
+  );
+  const i = order.rows.findIndex((r) => r.id === videoId);
+  return {
+    showId: e.show_id,
+    showTitle: e.show_title,
+    showSlug: e.show_slug,
+    seasonNumber: e.season_number,
+    seasonTitle: e.season_title,
+    episodeNumber: e.episode_number,
+    previous: i > 0 ? order.rows[i - 1] : null,
+    next: i >= 0 && i < order.rows.length - 1 ? order.rows[i + 1] : null,
+    // This episode's season (or the episodes without one), for the side list.
+    season: order.rows.filter((r) => r.season_number === e.season_number),
+  };
+}
+
 router.get(
   "/:videoId",
   asyncHandler(async (req, res) => {
@@ -132,6 +173,7 @@ router.get(
     );
     const video = rows[0];
     if (!video) throw notFound("Video not found");
+    video.episode = await episodeInfo(req.params.videoId);
     // Fire-and-forget view count bump (never blocks the response).
     void query("UPDATE videos SET view_count = view_count + 1 WHERE id = $1", [
       req.params.videoId,

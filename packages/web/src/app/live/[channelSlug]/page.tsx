@@ -11,6 +11,7 @@ import { LinearPlayer } from "@/components/video/LinearPlayer";
 import { ProductOverlay } from "@/components/shop/ProductOverlay";
 import { HaggleOverlay } from "@/components/shop/HaggleOverlay";
 import { useTuneIn } from "@/hooks/useTuneIn";
+import { ShowsRow } from "@/components/shows/ShowsRow";
 import { useAuth } from "@/hooks/useAuth";
 
 interface Channel {
@@ -90,6 +91,7 @@ export default function ChannelPlayerPage({
           <h1 className="text-[18px] font-black">{channel?.name ?? channelSlug}</h1>
           <p className="text-sm text-itv-muted">{currentItem?.title ?? "—"}</p>
         </div>
+        <ShowsRow channel={channelSlug} eyebrow="On demand" title={`Shows from ${channel?.name ?? "this channel"}.`} />
       </div>
 
       {/* chat panel */}

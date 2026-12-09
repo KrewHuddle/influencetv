@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { Tabs } from "@/components/ui/Tabs";
 import { ScheduleTab } from "@/components/channel-portal/ScheduleTab";
 import { LibraryTab } from "@/components/channel-portal/LibraryTab";
+import { ShowsTab } from "@/components/channel-portal/ShowsTab";
 import { PlaylistTab } from "@/components/channel-portal/PlaylistTab";
 import { TeamTab } from "@/components/channel-portal/TeamTab";
 import { AdSales } from "@/components/ads/AdSales";
@@ -32,6 +33,7 @@ interface Overview {
 const TABS = [
   { value: "schedule", label: "Schedule" },
   { value: "library", label: "Library" },
+  { value: "shows", label: "Shows" },
   { value: "ads", label: "Ads" },
   { value: "team", label: "Team" },
   { value: "plan", label: "Plan & payouts" },
@@ -157,6 +159,7 @@ export default function ChannelPortalPage() {
       {active === "playlist" && <PlaylistTab channelId={channel.id} onChanged={() => void mutate()} />}
       {active === "schedule" && <ScheduleTab channelId={channel.id} onChanged={() => void mutate()} />}
       {active === "library" && <LibraryTab channelId={channel.id} />}
+      {active === "shows" && <ShowsTab channelId={channel.id} />}
       {active === "ads" && (
         <>
           {!channel.is_network && channel.plan === "partner" ? (

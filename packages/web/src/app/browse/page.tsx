@@ -8,6 +8,7 @@ import { swrFetcher } from "@/lib/api";
 import { VideoCard, type VideoSummary } from "@/components/video/VideoCard";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Spinner";
+import { ShowsRow } from "@/components/shows/ShowsRow";
 
 interface Channel { id: string; name: string; slug: string; number?: number | null; genre?: string | null }
 interface ByChannel { channels: { channel: Channel; items: VideoSummary[] }[]; unassigned: VideoSummary[] }
@@ -98,11 +99,15 @@ function OnDemand() {
           {active ? `${active.name} has nothing on demand yet. Check back soon.` : "Nothing has been published yet. Check back soon."}
         </p>
       ) : slug ? (
+        <>
+        <ShowsRow channel={slug} eyebrow="Shows" title={`Shows on ${active?.name ?? "this channel"}.`} />
         <div className="mt-10 grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4">
           {one.data!.items.map((v) => <VideoCard key={v.id} video={v} />)}
         </div>
+        </>
       ) : (
         <>
+          <ShowsRow />
           {groups.map((g) => (
             <Row key={g.channel.id} eyebrow={`CH ${no(g.channel.number)}${g.channel.genre ? ` · ${g.channel.genre}` : ""}`} title={`${g.channel.name}.`} href={`/browse?channel=${g.channel.slug}`} items={g.items} />
           ))}

@@ -36,6 +36,7 @@ import portalRoutes from "./routes/portal";
 import mcpRoutes from "./routes/mcp";
 import assistantRoutes from "./routes/assistant";
 import browseRoutes from "./routes/browse";
+import showRoutes from "./routes/shows";
 import adRoutes from "./routes/ads";
 import adSalesRoutes from "./routes/adSales";
 import billingRoutes from "./routes/billing";
@@ -113,6 +114,7 @@ async function bootstrap(): Promise<void> {
   app.use("/api/channels", channelRoutes);
   app.use("/api/portal", portalRoutes);
   app.use("/api/browse", browseRoutes);
+  app.use("/api/shows", showRoutes);
   app.use("/api/mcp", mcpRoutes);
   app.use("/api/assistant", assistantRoutes);
   app.use("/api/ads", adRoutes);
