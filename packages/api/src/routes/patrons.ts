@@ -1,6 +1,6 @@
 import { Router, type Router as ExpressRouter } from "express";
 import { query } from "../config/database";
-import { stripe, stripeEnabled, PLATFORM_FEE } from "../config/stripe";
+import { stripe, stripeEnabled, PLATFORM_FEE, createCheckout } from "../config/stripe";
 import { env } from "../config/env";
 import { authenticate } from "../middleware/auth";
 import { requirePlan, requireRole } from "../middleware/requireRole";
@@ -115,7 +115,7 @@ router.post(
     if (tier.creator_id === req.user!.id) throw badRequest("Cannot patron yourself");
 
     const applicationFee = Math.round(tier.price_cents * PLATFORM_FEE.patron);
-    const session = await stripe.checkout.sessions.create({
+    const session = await createCheckout({
       mode: "subscription",
       line_items: [{ price: tier.stripe_price_id, quantity: 1 }],
       success_url: `${env.FRONTEND_URL}/creator?patron=success`,

@@ -1,6 +1,6 @@
 import { Router, type Router as ExpressRouter } from "express";
 import { query } from "../config/database";
-import { stripe, stripeEnabled, PLAN_PRICE } from "../config/stripe";
+import { stripe, stripeEnabled, PLAN_PRICE, createCheckout } from "../config/stripe";
 import { env } from "../config/env";
 import { generalPortalConfig } from "../services/stripePortal";
 import { authenticate } from "../middleware/auth";
@@ -60,7 +60,7 @@ router.post(
     if (!priceId) throw badRequest("Unknown or unconfigured plan", "BAD_PLAN");
 
     const customerId = await getOrCreateCustomer(req.user!.id, req.user!.email);
-    const session = await stripe.checkout.sessions.create({
+    const session = await createCheckout({
       mode: "subscription",
       customer: customerId,
       line_items: [{ price: priceId, quantity: 1 }],
