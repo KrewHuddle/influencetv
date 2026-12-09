@@ -8,6 +8,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { keepNextFromUrl } from "@/lib/nextPath";
 import { AuthShell } from "@/components/auth/AuthShell";
 
 function strength(pw: string): { label: string; cls: string } {
@@ -31,6 +32,7 @@ export default function RegisterPage() {
   useEffect(() => {
     const invited = new URLSearchParams(window.location.search).get("email");
     if (invited) setEmail(invited);
+    keepNextFromUrl();
   }, []);
   const [password, setPassword] = useState("");
   const [agree, setAgree] = useState(false);

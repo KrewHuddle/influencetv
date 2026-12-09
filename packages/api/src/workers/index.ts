@@ -11,6 +11,7 @@ import { runMonthlyPayouts } from "../services/payouts";
 import { expireComps } from "../services/billingHub";
 import { enforceAllPlanLimits } from "../services/planLimits";
 import { syncAllAutoPlaylists } from "../services/autoPlaylists";
+import { sendSetupReminders } from "../services/onboardingReminders";
 
 /**
  * Combined worker host (API droplet). Always runs the lightweight flash-sale
@@ -56,6 +57,10 @@ async function main(): Promise<void> {
     enforceAllPlanLimits()
       .then((n) => n > 0 && logger.info({ channels: n }, "Plan limits applied"))
       .catch((err) => logger.warn({ err: (err as Error).message }, "Plan limit check failed"));
+    // Reminders for channels whose setup is unfinished.
+    sendSetupReminders()
+      .then((n) => n > 0 && logger.info({ channels: n }, "Setup reminders sent"))
+      .catch((err) => logger.warn({ err: (err as Error).message }, "Setup reminders failed"));
     // On the 1st: pay channels their ad share (once a month).
     runMonthlyPayouts()
       .then((r) => r && logger.info({ payouts: r.length, paid: r.filter((x) => x.status === "paid").length }, "Monthly channel payouts"))

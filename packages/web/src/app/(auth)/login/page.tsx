@@ -1,7 +1,8 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { keepNextFromUrl, takeNext } from "@/lib/nextPath";
 import { Eye, EyeOff } from "lucide-react";
 import { AxiosError } from "axios";
 import { useAuth } from "@/hooks/useAuth";
@@ -19,6 +20,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Keep ?next= through "Continue with Google" and the email-confirm round trip.
+  useEffect(() => keepNextFromUrl(), []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,7 +29,7 @@ export default function LoginPage() {
     try {
       const u = await login(email, password);
       const STAFF = ["moderator", "channel_manager", "super_admin"];
-      router.push(u && STAFF.includes(u.role) ? "/admin" : "/");
+      router.push(takeNext(u && STAFF.includes(u.role) ? "/admin" : "/"));
     } catch (err) {
       const status = err instanceof AxiosError ? err.response?.status : undefined;
       if (status === 429) {

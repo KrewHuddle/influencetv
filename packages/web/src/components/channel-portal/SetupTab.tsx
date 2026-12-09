@@ -206,6 +206,11 @@ export function SetupTab({
 
   return (
     <div className="max-w-3xl">
+      {setup.reviewStatus === "draft" ? (
+        <Link href={`/studio/channels/${channelId}/setup`} className="mb-4 inline-block bg-itv-accent px-4 py-2 text-[13px] font-extrabold text-itv-on-accent">
+          Open the step-by-step setup →
+        </Link>
+      ) : null}
       <p className="mb-5 text-[13px] text-itv-muted">
         {doneCount} of {setup.steps.length} done
         {setup.reviewStatus !== "approved" ? " · your channel stays hidden from viewers until it’s approved" : ""}

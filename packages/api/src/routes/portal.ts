@@ -9,7 +9,7 @@ import {
   requireChannelAccess,
   type ChannelScopedRequest,
 } from "../middleware/channelAccess";
-import { badRequest, notFound } from "../middleware/errorHandler";
+import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
 import { asyncHandler } from "../utils/asyncHandler";
 import { paginate, parsePagination } from "../utils/pagination";
 import { ok } from "../utils/response";
@@ -27,7 +27,9 @@ import { artUpload, imageFromRequest, storeArt } from "../services/artStorage";
 import { redisClient } from "../config/redis";
 import type { ChannelPlan } from "../config/pricing";
 import { requireFeature } from "../services/planLimits";
-import { AGREEMENT_VERSION, notifyAdminsSubmitted, setupState } from "../services/channelOnboarding";
+import { AGREEMENT_VERSION, createChannelWithOwner, notifyAdminsSubmitted, setupState } from "../services/channelOnboarding";
+import { setupUrl } from "../services/onboardingReminders";
+import { channelStartedEmail, sendEmail } from "../config/email";
 
 /**
  * Channel self-service portal — lets the people who run a channel manage it
@@ -121,6 +123,52 @@ router.get(
   anyMember,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     ok(res, await setupState(req.params.channelId));
+  })
+);
+
+// POST /api/portal/channels/start { name, genre?, description? }
+// Self-serve: anyone with a verified account starts a channel and becomes its
+// owner. It stays hidden until they finish setup and the network approves it.
+const MAX_UNAPPROVED_CHANNELS = 2;
+router.post(
+  "/channels/start",
+  validateBody(
+    z.object({
+      name: z.string().trim().min(2).max(80),
+      genre: z.string().trim().max(100).optional(),
+      description: z.string().trim().max(2000).optional(),
+    }).strict()
+  ),
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const me = await query<{ email: string; email_verified: boolean; is_active: boolean }>(
+      "SELECT email, email_verified, is_active FROM users WHERE id = $1",
+      [req.user!.id]
+    );
+    const u = me.rows[0];
+    if (!u?.is_active) throw forbidden("This account can't start a channel");
+    if (!u.email_verified) throw badRequest("Confirm your email address first, then start your channel", "EMAIL_NOT_VERIFIED");
+    const open = await query<{ n: number }>(
+      `SELECT COUNT(*)::int AS n FROM channels c JOIN channel_members m ON m.channel_id = c.id
+        WHERE m.user_id = $1 AND m.role = 'owner' AND c.review_status <> 'approved'`,
+      [req.user!.id]
+    );
+    if (open.rows[0].n >= MAX_UNAPPROVED_CHANNELS) {
+      throw badRequest("Finish setting up the channel you've already started first", "TOO_MANY_CHANNELS");
+    }
+    const b = req.body as { name: string; genre?: string; description?: string };
+    const created = await createChannelWithOwner({
+      name: b.name,
+      genre: b.genre || null,
+      description: b.description || null,
+      ownerEmail: u.email,
+      actorId: req.user!.id,
+      reviewStatus: "draft",
+      createdVia: "self_serve",
+    });
+    await audit(req, "portal.channel.start", created.id, { name: b.name });
+    const m = channelStartedEmail(b.name, setupUrl(created.id));
+    await sendEmail(u.email, m.subject, m.html, m.text).catch(() => undefined);
+    ok(res, { id: created.id, slug: created.slug }, 201);
   })
 );
 

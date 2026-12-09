@@ -7,7 +7,7 @@ import { apiPost, swrFetcher } from "@/lib/api";
 import { money, type RateCard } from "@/lib/rateCard";
 import { useAuth } from "@/hooks/useAuth";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonClasses } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Spinner } from "@/components/ui/Spinner";
@@ -82,7 +82,8 @@ export default function PartnersPage() {
           ))}
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button onClick={() => setTier("channel")}>Apply for a channel</Button>
+          <Link href="/partners/start" className={buttonClasses("primary", "md")}>Start your channel</Link>
+          <span className="text-[12px] text-itv-muted">Free to start. Set it up in about 15 minutes; we review it before it goes public.</span>
           {user ? (
             <Link href="/studio/channels" className="text-[13px] font-bold text-itv-accent">
               Already have a channel? Choose your plan in its studio →
