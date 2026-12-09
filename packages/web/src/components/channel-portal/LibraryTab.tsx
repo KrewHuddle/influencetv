@@ -86,6 +86,9 @@ export function LibraryTab({ channelId }: { channelId: string }) {
                 <p className="truncate text-sm font-medium">{v.title ?? "Untitled"}</p>
                 <p className="text-[12px] text-itv-muted">
                   {[
+                    v.show_title
+                      ? `${v.show_title}${v.season_number ? ` S${v.season_number}` : ""}${v.episode_number ? ` E${v.episode_number}` : ""}`
+                      : null,
                     formatLength(v.duration_seconds),
                     v.youtube_video_id
                       ? `YouTube${v.youtube_channel_title ? ` · ${v.youtube_channel_title}` : ""}`

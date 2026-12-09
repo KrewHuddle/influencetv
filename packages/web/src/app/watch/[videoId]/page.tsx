@@ -1,7 +1,8 @@
 "use client";
 import { useMemo, useState } from "react";
 import useSWR from "swr";
-import { ShoppingBag, X } from "lucide-react";
+import Link from "next/link";
+import { ChevronRight, ShoppingBag, X } from "lucide-react";
 import { swrFetcher } from "@/lib/api";
 import { VideoPlayer } from "@/components/video/VideoPlayer";
 import { YouTubePlayer } from "@/components/video/YouTubePlayer";
@@ -21,7 +22,28 @@ interface Video {
   thumbnail_url?: string | null;
   creator_name?: string | null;
   view_count?: number | null;
+  episode?: Episode | null;
 }
+interface EpisodeRef {
+  id: string;
+  title: string | null;
+  thumbnail_url: string | null;
+  duration_seconds: number | null;
+  season_number: number | null;
+  episode_number: number | null;
+}
+interface Episode {
+  showTitle: string;
+  showSlug: string;
+  seasonNumber: number | null;
+  seasonTitle: string | null;
+  episodeNumber: number | null;
+  previous: EpisodeRef | null;
+  next: EpisodeRef | null;
+  season: EpisodeRef[];
+}
+const epLabel = (season: number | null, ep: number | null) =>
+  [season ? `S${season}` : null, ep ? `E${ep}` : null].filter(Boolean).join(" ");
 interface TaggedProduct {
   product_id: string;
   timestamp_seconds: number;
@@ -104,6 +126,25 @@ export default function WatchPage({ params }: { params: { videoId: string } }) {
       </div>
 
       <div className="mt-4">
+        {video?.episode ? (
+          <div className="mb-2 flex flex-wrap items-center gap-3">
+            <Link href={`/shows/${video.episode.showSlug}`} className="text-[13px] font-bold text-itv-accent hover:underline">
+              {video.episode.showTitle}
+            </Link>
+            {epLabel(video.episode.seasonNumber, video.episode.episodeNumber) ? (
+              <span className="text-[12px] font-semibold text-itv-muted">{epLabel(video.episode.seasonNumber, video.episode.episodeNumber)}</span>
+            ) : null}
+            {video.episode.next ? (
+              <Link
+                href={`/watch/${video.episode.next.id}`}
+                className="ml-auto inline-flex items-center gap-1 border border-itv-border px-3 py-1.5 text-[12px] font-bold hover:border-itv-muted"
+              >
+                Next episode{epLabel(video.episode.next.season_number, video.episode.next.episode_number) ? ` · ${epLabel(video.episode.next.season_number, video.episode.next.episode_number)}` : ""}
+                <ChevronRight size={14} />
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
         <h1 className="text-2xl font-black">{video?.title ?? "Untitled"}</h1>
         <p className="mt-1 text-sm text-itv-muted">{video?.youtube_channel_title ?? video?.creator_name ?? "Influence TV"} · {formatCount(video?.view_count)} views{video?.youtube_video_id ? " · via YouTube" : ""}</p>
         <div className="mt-3 flex gap-2">
@@ -111,6 +152,33 @@ export default function WatchPage({ params }: { params: { videoId: string } }) {
         </div>
         {video?.description && <p className="mt-4 whitespace-pre-line text-sm text-itv-text">{video.description}</p>}
       </div>
+
+      {video?.episode && video.episode.season.length > 1 ? (
+        <section className="mt-8">
+          <h2 className="mb-3 text-[13px] font-extrabold">
+            {video.episode.seasonNumber
+              ? `Season ${video.episode.seasonNumber}${video.episode.seasonTitle ? `: ${video.episode.seasonTitle}` : ""}`
+              : "Episodes"}
+          </h2>
+          <div className="[scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex gap-3 overflow-x-auto pb-2">
+            {video.episode.season.map((e) => (
+              <Link
+                key={e.id}
+                href={`/watch/${e.id}`}
+                aria-current={e.id === video.id ? "true" : undefined}
+                className={`w-[220px] shrink-0 border ${e.id === video.id ? "border-itv-accent" : "border-itv-border hover:border-itv-muted"}`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={e.thumbnail_url || "/placeholder.svg"} alt="" loading="lazy" className="aspect-video w-full object-cover" />
+                <p className="line-clamp-2 p-2 text-[12px] font-semibold">
+                  {e.episode_number ? `${e.episode_number}. ` : ""}
+                  {e.title ?? "Episode"}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       {/* shop-this-video rail */}
       {products.length > 0 && (

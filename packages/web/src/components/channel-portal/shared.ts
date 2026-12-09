@@ -36,6 +36,10 @@ export interface LibraryVideo {
   /** Set for titles imported from YouTube (played through YouTube's player). */
   youtube_video_id?: string | null;
   youtube_channel_title?: string | null;
+  show_id?: string | null;
+  show_title?: string | null;
+  season_number?: number | null;
+  episode_number?: number | null;
 }
 
 /** One video found at a pasted YouTube link. */
