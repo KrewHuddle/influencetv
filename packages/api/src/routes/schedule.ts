@@ -346,6 +346,7 @@ router.post(
       shuffle = false,
       adBreakEveryMinutes = 0,
       adBreakDurationSeconds = 60,
+      replace = false,
     } = req.body as {
       videoIds: string[];
       startTime: string;
@@ -354,6 +355,8 @@ router.post(
       shuffle?: boolean;
       adBreakEveryMinutes?: number;
       adBreakDurationSeconds?: number;
+      /** Take out programming in the window that hasn't started yet, then fill it. */
+      replace?: boolean;
     };
 
     if (!Array.isArray(videoIds) || videoIds.length === 0 || !videoIds.every(isUuid))
@@ -384,13 +387,15 @@ router.post(
       throw badRequest("No ready videos with known duration in the selection");
     if (shuffle) playlist = [...playlist].sort(() => Math.random() - 0.5);
 
-    // Existing blocks in the window (collision map).
+    // Existing blocks in the window (collision map). When replacing, only
+    // what has already started (or is a live show) stays in the way.
     const existing = await query<{ s: string; e: string }>(
       `SELECT start_time AS s, end_time AS e FROM schedule
        WHERE channel_id = $1 AND end_time > to_timestamp($2/1000.0)
          AND start_time < to_timestamp($3/1000.0)
+         AND ($4::boolean IS NOT TRUE OR start_time <= NOW() OR is_live IS TRUE)
        ORDER BY start_time`,
-      [channelId, start, end]
+      [channelId, start, end, replace]
     );
     const blocks = existing.rows.map((b) => ({
       s: new Date(b.s).getTime(),
@@ -448,6 +453,15 @@ router.post(
 
     try {
       await transaction(async (c) => {
+        if (replace) {
+          await c.query(
+            `DELETE FROM schedule
+              WHERE channel_id = $1 AND start_time > NOW()
+                AND start_time >= to_timestamp($2/1000.0) AND start_time < to_timestamp($3/1000.0)
+                AND is_live IS NOT TRUE`,
+            [channelId, start, end]
+          );
+        }
         for (const r of rows) {
           await c.query(
             `INSERT INTO schedule

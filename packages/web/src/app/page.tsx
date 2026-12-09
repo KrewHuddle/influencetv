@@ -114,7 +114,8 @@ function ChannelTile({ c, href }: { c: HomeChannel; href: string }) {
 /** Drop trailing hashtags ("… #shorts") from a title for display. */
 const cleanTitle = (t: string) => t.replace(/(\s+#[\w-]+)+\s*$/u, "").trim() || t;
 
-const showLine = (v: HomeVideo) => [v.creator_name, v.genre].filter(Boolean).join(" · ");
+// The channel a video is on says more than the account that uploaded it.
+const showLine = (v: HomeVideo) => [v.channel_name ?? v.creator_name, v.genre].filter(Boolean).join(" · ");
 
 /**
  * Home, editorial layout: a headliner beside three more picks, the latest
@@ -158,7 +159,9 @@ export default function HomePage() {
   // newest full-length video from each channel (the feed takes turns between
   // channels). They rotate, so it isn't always the same four.
   const promos: Promo[] = [];
-  const featured = latest.filter((v) => v.thumbnail_url).slice(0, 8);
+  // Full-length videos only: short clips are often phone video in a wide
+  // frame, which looks poor as a large tile.
+  const featured = latest.filter((v) => v.thumbnail_url && (v.duration_seconds ?? 0) >= 600).slice(0, 8);
   for (let i = 0; i < Math.max(SHOWS.length, featured.length); i++) {
     const show = SHOWS[i];
     if (show) {
