@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, Radio, Play, GraduationCap, User } from "lucide-react";
+import { Home, Radio, Play, Smartphone, GraduationCap, User } from "lucide-react";
 
 // Bottom bar surfaces the pillars most useful on mobile (<lg). Shop/Haggle/
 // Community are reachable via home sections and in-page links; cart is in TopBar.
@@ -9,6 +9,7 @@ const items = [
   { href: "/", label: "Home", Icon: Home },
   { href: "/live", label: "Live TV", Icon: Radio },
   { href: "/browse", label: "On Demand", Icon: Play },
+  { href: "/transit", label: "Transit", Icon: Smartphone },
   { href: "/training", label: "Learn", Icon: GraduationCap },
   { href: "/account", label: "You", Icon: User },
 ];

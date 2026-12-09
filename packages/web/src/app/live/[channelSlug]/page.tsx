@@ -22,6 +22,7 @@ interface Channel {
   hls_output_url: string | null;
   viewer_count?: number | null;
   mode?: "live" | "on_demand" | "playlist";
+  is_feed?: boolean;
 }
 
 const kfmt = (n?: number | null) =>
@@ -43,7 +44,8 @@ export default function ChannelPlayerPage({
   // An on-demand channel has no live stream: show its library instead.
   const router = useRouter();
   useEffect(() => {
-    if (channel?.mode === "on_demand") router.replace(`/browse?channel=${channel.slug}`);
+    // Transit TV (a channel that fills itself) is watched as a vertical feed.
+    if (channel?.mode === "on_demand") router.replace(channel.is_feed ? "/transit" : `/browse?channel=${channel.slug}`);
   }, [channel, router]);
   const { currentItem } = useTuneIn(channel?.id ?? null);
   const canChat = user && (FREE_ACCESS || user.plan !== "free");

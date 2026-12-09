@@ -11,6 +11,7 @@ const PRIMARY = [
   { href: "/", label: "Home" },
   { href: "/live", label: "Live TV" },
   { href: "/browse", label: "On Demand" },
+  { href: "/transit", label: "Transit TV" },
 ] as const;
 const SECONDARY = [
   { href: "/training", label: "Learn" },

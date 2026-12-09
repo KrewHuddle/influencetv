@@ -1,4 +1,4 @@
--- Automatic playlist channels: a playlist channel can fill itself with every
+-- Automatic channels: a channel can fill itself with every
 -- ready video of a given length, network-wide. The videos stay on their own
 -- channels too.
 ALTER TABLE channels
@@ -11,9 +11,10 @@ ALTER TABLE channels ADD CONSTRAINT channels_auto_length_check CHECK (
 );
 
 -- Transit TV: micro dramas and short-form, every video 1 to 5 minutes long.
+-- An on-demand channel watched as a swipeable vertical feed, made for phones.
 INSERT INTO channels (name, slug, genre, description, status, mode, review_status, approved_at,
                       is_network, playlist_started_at, auto_min_seconds, auto_max_seconds)
 VALUES ('Transit TV', 'transit-tv', 'Short Form',
         'Micro dramas and short-form stories from across the network. Every episode is one to five minutes: made for the ride.',
-        'active', 'playlist', 'approved', NOW(), true, NOW(), 60, 300)
+        'active', 'on_demand', 'approved', NOW(), true, NOW(), 60, 300)
 ON CONFLICT (slug) DO NOTHING;
