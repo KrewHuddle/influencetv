@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/Spinner";
 import { useToast } from "@/components/ui/Toast";
 import { formatCount } from "@/lib/constants";
 import { useCartStore } from "@/store/cartStore";
+import { DisplayAd } from "@/components/ads/DisplayAd";
 
 interface Video {
   id: string;
@@ -152,6 +153,7 @@ export default function WatchPage({ params }: { params: { videoId: string } }) {
         </div>
         {video?.description && <p className="mt-4 whitespace-pre-line text-sm text-itv-text">{video.description}</p>}
       </div>
+      <DisplayAd placement="rectangle" className="mt-8" />
 
       {video?.episode && video.episode.season.length > 1 ? (
         <section className="mt-8">

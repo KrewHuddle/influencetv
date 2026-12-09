@@ -68,6 +68,9 @@ importers:
       helmet:
         specifier: ^7.1.0
         version: 7.2.0
+      image-size:
+        specifier: 1.2.1
+        version: 1.2.1
       ioredis:
         specifier: ^5.4.1
         version: 5.11.1
@@ -9491,9 +9494,7 @@ snapshots:
     transitivePeerDependencies:
       - '@babel/core'
       - '@babel/preset-env'
-      - bufferutil
       - supports-color
-      - utf-8-validate
 
   '@react-native/normalize-colors@0.74.87': {}
 

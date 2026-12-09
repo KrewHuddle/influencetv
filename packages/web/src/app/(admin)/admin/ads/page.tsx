@@ -3,6 +3,7 @@ import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import { AdSales } from "@/components/ads/AdSales";
 import { AdOrders } from "@/components/ads/AdOrders";
+import { ImageAds } from "@/components/ads/ImageAds";
 
 interface Report {
   totals: { impressions: number; revenueCents: number };
@@ -15,7 +16,7 @@ export default function AdminAdsPage() {
     <div className="px-6 py-6">
       <h1 className="text-[22px] font-black">Ad Sales</h1>
       <p className="mb-6 mt-1 text-[13px] text-itv-muted">
-        Sponsorships and pay-per-view ads across the network. Each channel&rsquo;s team sells its own from the Ads tab in its studio.
+        Sponsorships, video ads and image ads across the network. Each channel&rsquo;s team sells its own from the Ads tab in its studio.
       </p>
       <div className="mb-6 grid grid-cols-2 gap-px bg-itv-border md:max-w-md">
         <div className="bg-itv-surface p-4">
@@ -29,6 +30,7 @@ export default function AdminAdsPage() {
       </div>
       <AdOrders />
       <AdSales />
+      <ImageAds />
     </div>
   );
 }

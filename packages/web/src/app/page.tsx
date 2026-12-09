@@ -8,6 +8,7 @@ import { SHOWS, showHref } from "@/lib/shows";
 import { PromoGrid, type Promo } from "@/components/home/PromoGrid";
 import { LinearPlayer } from "@/components/video/LinearPlayer";
 import { useTuneIn } from "@/hooks/useTuneIn";
+import { DisplayAd } from "@/components/ads/DisplayAd";
 
 interface HomeVideo {
   id: string;
@@ -256,6 +257,7 @@ export default function HomePage() {
           </>
         )}
       </section>
+      <DisplayAd placement="billboard" className={`${WRAP} pt-10`} />
 
       {/* latest episodes */}
       {episodes.length > 0 ? (

@@ -7,6 +7,7 @@ import { swrFetcher } from "@/lib/api";
 import { formatDuration } from "@/lib/constants";
 import { Skeleton } from "@/components/ui/Spinner";
 import { Badge } from "@/components/ui/Badge";
+import { DisplayAd, SponsorLogo } from "@/components/ads/DisplayAd";
 
 interface Episode {
   id: string;
@@ -88,6 +89,7 @@ export default function ShowPage({ params }: { params: { slug: string } }) {
               {show.episodeCount} episode{show.episodeCount === 1 ? "" : "s"}
             </p>
             {show.description ? <p className="mt-3 max-w-2xl whitespace-pre-line text-[15px] text-itv-text">{show.description}</p> : null}
+            <SponsorLogo channel={show.channel_slug} className="mt-3" />
             {first ? (
               <Link href={`/watch/${first.id}`} className="mt-5 inline-flex h-11 items-center gap-2 bg-itv-accent px-5 text-[14px] font-extrabold text-itv-on-accent hover:brightness-110">
                 <Play size={16} fill="currentColor" /> Play {tabs[0].key !== "none" ? `S${show.seasons[0]?.number} ` : ""}E{first.episode_number ?? 1}
@@ -98,6 +100,7 @@ export default function ShowPage({ params }: { params: { slug: string } }) {
       </section>
 
       <div className="mx-auto mt-10 max-w-[1400px] px-4 sm:px-8 lg:px-16">
+        <DisplayAd placement="leaderboard" channel={show.channel_slug} className="mb-8" />
         {tabs.length > 1 ? (
           <div className="mb-6 flex flex-wrap gap-2" role="tablist">
             {tabs.map((t) => (

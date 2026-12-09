@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { ZodError } from "zod";
+import { MulterError } from "multer";
 import { logger } from "../config/logger";
 import { httpErrorsTotal } from "../config/metrics";
 import { Sentry, sentryEnabled } from "../config/sentry";
@@ -48,6 +49,18 @@ export function errorHandler(
     res.status(err.statusCode).json({
       data: null,
       error: { message: err.message, code: err.code, ...(err.extra ?? {}) },
+    });
+    return;
+  }
+
+  // An upload that breaks the route's file rules (too big, too many files).
+  if (err instanceof MulterError) {
+    res.status(400).json({
+      data: null,
+      error: {
+        message: err.code === "LIMIT_FILE_SIZE" ? "That file is too big" : "That upload wasn't accepted",
+        code: err.code,
+      },
     });
     return;
   }
