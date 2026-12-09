@@ -28,6 +28,9 @@ import {
 } from "../services/youtube";
 import { loopSeconds, positionAt, type PlaylistEntry } from "../services/playlistClock";
 import type { AuthedRequest } from "../types";
+import { redisClient } from "../config/redis";
+import type { ChannelPlan } from "../config/pricing";
+import { requireFeature } from "../services/planLimits";
 import { AGREEMENT_VERSION, notifyAdminsSubmitted, setupState } from "../services/channelOnboarding";
 
 /**
@@ -62,7 +65,8 @@ async function audit(
 
 const CHANNEL_COLUMNS = `c.id, c.name, c.slug, c.description, c.genre, c.status,
   c.artwork_url, c.banner_url, c.viewer_count, c.requires_premium, c.hls_output_url, c.mode,
-  c.review_status, c.suspended_at, c.suspension_reason, c.suspension_note, c.plan, c.payment_failed_at`;
+  c.review_status, c.suspended_at, c.suspension_reason, c.suspension_note, c.plan, c.payment_failed_at,
+  c.is_network, c.is_main`;
 
 // GET /api/portal/channels — channels the caller runs (staff: all of them).
 router.get(
@@ -291,6 +295,50 @@ router.patch(
     );
     await audit(req, "portal.channel.update", req.params.channelId, b);
     ok(res, { channel: rows[0] });
+  })
+);
+
+// POST /api/portal/channels/:channelId/mode { mode } — owner picks the kind of
+// channel: a playlist channel, on-demand only, or a live channel (Channel Pro
+// and up) with a schedule and Go Live.
+router.post(
+  "/channels/:channelId/mode",
+  ownerOnly,
+  validateBody(z.object({ mode: z.enum(["live", "playlist", "on_demand"]) }).strict()),
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const id = req.params.channelId;
+    const next = req.body.mode as "live" | "playlist" | "on_demand";
+    const { rows } = await query<{
+      slug: string; mode: string; is_main: boolean; plan: ChannelPlan; is_network: boolean;
+      review_status: string; suspended_at: Date | null;
+    }>(
+      "SELECT slug, mode, is_main, plan, is_network, review_status, suspended_at FROM channels WHERE id = $1",
+      [id]
+    );
+    const c = rows[0];
+    if (!c) throw notFound("Channel not found");
+    if (c.is_main) throw badRequest("The main channel is always live", "MAIN_MUST_BE_LIVE");
+    if (next === c.mode) {
+      ok(res, { mode: c.mode });
+      return;
+    }
+    if (next === "live") await requireFeature(id, "live");
+    await query(
+      `UPDATE channels SET mode = $2, updated_at = NOW(),
+              playlist_started_at = CASE WHEN $3 THEN NOW() ELSE playlist_started_at END
+        WHERE id = $1`,
+      [id, next, next === "playlist"]
+    );
+    // Only a live channel has a 24-hour stream; a channel still in review or
+    // suspended starts it when it is approved or restored.
+    const onAir = c.review_status === "approved" && !c.suspended_at;
+    if (c.mode === "live" || (next === "live" && onAir)) {
+      await redisClient
+        .publish("apex:playout:control", JSON.stringify({ action: next === "live" ? "start" : "stop", channelId: id, slug: c.slug }))
+        .catch(() => undefined);
+    }
+    await audit(req, "portal.channel.mode", id, { from: c.mode, to: next });
+    ok(res, { mode: next });
   })
 );
 

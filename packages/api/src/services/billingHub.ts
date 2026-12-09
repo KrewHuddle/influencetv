@@ -4,6 +4,7 @@ import { stripe, stripeEnabled } from "../config/stripe";
 import { logger } from "../config/logger";
 import { CHANNEL_PLANS } from "../config/pricing";
 import { badRequest, notFound } from "../middleware/errorHandler";
+import { enforcePlanLimits } from "./planLimits";
 
 // The admin billing hub: every paying account in one place (channels,
 // advertisers, viewers), what Stripe has billed them, and the money tools —
@@ -441,6 +442,7 @@ export async function endComp(channelId: string): Promise<boolean> {
       WHERE id = $1 AND comp_plan IS NOT NULL`,
     [channelId]
   );
+  if (rowCount) await enforcePlanLimits(channelId);
   return !!rowCount;
 }
 

@@ -9,6 +9,7 @@ import { logger } from "../config/logger";
 import { enforceNonPayment } from "../services/channelStatus";
 import { runMonthlyPayouts } from "../services/payouts";
 import { expireComps } from "../services/billingHub";
+import { enforceAllPlanLimits } from "../services/planLimits";
 
 /**
  * Combined worker host (API droplet). Always runs the lightweight flash-sale
@@ -42,6 +43,10 @@ async function main(): Promise<void> {
     expireComps()
       .then((n) => n > 0 && logger.info({ channels: n }, "Comps ended"))
       .catch((err) => logger.warn({ err: (err as Error).message }, "Comp expiry failed"));
+    // Any live channel whose plan no longer includes it becomes a playlist channel.
+    enforceAllPlanLimits()
+      .then((n) => n > 0 && logger.info({ channels: n }, "Plan limits applied"))
+      .catch((err) => logger.warn({ err: (err as Error).message }, "Plan limit check failed"));
     // On the 1st: pay channels their ad share (once a month).
     runMonthlyPayouts()
       .then((r) => r && logger.info({ payouts: r.length, paid: r.filter((x) => x.status === "paid").length }, "Monthly channel payouts"))

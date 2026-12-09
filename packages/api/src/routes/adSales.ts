@@ -2,6 +2,7 @@ import { Router, type Router as ExpressRouter } from "express";
 import { query } from "../config/database";
 import { authenticate } from "../middleware/auth";
 import type { AuthedRequest } from "../types";
+import { requireFeature } from "../services/planLimits";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
 import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
@@ -22,6 +23,11 @@ import {
  */
 const router: ExpressRouter = Router();
 router.use(authenticate);
+
+/** A channel's team sells its own sponsors from Channel Pro up (staff always can). */
+async function sellsSponsors(req: AuthedRequest, channelId: string | null): Promise<void> {
+  if (channelId && !isNetworkStaff(req.user!)) await requireFeature(channelId, "sponsors");
+}
 
 /** Resolve who is asking and for which channel. Null channel = whole network (staff only). */
 async function scope(req: AuthedRequest, raw: unknown): Promise<string | null> {
@@ -160,6 +166,7 @@ router.post(
   asyncHandler(async (req: AuthedRequest, res) => {
     const b = req.body as { name?: string; email?: string; contactName?: string; phone?: string; channelId?: string };
     const ch = await scope(req, b.channelId);
+    await sellsSponsors(req, ch);
     const name = (b.name ?? "").trim();
     const email = (b.email ?? "").trim().toLowerCase();
     if (!name) throw badRequest("Enter the advertiser’s name", "NO_NAME");
@@ -182,6 +189,7 @@ router.post(
       billing?: string; startDate?: string; endDate?: string; videoId?: string;
     };
     const ch = await scope(req, b.channelId);
+    await sellsSponsors(req, ch);
     const adv = await advertiserFor(b.advertiserId, ch);
     const title = (b.title ?? "").trim();
     if (!title) throw badRequest("Say what is being sponsored", "NO_TITLE");
@@ -308,6 +316,7 @@ router.post(
       budgetCents?: number; startDate?: string; endDate?: string;
     };
     const ch = await scope(req, b.channelId);
+    await sellsSponsors(req, ch);
     const adv = await advertiserFor(b.advertiserId, ch);
     const videoId = await readyVideo(b.videoId, ch);
     const cpm = cents(b.cpmCents, "The rate per 1,000 views", 100);

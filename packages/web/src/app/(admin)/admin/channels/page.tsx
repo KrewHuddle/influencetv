@@ -15,6 +15,7 @@ interface Channel {
   review_status?: "draft" | "submitted" | "approved"; submitted_at?: string | null;
   suspended_at?: string | null; suspension_reason?: string | null; suspension_note?: string | null;
   plan?: "partner" | "pro" | "plus"; plan_status?: string | null; payouts_enabled?: boolean; payment_failed_at?: string | null;
+  is_network?: boolean; comp_plan?: "pro" | "plus" | null;
 }
 
 const PLAN_NAME = { partner: "Partner", pro: "Channel Pro", plus: "Channel Plus" } as const;
@@ -67,6 +68,25 @@ export default function AdminChannelsPage() {
 
   const [killConfirm, setKillConfirm] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  const setNetwork = async (c: Channel, isNetwork: boolean) => {
+    setBusyId(c.id);
+    try {
+      const r = await api.post(`/api/admin/channels/${c.id}/network`, { isNetwork });
+      const moved = (r.data?.data as { movedToPlaylist?: boolean } | undefined)?.movedToPlaylist;
+      toast({
+        title: isNetwork
+          ? `${c.name} is a network channel: every feature, no plan`
+          : `${c.name} is on its ${PLAN_NAME[c.plan ?? "partner"]} plan${moved ? " and is now a playlist channel" : ""}`,
+      });
+      void mutate();
+    } catch (err) {
+      const msg = (err as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message;
+      toast({ title: "Couldn't update channel", description: msg, variant: "error" });
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const setRole = async (c: Channel, body: { isMain?: boolean; mode?: string }, done: string) => {
     setBusyId(c.id);
@@ -172,7 +192,7 @@ export default function AdminChannelsPage() {
                 {c.mode === "on_demand" ? <span className="ml-2 border border-itv-cyan px-1.5 py-0.5 text-[10px] font-bold uppercase text-itv-cyan">On demand</span> : null}
                 {c.mode === "playlist" ? <span className="ml-2 border border-itv-cyan px-1.5 py-0.5 text-[10px] font-bold uppercase text-itv-cyan">Playlist channel</span> : null}
               </p>
-              <p className="text-[11px] text-itv-faint">{c.genre ?? "—"} · {c.status} · {c.viewer_count} viewers · {PLAN_NAME[c.plan ?? "partner"]}{c.payouts_enabled ? " · payouts connected" : ""}</p>
+              <p className="text-[11px] text-itv-faint">{c.genre ?? "—"} · {c.status} · {c.viewer_count} viewers · {c.is_network ? "Network channel" : `${PLAN_NAME[c.plan ?? "partner"]}${c.comp_plan ? " (comped)" : ""}`}{c.payouts_enabled ? " · payouts connected" : ""}</p>
               <p className="mt-1 flex flex-wrap gap-1.5">
                 {c.suspended_at ? (
                   <span className="bg-itv-live px-1.5 py-0.5 text-[10px] font-bold uppercase text-white" title={c.suspension_note ?? undefined}>
@@ -228,6 +248,16 @@ export default function AdminChannelsPage() {
               >
                 Manage
               </Link>
+              {!c.is_main ? (
+                <button
+                  onClick={() => setNetwork(c, !c.is_network)}
+                  disabled={busyId === c.id}
+                  title={c.is_network ? "Put it on its plan (Partner, Pro or Plus)" : "Run by Influence TV: every feature, no plan or bill"}
+                  className="border border-itv-border px-3 py-1 text-[11px] font-bold uppercase tracking-[1px] hover:bg-itv-hover disabled:opacity-40"
+                >
+                  {c.is_network ? "Remove network" : "Make network"}
+                </button>
+              ) : null}
               {!c.is_main && c.mode === "live" ? (
                 <button
                   onClick={() => setRole(c, { isMain: true }, `${c.name} is now the main channel`)}

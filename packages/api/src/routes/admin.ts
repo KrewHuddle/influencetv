@@ -22,6 +22,9 @@ import {
 import { channelApprovedEmail, channelChangesRequestedEmail, sendEmail } from "../config/email";
 import { env } from "../config/env";
 import type { AuthedRequest } from "../types";
+import { enforcePlanLimits, planAllows } from "../services/planLimits";
+import { isUuid } from "../middleware/channelAccess";
+import type { ChannelPlan } from "../config/pricing";
 
 const router: ExpressRouter = Router();
 
@@ -115,7 +118,7 @@ router.get(
     const { rows } = await query(
       `SELECT c.id, c.name, c.slug, c.genre, c.status, c.viewer_count, c.requires_premium, c.is_main, c.mode,
               c.review_status, c.submitted_at, c.suspended_at, c.suspension_reason, c.suspension_note,
-              c.plan, c.plan_status, c.payouts_enabled, c.payment_failed_at,
+              c.plan, c.plan_status, c.payouts_enabled, c.payment_failed_at, c.is_network, c.comp_plan,
               (SELECT string_agg(COALESCE(u.display_name, u.email), ', ' ORDER BY m.created_at)
                  FROM channel_members m JOIN users u ON u.id = m.user_id
                 WHERE m.channel_id = c.id AND m.role = 'owner') AS owners,
@@ -286,13 +289,19 @@ router.post(
   asyncHandler(async (req: AuthedRequest, res) => {
     const { isMain, mode } = req.body as { isMain?: boolean; mode?: string };
     if (mode !== undefined && !["live", "on_demand", "playlist"].includes(mode)) throw badRequest("mode must be live, on_demand or playlist");
-    const cur = await query<{ slug: string; is_main: boolean; mode: string }>(
-      "SELECT slug, is_main, mode FROM channels WHERE id=$1", [req.params.id]
+    const cur = await query<{ slug: string; is_main: boolean; mode: string; plan: ChannelPlan; is_network: boolean }>(
+      "SELECT slug, is_main, mode, plan, is_network FROM channels WHERE id=$1", [req.params.id]
     );
     const c = cur.rows[0];
     if (!c) throw notFound("Channel not found");
     const nextMode = mode ?? c.mode;
     const nextMain = isMain ?? c.is_main;
+    if (nextMode === "live" && c.mode !== "live" && !nextMain && !planAllows(c.plan, c.is_network, "live")) {
+      throw badRequest(
+        "A live channel comes with Channel Pro. Upgrade it, comp it in Billing, or mark it as a network channel.",
+        "PLAN_REQUIRED"
+      );
+    }
     if (nextMain && nextMode !== "live") throw badRequest("The main channel has to be a live channel", "MAIN_MUST_BE_LIVE");
     if (nextMain && !c.is_main) await query("UPDATE channels SET is_main=false WHERE is_main");
     // A playlist channel's clock starts the moment it becomes one.
@@ -311,6 +320,24 @@ router.post(
     }
     await logAudit(req, "channel.role", "channel", req.params.id, { isMain: nextMain, mode: nextMode });
     ok(res, { channel: { id: req.params.id, is_main: nextMain, mode: nextMode } });
+  })
+);
+
+// POST /api/admin/channels/:id/network { isNetwork } — run by Influence TV
+// itself: every feature, no plan or bill. Turning it off puts the channel on
+// its plan (a Partner channel that was live becomes a playlist channel).
+router.post(
+  "/channels/:id/network",
+  superOnly,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const isNetwork = (req.body as { isNetwork?: unknown })?.isNetwork;
+    if (!isUuid(req.params.id)) throw notFound("Channel not found");
+    if (typeof isNetwork !== "boolean") throw badRequest("isNetwork must be true or false");
+    const r = await query("UPDATE channels SET is_network = $2, updated_at = NOW() WHERE id = $1", [req.params.id, isNetwork]);
+    if (!r.rowCount) throw notFound("Channel not found");
+    const movedToPlaylist = isNetwork ? false : await enforcePlanLimits(req.params.id);
+    await logAudit(req, "channel.network", "channel", req.params.id, { isNetwork });
+    ok(res, { isNetwork, movedToPlaylist });
   })
 );
 

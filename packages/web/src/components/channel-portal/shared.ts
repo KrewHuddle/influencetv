@@ -18,6 +18,9 @@ export interface PortalChannel {
   suspension_note?: string | null;
   plan?: "partner" | "pro" | "plus";
   payment_failed_at?: string | null;
+  /** Run by Influence TV itself: every feature, no plan. */
+  is_network?: boolean;
+  is_main?: boolean;
   access?: ChannelAccess;
 }
 
