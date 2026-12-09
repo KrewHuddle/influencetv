@@ -1,5 +1,11 @@
 import express, { Router, type Router as ExpressRouter } from "express";
 import type Stripe from "stripe";
+import {
+  handleBillingCheckout,
+  recordSponsorshipInvoice,
+  syncChannelPlan,
+  syncSponsorship,
+} from "../services/billingWebhooks";
 import { stripe } from "../config/stripe";
 import { env } from "../config/env";
 import { query, transaction } from "../config/database";
@@ -87,6 +93,8 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
   switch (event.type) {
     case "checkout.session.completed": {
       const session = event.data.object as Stripe.Checkout.Session;
+      // Channel plans and Advertise-page orders.
+      if (await handleBillingCheckout(session)) break;
       if (session.mode !== "subscription" || !session.subscription) break;
       const sub = await stripe.subscriptions.retrieve(session.subscription as string);
       // Patron checkouts carry creatorId/tierId/fanId; plan checkouts carry userId/plan.
@@ -120,6 +128,14 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
         break;
       }
       const sub = await stripe.subscriptions.retrieve(invoice.subscription as string);
+      if (sub.metadata.kind === "ad_order") {
+        await recordSponsorshipInvoice(invoice, sub);
+        break;
+      }
+      if (sub.metadata.kind === "channel_plan") {
+        await syncChannelPlan(sub);
+        break;
+      }
       if (sub.metadata.creatorId) {
         await recordPatronEarning(sub, invoice);
         break;
@@ -164,6 +180,14 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
 
     case "customer.subscription.updated": {
       const sub = event.data.object as Stripe.Subscription;
+      if (sub.metadata.kind === "channel_plan") {
+        await syncChannelPlan(sub);
+        break;
+      }
+      if (sub.metadata.kind === "ad_order") {
+        await syncSponsorship(sub, false);
+        break;
+      }
       const userId = sub.metadata.userId;
       const plan = sub.metadata.plan;
       if (userId && plan) await upsertSubscription(sub, userId, plan);
@@ -172,6 +196,14 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
 
     case "customer.subscription.deleted": {
       const sub = event.data.object as Stripe.Subscription;
+      if (sub.metadata.kind === "channel_plan") {
+        await syncChannelPlan(sub, true);
+        break;
+      }
+      if (sub.metadata.kind === "ad_order") {
+        await syncSponsorship(sub, true);
+        break;
+      }
       if (sub.metadata.creatorId && sub.metadata.tierId) {
         await query(
           "UPDATE patron_subscriptions SET status='cancelled', cancelled_at=NOW() WHERE stripe_subscription_id=$1",

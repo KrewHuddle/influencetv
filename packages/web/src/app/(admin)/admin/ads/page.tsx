@@ -2,6 +2,7 @@
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import { AdSales } from "@/components/ads/AdSales";
+import { AdOrders } from "@/components/ads/AdOrders";
 
 interface Report {
   totals: { impressions: number; revenueCents: number };
@@ -26,6 +27,7 @@ export default function AdminAdsPage() {
           <p className="mt-2 text-[26px] font-black">{dollars(report?.totals.revenueCents)}</p>
         </div>
       </div>
+      <AdOrders />
       <AdSales />
     </div>
   );

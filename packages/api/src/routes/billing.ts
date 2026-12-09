@@ -1,0 +1,352 @@
+import { Router, type Router as ExpressRouter } from "express";
+import { z } from "zod";
+import { query } from "../config/database";
+import { stripe, stripeEnabled } from "../config/stripe";
+import { env } from "../config/env";
+import {
+  CHANNEL_PLANS,
+  SPONSOR_PACKAGES,
+  VIEWS,
+  WHITELABEL,
+  viewsPriceCents,
+  type ChannelPlan,
+  type SponsorPackage,
+} from "../config/pricing";
+import { authenticate } from "../middleware/auth";
+import { requireRole } from "../middleware/requireRole";
+import { isUuid, requireChannelAccess, type ChannelScopedRequest } from "../middleware/channelAccess";
+import { badRequest, notFound } from "../middleware/errorHandler";
+import { asyncHandler } from "../utils/asyncHandler";
+import { ok } from "../utils/response";
+import { validateBody } from "../utils/validate";
+import { priceIdFor } from "../services/stripeCatalog";
+import { channelPortalConfig } from "../services/stripePortal";
+
+const router: ExpressRouter = Router();
+
+const needStripe = () => {
+  if (!stripeEnabled) throw badRequest("Payments are not set up yet", "STRIPE_DISABLED");
+};
+
+// ── public rate card ────────────────────────────────────────────────────────
+// GET /api/billing/rate-card
+router.get(
+  "/rate-card",
+  asyncHandler(async (_req, res) => {
+    const channels = await query<{ id: string; name: string; slug: string }>(
+      `SELECT id, name, slug FROM channels
+        WHERE status <> 'maintenance'
+        ORDER BY is_main DESC, name ASC`
+    );
+    ok(res, {
+      sponsorships: Object.entries(SPONSOR_PACKAGES).map(([id, p]) => ({
+        id,
+        name: p.name,
+        monthlyCents: p.monthlyCents,
+        needsChannel: p.needsChannel,
+        needsShow: p.needsShow,
+        features: p.features,
+      })),
+      views: VIEWS,
+      channelPlans: Object.entries(CHANNEL_PLANS).map(([id, p]) => ({
+        id,
+        name: p.name,
+        monthlyCents: p.monthlyCents,
+        adSharePercent: p.adSharePercent,
+        features: p.features,
+      })),
+      whitelabel: {
+        embed: { name: WHITELABEL.embed.name, monthlyCents: WHITELABEL.embed.monthlyCents, setupCents: 0, features: WHITELABEL.embed.features },
+        apps: { name: WHITELABEL.apps.name, monthlyCents: WHITELABEL.apps.monthlyCents, setupCents: WHITELABEL.apps.setupCents, features: WHITELABEL.apps.features },
+        networkAdCutPercent: WHITELABEL.networkAdCutPercent,
+      },
+      channels: channels.rows,
+    });
+  })
+);
+
+// ── advertisers buy from the Advertise page ─────────────────────────────────
+const adOrderSchema = z
+  .object({
+    package: z.enum(["show", "channel", "network", "views"]),
+    channelId: z.string().uuid().optional(),
+    showName: z.string().trim().min(1).max(255).optional(),
+    impressions: z.coerce.number().int().positive().max(VIEWS.maxImpressions).optional(),
+    businessName: z.string().trim().min(2).max(255),
+    contactName: z.string().trim().max(255).optional(),
+    email: z.string().trim().email().max(255),
+    phone: z.string().trim().max(50).optional(),
+    notes: z.string().trim().max(2000).optional(),
+  })
+  .strict();
+
+// POST /api/billing/ad-orders → { checkoutUrl }
+router.post(
+  "/ad-orders",
+  validateBody(adOrderSchema),
+  asyncHandler(async (req, res) => {
+    needStripe();
+    const b = req.body as z.infer<typeof adOrderSchema>;
+    let amountCents: number;
+    let lineItem: { price: string; quantity: number } | { price_data: object; quantity: number };
+    let description: string;
+
+    if (b.package === "views") {
+      if (!b.impressions) throw badRequest("Choose how many views", "NO_IMPRESSIONS");
+      amountCents = viewsPriceCents(b.impressions);
+      if (amountCents < VIEWS.minCents) {
+        throw badRequest(`The smallest order is $${VIEWS.minCents / 100}`, "BELOW_MINIMUM");
+      }
+      description = `${b.impressions.toLocaleString("en-US")} ad views on Influence TV`;
+      lineItem = {
+        quantity: 1,
+        price_data: { currency: "usd", unit_amount: amountCents, product_data: { name: description } },
+      };
+    } else {
+      const pkg = SPONSOR_PACKAGES[b.package as SponsorPackage];
+      if (pkg.needsChannel && !b.channelId) throw badRequest("Choose a channel", "NO_CHANNEL");
+      if (pkg.needsShow && !b.showName) throw badRequest("Name the show you want to sponsor", "NO_SHOW");
+      amountCents = pkg.monthlyCents;
+      description = pkg.name;
+      lineItem = { price: await priceIdFor(pkg.lookupKey), quantity: 1 };
+    }
+
+    if (b.channelId && (b.package === "show" || b.package === "channel")) {
+      const ch = await query("SELECT 1 FROM channels WHERE id = $1", [b.channelId]);
+      if (!ch.rowCount) throw notFound("Channel not found");
+    }
+
+    const { rows } = await query<{ id: string }>(
+      `INSERT INTO ad_orders
+         (package, channel_id, show_name, impressions, amount_cents,
+          business_name, contact_name, email, phone, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [
+        b.package,
+        b.package === "show" || b.package === "channel" ? b.channelId : null,
+        b.package === "show" ? b.showName : null,
+        b.package === "views" ? b.impressions : null,
+        amountCents,
+        b.businessName,
+        b.contactName ?? null,
+        b.email.toLowerCase(),
+        b.phone ?? null,
+        b.notes ?? null,
+      ]
+    );
+    const orderId = rows[0].id;
+    const meta = { kind: "ad_order", orderId, package: b.package };
+    const recurring = b.package !== "views";
+
+    const session = await stripe.checkout.sessions.create({
+      mode: recurring ? "subscription" : "payment",
+      customer_email: b.email,
+      line_items: [lineItem as never],
+      allow_promotion_codes: true,
+      billing_address_collection: "required",
+      success_url: `${env.FRONTEND_URL}/advertise?paid=1`,
+      cancel_url: `${env.FRONTEND_URL}/advertise?cancelled=1`,
+      metadata: meta,
+      ...(recurring
+        ? { subscription_data: { metadata: meta, description } }
+        : {
+            customer_creation: "always" as const,
+            payment_method_types: ["card" as const],
+            payment_intent_data: { metadata: meta, description },
+          }),
+    });
+    await query("UPDATE ad_orders SET stripe_checkout_session_id = $1 WHERE id = $2", [session.id, orderId]);
+    ok(res, { checkoutUrl: session.url }, 201);
+  })
+);
+
+// ── channel plans ───────────────────────────────────────────────────────────
+const anyMember = requireChannelAccess();
+const ownerOnly = requireChannelAccess({ ownerOnly: true });
+
+// GET /api/billing/channels/:channelId/plan
+router.get(
+  "/channels/:channelId/plan",
+  authenticate,
+  anyMember,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const { rows } = await query<{ plan: ChannelPlan; plan_status: string | null; stripe_subscription_id: string | null; is_paying: boolean }>(
+      "SELECT plan, plan_status, stripe_subscription_id, is_paying FROM channels WHERE id = $1",
+      [req.params.channelId]
+    );
+    const c = rows[0];
+    ok(res, {
+      plan: c.plan,
+      status: c.plan_status,
+      hasBilling: Boolean(c.stripe_subscription_id),
+      isPaying: c.is_paying,
+      access: req.channelAccess,
+    });
+  })
+);
+
+// POST /api/billing/channels/:channelId/plan  { plan: "pro" | "plus" } → { url }
+// A channel with no subscription goes to checkout; one with a subscription
+// goes to its billing page, where it can switch plans or cancel.
+router.post(
+  "/channels/:channelId/plan",
+  authenticate,
+  ownerOnly,
+  validateBody(z.object({ plan: z.enum(["pro", "plus"]) }).strict()),
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    needStripe();
+    const plan = req.body.plan as "pro" | "plus";
+    const channelId = req.params.channelId;
+    const { rows } = await query<{ name: string; stripe_customer_id: string | null; stripe_subscription_id: string | null }>(
+      "SELECT name, stripe_customer_id, stripe_subscription_id FROM channels WHERE id = $1",
+      [channelId]
+    );
+    const ch = rows[0];
+
+    let customerId = ch.stripe_customer_id;
+    if (!customerId) {
+      const customer = await stripe.customers.create({
+        name: ch.name,
+        email: req.user!.email,
+        metadata: { channelId },
+      });
+      customerId = customer.id;
+      await query("UPDATE channels SET stripe_customer_id = $1 WHERE id = $2", [customerId, channelId]);
+    }
+
+    const returnUrl = `${env.FRONTEND_URL}/studio/channels/${channelId}?tab=plan`;
+    if (ch.stripe_subscription_id) {
+      const portal = await stripe.billingPortal.sessions.create({
+        customer: customerId,
+        configuration: await channelPortalConfig(),
+        return_url: returnUrl,
+      });
+      ok(res, { url: portal.url });
+      return;
+    }
+
+    const meta = { kind: "channel_plan", channelId, plan };
+    const session = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      customer: customerId,
+      line_items: [{ price: await priceIdFor(CHANNEL_PLANS[plan].lookupKey!), quantity: 1 }],
+      allow_promotion_codes: true,
+      success_url: `${returnUrl}&upgraded=1`,
+      cancel_url: returnUrl,
+      metadata: meta,
+      subscription_data: { metadata: meta },
+    });
+    ok(res, { url: session.url });
+  })
+);
+
+// POST /api/billing/channels/:channelId/portal → { url }
+router.post(
+  "/channels/:channelId/portal",
+  authenticate,
+  ownerOnly,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    needStripe();
+    const { rows } = await query<{ stripe_customer_id: string | null }>(
+      "SELECT stripe_customer_id FROM channels WHERE id = $1",
+      [req.params.channelId]
+    );
+    if (!rows[0]?.stripe_customer_id) throw badRequest("This channel has no billing yet", "NO_BILLING");
+    const portal = await stripe.billingPortal.sessions.create({
+      customer: rows[0].stripe_customer_id,
+      configuration: await channelPortalConfig(),
+      return_url: `${env.FRONTEND_URL}/studio/channels/${req.params.channelId}?tab=plan`,
+    });
+    ok(res, { url: portal.url });
+  })
+);
+
+// ── white-label interest ────────────────────────────────────────────────────
+const whitelabelSchema = z
+  .object({
+    tier: z.enum(["channel", "embed", "apps"]),
+    name: z.string().trim().min(2).max(255),
+    email: z.string().trim().email().max(255),
+    organization: z.string().trim().max(255).optional(),
+    website: z.string().trim().max(500).optional(),
+    message: z.string().trim().max(2000).optional(),
+  })
+  .strict();
+
+// POST /api/billing/whitelabel-requests
+router.post(
+  "/whitelabel-requests",
+  validateBody(whitelabelSchema),
+  asyncHandler(async (req, res) => {
+    const b = req.body as z.infer<typeof whitelabelSchema>;
+    await query(
+      `INSERT INTO whitelabel_requests (tier, name, email, organization, website, message)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [b.tier, b.name, b.email.toLowerCase(), b.organization ?? null, b.website ?? null, b.message ?? null]
+    );
+    ok(res, { received: true }, 201);
+  })
+);
+
+// ── network team ────────────────────────────────────────────────────────────
+const staff = [authenticate, requireRole("channel_manager")];
+
+// GET /api/billing/admin/ad-orders
+router.get(
+  "/admin/ad-orders",
+  ...staff,
+  asyncHandler(async (_req, res) => {
+    const { rows } = await query(
+      `SELECT o.id, o.package, o.show_name, o.impressions, o.amount_cents, o.business_name,
+              o.contact_name, o.email, o.phone, o.notes, o.status, o.paid_at, o.created_at,
+              o.advertiser_id, o.sponsorship_id, c.name AS channel_name
+         FROM ad_orders o LEFT JOIN channels c ON c.id = o.channel_id
+        WHERE o.status <> 'pending' OR o.created_at > NOW() - INTERVAL '2 days'
+        ORDER BY o.created_at DESC LIMIT 200`
+    );
+    ok(res, rows);
+  })
+);
+
+// PATCH /api/billing/admin/ad-orders/:id  { status: "set_up" | "paid" }
+router.patch(
+  "/admin/ad-orders/:id",
+  ...staff,
+  validateBody(z.object({ status: z.enum(["set_up", "paid"]) }).strict()),
+  asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.id)) throw notFound("Order not found");
+    const r = await query(
+      "UPDATE ad_orders SET status = $2 WHERE id = $1 AND status IN ('paid', 'set_up') RETURNING id",
+      [req.params.id, req.body.status]
+    );
+    if (!r.rowCount) throw notFound("Order not found or not paid");
+    ok(res, { updated: true });
+  })
+);
+
+// GET /api/billing/admin/whitelabel-requests
+router.get(
+  "/admin/whitelabel-requests",
+  ...staff,
+  asyncHandler(async (_req, res) => {
+    const { rows } = await query(
+      `SELECT id, tier, name, email, organization, website, message, status, created_at
+         FROM whitelabel_requests ORDER BY created_at DESC LIMIT 200`
+    );
+    ok(res, rows);
+  })
+);
+
+// PATCH /api/billing/admin/whitelabel-requests/:id  { status }
+router.patch(
+  "/admin/whitelabel-requests/:id",
+  ...staff,
+  validateBody(z.object({ status: z.enum(["new", "contacted", "closed"]) }).strict()),
+  asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.id)) throw notFound("Request not found");
+    await query("UPDATE whitelabel_requests SET status = $2 WHERE id = $1", [req.params.id, req.body.status]);
+    ok(res, { updated: true });
+  })
+);
+
+export default router;
