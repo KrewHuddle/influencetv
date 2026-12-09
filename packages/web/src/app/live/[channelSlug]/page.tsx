@@ -13,6 +13,7 @@ import { HaggleOverlay } from "@/components/shop/HaggleOverlay";
 import { useTuneIn } from "@/hooks/useTuneIn";
 import { ShowsRow } from "@/components/shows/ShowsRow";
 import { useAuth } from "@/hooks/useAuth";
+import { DisplayAd, SponsorLogo } from "@/components/ads/DisplayAd";
 
 interface Channel {
   id: string;
@@ -90,9 +91,13 @@ export default function ChannelPlayerPage({
         </div>
 
         <div className="mt-4">
-          <h1 className="text-[18px] font-black">{channel?.name ?? channelSlug}</h1>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-[18px] font-black">{channel?.name ?? channelSlug}</h1>
+            <SponsorLogo channel={channelSlug} />
+          </div>
           <p className="text-sm text-itv-muted">{currentItem?.title ?? "—"}</p>
         </div>
+        <DisplayAd placement="leaderboard" channel={channelSlug} className="mt-6" />
         <ShowsRow channel={channelSlug} eyebrow="On demand" title={`Shows from ${channel?.name ?? "this channel"}.`} />
       </div>
 

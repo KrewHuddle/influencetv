@@ -1,5 +1,5 @@
 "use client";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Search } from "lucide-react";
@@ -9,6 +9,7 @@ import { VideoCard, type VideoSummary } from "@/components/video/VideoCard";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Spinner";
 import { ShowsRow } from "@/components/shows/ShowsRow";
+import { DisplayAd } from "@/components/ads/DisplayAd";
 
 interface Channel { id: string; name: string; slug: string; number?: number | null; genre?: string | null }
 interface ByChannel { channels: { channel: Channel; items: VideoSummary[] }[]; unassigned: VideoSummary[] }
@@ -85,6 +86,8 @@ function OnDemand() {
         ))}
       </nav>
 
+      <DisplayAd placement="leaderboard" channel={slug || null} className="mt-8" />
+
       {loading ? (
         <div className="mt-12 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
           {Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="aspect-video" />)}
@@ -108,8 +111,11 @@ function OnDemand() {
       ) : (
         <>
           <ShowsRow />
-          {groups.map((g) => (
-            <Row key={g.channel.id} eyebrow={`CH ${no(g.channel.number)}${g.channel.genre ? ` · ${g.channel.genre}` : ""}`} title={`${g.channel.name}.`} href={`/browse?channel=${g.channel.slug}`} items={g.items} />
+          {groups.map((g, gi) => (
+            <Fragment key={g.channel.id}>
+            {gi === 2 ? <DisplayAd placement="rectangle" className="mt-12" /> : null}
+            <Row eyebrow={`CH ${no(g.channel.number)}${g.channel.genre ? ` · ${g.channel.genre}` : ""}`} title={`${g.channel.name}.`} href={`/browse?channel=${g.channel.slug}`} items={g.items} />
+            </Fragment>
           ))}
           {other.length > 0 ? <Row eyebrow="Across the network" title="More to watch." items={other} /> : null}
           {(shorts.data?.items.length ?? 0) > 0 ? (
