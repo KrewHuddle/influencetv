@@ -4,6 +4,7 @@ import { stripe } from "../config/stripe";
 import { CHANNEL_PLANS, type ChannelPlan, type SponsorPackage } from "../config/pricing";
 import { sponsorshipShares } from "./adBilling";
 import { markChannelPaid } from "./channelStatus";
+import { enforcePlanLimits } from "./planLimits";
 
 // Stripe events for the rate card: channel plans and self-serve ad orders.
 // Every handler is safe to run twice (Stripe retries, and events can arrive
@@ -32,6 +33,8 @@ export async function syncChannelPlan(sub: Stripe.Subscription, deleted = false)
         WHERE id = $1 AND (stripe_subscription_id IS NULL OR stripe_subscription_id = $4)`,
       [channelId, deleted ? "canceled" : sub.status, deleted, sub.id]
     );
+    // Back on the free plan: a live channel becomes a playlist channel.
+    await enforcePlanLimits(channelId);
     return;
   }
   await query(

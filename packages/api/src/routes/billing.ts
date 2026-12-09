@@ -34,6 +34,7 @@ import {
 import { applicationDeclinedEmail, sendEmail } from "../config/email";
 import type { AuthedRequest } from "../types";
 import billingHubRoutes from "./billingHub";
+import { featuresFor } from "../services/planLimits";
 
 const router: ExpressRouter = Router();
 
@@ -184,8 +185,8 @@ router.get(
   authenticate,
   anyMember,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
-    const { rows } = await query<{ plan: ChannelPlan; plan_status: string | null; stripe_subscription_id: string | null; is_paying: boolean; comp_until: Date | null }>(
-      "SELECT plan, plan_status, stripe_subscription_id, is_paying, comp_until FROM channels WHERE id = $1",
+    const { rows } = await query<{ plan: ChannelPlan; plan_status: string | null; stripe_subscription_id: string | null; is_paying: boolean; comp_until: Date | null; is_network: boolean; is_main: boolean; mode: string }>(
+      "SELECT plan, plan_status, stripe_subscription_id, is_paying, comp_until, is_network, is_main, mode FROM channels WHERE id = $1",
       [req.params.channelId]
     );
     const c = rows[0];
@@ -197,6 +198,11 @@ router.get(
       // Given the plan free by the network (no card, no bill).
       comped: c.plan_status === "comped",
       compUntil: c.comp_until,
+      // Run by Influence TV itself: every feature, no plan.
+      isNetwork: c.is_network,
+      isMain: c.is_main,
+      mode: c.mode,
+      features: featuresFor(c.plan, c.is_network),
       access: req.channelAccess,
     });
   })

@@ -76,7 +76,11 @@ export default function ChannelPortalPage() {
   const { channel, access, scheduledUntil, upcomingCount } = data;
   // A playlist channel loops a playlist instead of following a schedule.
   const isPlaylist = channel.mode === "playlist";
-  const baseTabs = isPlaylist ? [{ value: "playlist", label: "Playlist" }, ...TABS.filter((t) => t.value !== "schedule")] : TABS;
+  const isLive = channel.mode === "live";
+  // Channel Plus and network channels fill gaps with videos; Pro shows a card.
+  const fillsGaps = Boolean(channel.is_network || channel.is_main || channel.plan === "plus");
+  const noSchedule = TABS.filter((t) => t.value !== "schedule");
+  const baseTabs = isPlaylist ? [{ value: "playlist", label: "Playlist" }, ...noSchedule] : isLive ? TABS : noSchedule;
   // A channel still being set up opens on its checklist; afterwards it sits at the end.
   const inSetup = channel.review_status && channel.review_status !== "approved";
   const tabs = inSetup
@@ -96,6 +100,8 @@ export default function ChannelPortalPage() {
         <h1 className="text-[22px] font-black">{channel.name}</h1>
         {isPlaylist ? (
           <Badge tone="neutral">Playlist channel</Badge>
+        ) : !isLive ? (
+          <Badge tone="neutral">On-demand</Badge>
         ) : (
           <Badge tone={channel.status === "active" ? "live" : "neutral"} dot={channel.status === "active"}>
             {channel.status === "active" ? "On air" : channel.status}
@@ -107,7 +113,7 @@ export default function ChannelPortalPage() {
         </Link>
       </div>
 
-      {isPlaylist ? null : (
+      {!isLive ? null : (
       <>
       <div className="mb-5 grid grid-cols-2 gap-px bg-itv-border md:grid-cols-3">
         <div className="border border-itv-border bg-itv-surface p-4">
@@ -137,8 +143,8 @@ export default function ChannelPortalPage() {
       {runningLow ? (
         <p className="mb-5 border border-itv-live bg-itv-live-dim px-4 py-3 text-[13px]">
           {scheduledUntil
-            ? "Your schedule runs out within 24 hours. After that the channel plays filler until you add more."
-            : "Nothing is scheduled. The channel plays filler until you add programs."}
+            ? `Your schedule runs out within 24 hours. After that the channel ${fillsGaps ? "plays filler" : "shows a “be right back” card"} until you add more.`
+            : `Nothing is scheduled. The channel ${fillsGaps ? "plays filler" : "shows a “be right back” card"} until you add programs.`}
         </p>
       ) : null}
       </>
@@ -151,12 +157,22 @@ export default function ChannelPortalPage() {
       {active === "playlist" && <PlaylistTab channelId={channel.id} onChanged={() => void mutate()} />}
       {active === "schedule" && <ScheduleTab channelId={channel.id} onChanged={() => void mutate()} />}
       {active === "library" && <LibraryTab channelId={channel.id} />}
-      {active === "ads" && <AdSales channelId={channel.id} />}
+      {active === "ads" && (
+        <>
+          {!channel.is_network && channel.plan === "partner" ? (
+            <p className="mb-4 border border-itv-border px-4 py-3 text-[13px] text-itv-muted">
+              Selling your own sponsors comes with Channel Pro.{" "}
+              <button className="font-bold text-itv-accent" onClick={() => setTab("plan")}>See plans</button>
+            </p>
+          ) : null}
+          <AdSales channelId={channel.id} />
+        </>
+      )}
       {active === "team" && <TeamTab channelId={channel.id} canManage={canManageTeam} />}
       {active === "setup" && (
         <SetupTab channelId={channel.id} canManage={canManageTeam} goTo={setTab} onChanged={() => void mutate()} />
       )}
-      {active === "plan" && <PlanTab channelId={channel.id} canManage={canManageTeam} />}
+      {active === "plan" && <PlanTab channelId={channel.id} canManage={canManageTeam} onChanged={() => void mutate()} />}
       {active === "settings" && <SettingsTab channel={channel} onSaved={() => void mutate()} />}
     </div>
   );

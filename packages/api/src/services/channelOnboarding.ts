@@ -46,7 +46,9 @@ export async function createChannelWithOwner(opts: {
             approved_at, mode)
          VALUES ($1,$2,$3,$4,$5,$6, encode(gen_random_bytes(32),'hex'), $7::varchar,
                  CASE WHEN $7::varchar = 'approved' THEN NOW() END,
-                 CASE WHEN $7::varchar = 'approved' THEN 'live' ELSE 'playlist' END)
+                 -- Every new channel starts as a playlist channel (the free
+                 -- Partner plan); it becomes a live channel on Channel Pro.
+                 'playlist')
          RETURNING id`,
         [name, slug, opts.genre?.trim() || null, opts.description?.trim() || null,
          opts.requiresPremium ?? false, opts.actorId, opts.reviewStatus]

@@ -9,6 +9,7 @@ import {
   sendEmail,
 } from "../config/email";
 import { logger } from "../config/logger";
+import { enforcePlanLimits } from "./planLimits";
 
 export type SuspensionReason = "non_payment" | "content" | "terms" | "other";
 export type NonPaymentAction = "downgrade" | "suspend";
@@ -151,6 +152,7 @@ export async function enforceNonPayment(): Promise<number> {
           WHERE id = $1`,
         [ch.id]
       );
+      await enforcePlanLimits(ch.id);
       if (action === "suspend") await suspendChannel(ch.id, "non_payment", null, null);
     } catch (err) {
       logger.warn({ channelId: ch.id, err: (err as Error).message }, "non-payment rule failed");

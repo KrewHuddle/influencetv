@@ -7,6 +7,7 @@ import { notFound } from "../middleware/errorHandler";
 import { loadPlaylists, positionTitle } from "../services/playlists";
 import { positionAt, slotsBetween } from "../services/playlistClock";
 import { publicChannel } from "../services/channelStatus";
+import { SPOTLIGHT_SQL } from "../services/planLimits";
 
 /** Playlist channels have no schedule rows: fill "on now" from their clock. */
 async function withPlaylistNow<T extends { id: string; mode?: string; current_show?: string | null }>(rows: T[]): Promise<T[]> {
@@ -76,7 +77,7 @@ router.get(
        FROM channels c
        ${NOW_PLAYING_LATERAL}
        WHERE ${publicChannel("c")} ${liveOnly ? "AND c.status = 'active'" : ""}
-       ORDER BY c.is_main DESC, (c.mode = 'live') DESC, (c.status = 'active') DESC, number ASC`
+       ORDER BY c.is_main DESC, ${SPOTLIGHT_SQL("c")} DESC, (c.mode = 'live') DESC, (c.status = 'active') DESC, number ASC`
     );
     ok(res, { channels: await withPlaylistNow(rows as Array<{ id: string; mode?: string; current_show?: string | null }>) });
   })
@@ -105,7 +106,7 @@ router.get(
          ), '[]'::json) AS items
        FROM channels c
        WHERE c.mode IN ('live', 'playlist') AND ${publicChannel("c")}
-       ORDER BY c.is_main DESC, number ASC`
+       ORDER BY c.is_main DESC, ${SPOTLIGHT_SQL("c")} DESC, number ASC`
     );
     // A playlist channel's guide row comes from its clock, not the schedule.
     const lists = await loadPlaylists(rows.filter((r) => r.mode === "playlist").map((r) => r.id as string));

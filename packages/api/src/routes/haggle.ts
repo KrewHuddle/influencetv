@@ -10,6 +10,8 @@ import { parsePagination, paginate } from "../utils/pagination";
 import type { AuthedRequest } from "../types";
 import { placeBid, startAuction, cancelAuction } from "../services/HaggleEngine";
 import { awardPoints } from "../services/PointsEngine";
+import { getChannelAccess, isNetworkStaff, isUuid } from "../middleware/channelAccess";
+import { channelPlan, requireFeature } from "../services/planLimits";
 
 const router: ExpressRouter = Router();
 
@@ -67,6 +69,16 @@ router.post(
     if (p.seller_id !== req.user!.id && req.user!.role !== "super_admin")
       throw forbidden("Not your product");
     if (p.status !== "approved") throw badRequest("Product must be approved");
+    // On a creator's channel: its team runs Haggle, and it comes with Channel Pro.
+    // Network channels take auctions from any approved seller, as before.
+    if (channelId && !isNetworkStaff(req.user!)) {
+      if (!isUuid(String(channelId))) throw notFound("Channel not found");
+      const ch = await channelPlan(String(channelId));
+      if (!ch.isNetwork) {
+        if (!(await getChannelAccess(req.user!, String(channelId)))) throw forbidden("You don't manage this channel");
+        await requireFeature(String(channelId), "haggle");
+      }
+    }
 
     const { rows } = await query(
       `INSERT INTO haggle_auctions

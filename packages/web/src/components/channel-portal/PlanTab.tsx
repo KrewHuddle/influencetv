@@ -15,15 +15,26 @@ interface PlanState {
   isPaying: boolean;
   comped?: boolean;
   compUntil?: string | null;
+  isNetwork?: boolean;
+  isMain?: boolean;
+  mode?: "live" | "playlist" | "on_demand";
+  features?: Record<"live" | "haggle" | "sponsors" | "fill_gaps" | "spotlight", boolean>;
   access: "owner" | "manager" | "staff";
 }
 
-export function PlanTab({ channelId, canManage }: { channelId: string; canManage: boolean }) {
+const MODES = [
+  { id: "playlist", name: "Playlist channel", blurb: "Plays your videos in order, around the clock. Every plan." },
+  { id: "on_demand", name: "On-demand only", blurb: "No channel on the guide; viewers pick your videos. Every plan." },
+  { id: "live", name: "Live channel", blurb: "Your own schedule, Go Live and the TV guide. Channel Pro and Plus." },
+] as const;
+
+export function PlanTab({ channelId, canManage, onChanged }: { channelId: string; canManage: boolean; onChanged?: () => void }) {
   const { data: card } = useSWR<RateCard>("/api/billing/rate-card", swrFetcher);
   const { data: state, mutate } = useSWR<PlanState>(`/api/billing/channels/${channelId}/plan`, swrFetcher);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [justUpgraded, setJustUpgraded] = useState(false);
+  const [modeMsg, setModeMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("upgraded")) {
@@ -52,6 +63,64 @@ export function PlanTab({ channelId, canManage }: { channelId: string; canManage
   }
 
   const current = card.channelPlans.find((p) => p.id === state.plan);
+
+  async function setMode(mode: string) {
+    setBusy(`mode-${mode}`);
+    setModeMsg(null);
+    try {
+      await apiPost(`/api/portal/channels/${channelId}/mode`, { mode });
+      await mutate();
+      onChanged?.();
+    } catch (e) {
+      setModeMsg(
+        (e as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message ?? "That didn’t work."
+      );
+    }
+    setBusy(null);
+  }
+
+  const channelType = state.mode && !state.isMain ? (
+    <div className="mt-8">
+      <h3 className="mb-1 text-[15px] font-black">Channel type</h3>
+      <p className="mb-3 text-[12px] text-itv-muted">
+        {state.features?.fill_gaps
+          ? "Live channels fill gaps in your schedule with your videos, so you’re on 24/7."
+          : "On Channel Pro, gaps in a live channel’s schedule show a “be right back” card. Channel Plus fills them with your videos, 24/7."}
+      </p>
+      <div className="grid gap-px bg-itv-border md:grid-cols-3">
+        {MODES.map((m) => {
+          const isCurrent = state.mode === m.id;
+          const locked = m.id === "live" && !state.features?.live;
+          return (
+            <div key={m.id} className={`flex flex-col border border-itv-border px-4 py-4 ${isCurrent ? "border-t-2 border-t-itv-accent bg-itv-surface" : "bg-itv-bg"}`}>
+              <div className="flex items-center gap-2">
+                <p className="text-[13px] font-bold">{m.name}</p>
+                {isCurrent ? <Badge tone="neutral">Current</Badge> : locked ? <Badge tone="gold">Pro</Badge> : null}
+              </div>
+              <p className="mt-1 flex-1 text-[12px] text-itv-muted">{m.blurb}</p>
+              {canManage && !isCurrent ? (
+                <Button size="sm" variant="subtle" className="mt-3" disabled={locked} isLoading={busy === `mode-${m.id}`} onClick={() => void setMode(m.id)}>
+                  {locked ? "Needs Channel Pro" : `Switch to ${m.name.toLowerCase()}`}
+                </Button>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+      {modeMsg ? <p className="mt-2 text-[13px] text-itv-live">{modeMsg}</p> : null}
+    </div>
+  ) : null;
+
+  if (state.isNetwork) {
+    return (
+      <div className="max-w-4xl">
+        <p className="border border-itv-border px-4 py-3 text-[13px]">
+          This is an <strong>Influence TV network channel</strong>: every feature is included, with no plan or bill.
+        </p>
+        {channelType}
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-4xl">
@@ -133,6 +202,8 @@ export function PlanTab({ channelId, canManage }: { channelId: string; canManage
       {!canManage ? (
         <p className="mt-5 text-[12px] text-itv-faint">Only the channel owner can change the plan.</p>
       ) : null}
+
+      {channelType}
 
       <Earnings channelId={channelId} />
     </div>

@@ -20,6 +20,7 @@ import { ok } from "../utils/response";
 import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
 import { getIo, rooms } from "../sockets";
 import type { AuthedRequest } from "../types";
+import { requireFeature } from "../services/planLimits";
 
 const router: ExpressRouter = Router();
 
@@ -28,6 +29,12 @@ const isMainChannel = async (channelId: string): Promise<boolean> =>
 // Who may program a channel: network staff (any channel, any video) or a
 // member of that channel's team (their channel, their team's uploads only).
 const channelScheduler = requireChannelAccess();
+// Programming a live channel and going live come with Channel Pro (network
+// staff can always prepare a channel's schedule).
+const liveFeature = asyncHandler(async (req: ChannelScopedRequest, _res, next) => {
+  if (req.channelAccess !== "staff") await requireFeature(req.params.channelId, "live");
+  next();
+});
 
 // GET /api/channels/:channelId/schedule?date=YYYY-MM-DD
 router.get(
@@ -82,6 +89,7 @@ router.post(
   "/channels/:channelId/live-input/key",
   authenticate,
   channelScheduler,
+  liveFeature,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     const streamKey = randomBytes(24).toString("hex");
     const { rowCount } = await query("UPDATE channels SET stream_key = $2 WHERE id = $1", [
@@ -172,6 +180,7 @@ router.post(
   "/channels/:channelId/live-input/webcam-token",
   authenticate,
   channelScheduler,
+  liveFeature,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     if (!(await streamKeyOf(req.params.channelId))) throw badRequest("Create a stream key first", "NO_STREAM_KEY");
     const token = jwt.sign({ type: "webcam", channelId: req.params.channelId, sub: req.user!.id }, env.JWT_ACCESS_SECRET, { expiresIn: "5m" });
@@ -187,6 +196,7 @@ router.post(
   "/channels/:channelId/go-live",
   authenticate,
   channelScheduler,
+  liveFeature,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     const channelId = req.params.channelId;
     const title = String(req.body?.title ?? "").trim().slice(0, 200);
@@ -250,6 +260,7 @@ router.post(
   "/channels/:channelId/schedule",
   authenticate,
   channelScheduler,
+  liveFeature,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     const channelId = req.params.channelId;
     const { videoId, startTime, endTime, title, isAdBreak, adPodId, isLive } = req.body as {
@@ -336,6 +347,7 @@ router.post(
   "/channels/:channelId/schedule/auto-fill",
   authenticate,
   channelScheduler,
+  liveFeature,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     const channelId = req.params.channelId;
     const {
@@ -531,6 +543,7 @@ router.post(
     if (!item.rows[0]) throw notFound("Schedule item not found");
     const access = await getChannelAccess(req.user!, item.rows[0].channel_id);
     if (!access) throw forbidden("You don't manage this channel");
+    if (access !== "staff") await requireFeature(item.rows[0].channel_id, "live");
 
     let created = 0;
     await transaction(async (client) => {
@@ -551,6 +564,7 @@ router.post(
   "/channels/:channelId/schedule/copy-day",
   authenticate,
   channelScheduler,
+  liveFeature,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     const channelId = req.params.channelId;
     const from = new Date(String(req.body?.from ?? ""));
@@ -595,6 +609,7 @@ router.post(
   "/channels/:channelId/break-now",
   authenticate,
   channelScheduler,
+  liveFeature,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     const channelId = req.params.channelId;
     const seconds = Number(req.body?.seconds);

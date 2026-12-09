@@ -8,6 +8,7 @@ import { buckets, liveHlsUrl } from "../config/storage";
 import { downloadToFile } from "../utils/s3";
 import { getIo, rooms } from "../sockets";
 import { adDecisionEngine } from "./AdDecisionEngine";
+import { fillsGaps } from "./planLimits";
 import { liveFeedInStat } from "./liveFeed";
 
 const VOD_CACHE = "/tmp/apex-vod";
@@ -117,7 +118,9 @@ export class PlayoutEngine {
           const next = await this.nextScheduleItem();
           const nextStartMs = next ? new Date(next.start_time).getTime() : null;
           const untilNext = nextStartMs ? (nextStartMs - Date.now()) / 1000 : Infinity;
-          if (untilNext > GAP_FILLER_THRESHOLD) {
+          // Channel Plus (and network channels) fill gaps with videos, so they
+          // are on 24/7; Channel Pro holds the "be right back" card instead.
+          if (untilNext > GAP_FILLER_THRESHOLD && (await fillsGaps(this.channelId).catch(() => true))) {
             const filler = await this.pickFiller();
             if (filler) {
               // Play the whole video, or up to the next scheduled program if
