@@ -18,7 +18,7 @@ interface Campaign {
   video_title: string | null; unbilled_cents: string | number;
 }
 interface Invoice {
-  id: string; kind: string; description: string; amount_cents: number; status: "sent" | "paid" | "void";
+  id: string; kind: string; description: string; amount_cents: number; status: "sent" | "paid" | "void" | "refunded";
   hosted_url: string | null; due_date: string | null; sent_at: string; paid_at: string | null;
   shares_paid_out_at: string | null; advertiser_name: string;
   channel_shares: { channelId: string; percent: number; cents: number }[];
@@ -319,8 +319,8 @@ export function AdSales({ channelId }: { channelId?: string }) {
                 <td className={td}><span className="font-semibold">{i.advertiser_name}</span><span className="block text-[11px] text-itv-muted">{i.description} · sent {shortDate(i.sent_at)}</span></td>
                 <td className={td}>{money(i.amount_cents)}</td>
                 <td className={td}>
-                  <span className={i.status === "paid" ? "font-bold text-emerald-400" : i.status === "void" ? "text-itv-muted" : "font-bold text-itv-gold"}>
-                    {i.status === "paid" ? `Paid ${shortDate(i.paid_at)}` : i.status === "void" ? "Cancelled" : `Waiting · due ${shortDate(i.due_date)}`}
+                  <span className={i.status === "paid" ? "font-bold text-emerald-400" : i.status === "void" || i.status === "refunded" ? "text-itv-muted" : "font-bold text-itv-gold"}>
+                    {i.status === "paid" ? `Paid ${shortDate(i.paid_at)}` : i.status === "void" ? "Cancelled" : i.status === "refunded" ? "Refunded" : `Waiting · due ${shortDate(i.due_date)}`}
                   </span>
                 </td>
                 <td className={td}>

@@ -26,7 +26,8 @@ export async function syncChannelPlan(sub: Stripe.Subscription, deleted = false)
   if (deleted || !PAYING_STATUSES.has(sub.status)) {
     await query(
       `UPDATE channels
-          SET plan = 'partner', is_paying = false, plan_status = $2,
+          SET plan = COALESCE(comp_plan, 'partner'), is_paying = comp_plan IS NOT NULL,
+              plan_status = CASE WHEN comp_plan IS NOT NULL THEN 'comped' ELSE $2 END,
               stripe_subscription_id = CASE WHEN $3 THEN NULL ELSE stripe_subscription_id END
         WHERE id = $1 AND (stripe_subscription_id IS NULL OR stripe_subscription_id = $4)`,
       [channelId, deleted ? "canceled" : sub.status, deleted, sub.id]

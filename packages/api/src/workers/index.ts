@@ -8,6 +8,7 @@ import { startWorkerMetricsServer } from "./metricsServer";
 import { logger } from "../config/logger";
 import { enforceNonPayment } from "../services/channelStatus";
 import { runMonthlyPayouts } from "../services/payouts";
+import { expireComps } from "../services/billingHub";
 
 /**
  * Combined worker host (API droplet). Always runs the lightweight flash-sale
@@ -37,6 +38,10 @@ async function main(): Promise<void> {
     enforceNonPayment()
       .then((n) => n > 0 && logger.info({ channels: n }, "Non-payment rule applied"))
       .catch((err) => logger.warn({ err: (err as Error).message }, "Non-payment check failed"));
+    // Free comps whose end date has passed go back to the free plan.
+    expireComps()
+      .then((n) => n > 0 && logger.info({ channels: n }, "Comps ended"))
+      .catch((err) => logger.warn({ err: (err as Error).message }, "Comp expiry failed"));
     // On the 1st: pay channels their ad share (once a month).
     runMonthlyPayouts()
       .then((r) => r && logger.info({ payouts: r.length, paid: r.filter((x) => x.status === "paid").length }, "Monthly channel payouts"))

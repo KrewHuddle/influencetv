@@ -33,6 +33,7 @@ import {
 } from "../services/payouts";
 import { applicationDeclinedEmail, sendEmail } from "../config/email";
 import type { AuthedRequest } from "../types";
+import billingHubRoutes from "./billingHub";
 
 const router: ExpressRouter = Router();
 
@@ -183,8 +184,8 @@ router.get(
   authenticate,
   anyMember,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
-    const { rows } = await query<{ plan: ChannelPlan; plan_status: string | null; stripe_subscription_id: string | null; is_paying: boolean }>(
-      "SELECT plan, plan_status, stripe_subscription_id, is_paying FROM channels WHERE id = $1",
+    const { rows } = await query<{ plan: ChannelPlan; plan_status: string | null; stripe_subscription_id: string | null; is_paying: boolean; comp_until: Date | null }>(
+      "SELECT plan, plan_status, stripe_subscription_id, is_paying, comp_until FROM channels WHERE id = $1",
       [req.params.channelId]
     );
     const c = rows[0];
@@ -193,6 +194,9 @@ router.get(
       status: c.plan_status,
       hasBilling: Boolean(c.stripe_subscription_id),
       isPaying: c.is_paying,
+      // Given the plan free by the network (no card, no bill).
+      comped: c.plan_status === "comped",
+      compUntil: c.comp_until,
       access: req.channelAccess,
     });
   })
@@ -428,6 +432,9 @@ router.patch(
     ok(res, { updated: true });
   })
 );
+
+// The admin billing hub: accounts, invoices, refunds, credits, comps.
+router.use("/admin/hub", billingHubRoutes);
 
 // GET /api/billing/admin/payouts — owed per channel, rules, and recent payouts.
 router.get(
