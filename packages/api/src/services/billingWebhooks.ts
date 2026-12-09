@@ -5,6 +5,7 @@ import { CHANNEL_PLANS, type ChannelPlan, type SponsorPackage } from "../config/
 import { sponsorshipShares } from "./adBilling";
 import { markChannelPaid } from "./channelStatus";
 import { enforcePlanLimits } from "./planLimits";
+import { syncBrandedApps, syncEmbed } from "./whitelabel";
 
 // Stripe events for the rate card: channel plans and self-serve ad orders.
 // Every handler is safe to run twice (Stripe retries, and events can arrive
@@ -121,6 +122,12 @@ export async function handleBillingCheckout(session: Stripe.Checkout.Session): P
     const sub = await stripe.subscriptions.retrieve(session.subscription as string);
     await syncChannelPlan(sub);
     if (sub.metadata.channelId) await markChannelPaid(sub.metadata.channelId);
+    return true;
+  }
+  if ((kind === "channel_embed" || kind === "branded_apps") && session.subscription) {
+    const sub = await stripe.subscriptions.retrieve(session.subscription as string);
+    if (kind === "channel_embed") await syncEmbed(sub);
+    else await syncBrandedApps(sub);
     return true;
   }
   if (kind === "ad_order" && session.metadata?.orderId) {

@@ -248,3 +248,30 @@ export function setupReminderEmail(channelName: string, nextStep: string, done: 
     text: `${channelName} is ${done} of ${total} setup steps done. Next: ${nextStep}. Continue: ${setupUrl}`,
   };
 }
+
+const APP_STATUS_TEXT: Record<string, string> = {
+  awaiting_payment: "is waiting for payment",
+  paid: "is paid. Our team will start building it",
+  building: "is being built",
+  in_review: "is with the app stores for review",
+  live: "is live in the app stores",
+  canceled: "has been cancelled",
+};
+
+const APP_STATUS_SHORT: Record<string, string> = {
+  awaiting_payment: "waiting for payment",
+  paid: "order received",
+  building: "now being built",
+  in_review: "with the app stores for review",
+  live: "your apps are live",
+  canceled: "order cancelled",
+};
+
+export function whitelabelAppStatusEmail(appName: string, status: string, note: string | null, studioUrl: string) {
+  const what = APP_STATUS_TEXT[status] ?? `is now ${status}`;
+  return {
+    subject: `${appName}: ${APP_STATUS_SHORT[status] ?? status}`,
+    html: wrap(`${esc(appName)} ${esc(what)}`, `${note ? `<p>${esc(note)}</p>` : ""}${button(studioUrl, "See the details")}`),
+    text: `${appName} ${what}.${note ? ` ${note}` : ""} Details: ${studioUrl}`,
+  };
+}

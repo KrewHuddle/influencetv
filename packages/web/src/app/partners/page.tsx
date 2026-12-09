@@ -94,8 +94,8 @@ export default function PartnersPage() {
         <h2 id="whitelabel" className="mb-1 mt-14 scroll-mt-24 text-[18px] font-black">
           Your own streaming apps, on our back end
         </h2>
-        <p className="mb-4 flex items-center gap-2 text-[13px] text-itv-muted">
-          <Badge tone="gold">Coming soon</Badge> Join the waitlist and we&rsquo;ll reach out when your spot opens.
+        <p className="mb-4 max-w-2xl text-[13px] text-itv-muted">
+          Both start with your channel on Influence TV. Turn them on from the White-label tab in your channel&rsquo;s studio.
         </p>
         <div className="grid gap-px bg-itv-border md:grid-cols-2">
           {(["embed", "apps"] as const).map((k) => {
@@ -111,9 +111,12 @@ export default function PartnersPage() {
                   <p className="text-[12px] text-itv-faint">plus {money(w.setupCents)} one-time setup</p>
                 ) : null}
                 <Features items={w.features} />
-                <Button variant="subtle" className="mt-6 w-full" onClick={() => setTier(k)}>
-                  Join the waitlist
-                </Button>
+                <Link href={user ? "/studio/channels" : "/partners/start"} className={`${buttonClasses("primary", "md")} mt-6 w-full justify-center`}>
+                  {user ? `Get ${w.name} in your studio` : "Start your channel"}
+                </Link>
+                <button type="button" onClick={() => setTier(k)} className="mt-2 text-[12px] text-itv-muted hover:text-itv-text">
+                  Questions first? Talk to us
+                </button>
               </div>
             );
           })}
