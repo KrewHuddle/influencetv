@@ -10,6 +10,7 @@ import { enforceNonPayment } from "../services/channelStatus";
 import { runMonthlyPayouts } from "../services/payouts";
 import { expireComps } from "../services/billingHub";
 import { enforceAllPlanLimits } from "../services/planLimits";
+import { syncAllAutoPlaylists } from "../services/autoPlaylists";
 import { sendSetupReminders } from "../services/onboardingReminders";
 
 /**
@@ -34,6 +35,13 @@ async function main(): Promise<void> {
     .then((n) => n > 0 && logger.info({ settled: n }, "YouTube orientation backfilled"))
     .catch((err) => logger.warn({ err: (err as Error).message }, "YouTube orientation backfill skipped"));
 
+  // Automatic playlist channels (Transit TV) pick up new videos: now, then hourly.
+  const syncAuto = () =>
+    syncAllAutoPlaylists()
+      .then((n) => (n.added || n.removed) && logger.info(n, "Automatic playlists updated"))
+      .catch((err) => logger.warn({ err: (err as Error).message }, "Automatic playlist sync failed"));
+  void syncAuto();
+
   // Hourly: paid channels past their payment grace period get the network's
   // non-payment rule (move to the free plan, or suspend).
   const nonPayment = setInterval(() => {
@@ -44,6 +52,7 @@ async function main(): Promise<void> {
     expireComps()
       .then((n) => n > 0 && logger.info({ channels: n }, "Comps ended"))
       .catch((err) => logger.warn({ err: (err as Error).message }, "Comp expiry failed"));
+    void syncAuto();
     // Any live channel whose plan no longer includes it becomes a playlist channel.
     enforceAllPlanLimits()
       .then((n) => n > 0 && logger.info({ channels: n }, "Plan limits applied"))

@@ -51,6 +51,8 @@ const CHANNEL_SELECT = `
   c.requires_premium,
   c.is_main,
   c.mode,
+  -- Fills itself with videos of a length (Transit TV): watched as a feed.
+  (c.auto_min_seconds IS NOT NULL) AS is_feed,
   (row_number() OVER (ORDER BY c.created_at))::int AS number,
   np.title AS current_show
 `;
@@ -129,6 +131,44 @@ router.get(
 );
 
 // GET /api/channels/slug/:slug — single channel for the player page.
+// GET /api/channels/slug/:slug/feed?offset=&limit= — an automatic channel's
+// videos (Transit TV), ready to play one after another in a vertical feed:
+// a show's episodes together and in order.
+router.get(
+  "/slug/:slug/feed",
+  asyncHandler(async (req, res) => {
+    const limit = Math.min(30, Math.max(1, Number(req.query.limit) || 12));
+    const offset = Math.max(0, Number(req.query.offset) || 0);
+    const ch = await query<{ id: string; name: string; slug: string; description: string | null }>(
+      `SELECT c.id, c.name, c.slug, c.description FROM channels c
+        WHERE c.slug = $1 AND c.auto_min_seconds IS NOT NULL AND ${publicChannel("c")}`,
+      [req.params.slug]
+    );
+    if (!ch.rows[0]) throw notFound("Channel not found");
+    const { rows } = await query(
+      `SELECT v.id, v.title, LEFT(v.description, 300) AS description, v.hls_url, v.youtube_video_id,
+              v.thumbnail_url, v.duration_seconds, v.is_vertical,
+              sh.title AS show_title, sh.slug AS show_slug, se.number AS season_number, v.episode_number,
+              src.name AS from_channel_name, src.slug AS from_channel_slug
+         FROM channel_playlist_items p
+         JOIN videos v ON v.id = p.video_id AND v.status = 'ready'
+         LEFT JOIN shows sh ON sh.id = v.show_id AND sh.status = 'published'
+         LEFT JOIN show_seasons se ON se.id = v.season_id
+         LEFT JOIN channels src ON src.id = COALESCE(v.channel_id, (
+           SELECT cm.channel_id FROM channel_members cm WHERE cm.user_id = v.creator_id ORDER BY cm.created_at LIMIT 1))
+        WHERE p.channel_id = $1
+        ORDER BY p.position, p.created_at
+        LIMIT $2 OFFSET $3`,
+      [ch.rows[0].id, limit + 1, offset]
+    );
+    ok(res, {
+      channel: ch.rows[0],
+      items: rows.slice(0, limit),
+      nextOffset: rows.length > limit ? offset + limit : null,
+    });
+  })
+);
+
 router.get(
   "/slug/:slug",
   asyncHandler(async (req, res) => {
@@ -138,6 +178,7 @@ router.get(
          c.artwork_url AS thumbnail_url,
          c.banner_url, c.description,
          c.hls_output_url, c.viewer_count, c.requires_premium, c.is_main, c.mode,
+         (c.auto_min_seconds IS NOT NULL) AS is_feed,
          (SELECT COUNT(*)::int + 1 FROM channels c2 WHERE c2.created_at < c.created_at) AS number,
          np.title AS current_show
        FROM channels c

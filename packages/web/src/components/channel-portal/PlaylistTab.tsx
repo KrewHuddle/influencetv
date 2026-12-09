@@ -22,6 +22,7 @@ interface PlaylistData {
   loopSeconds: number;
   now: { videoId: string; title: string; adBreak: boolean; nextTitle: string; remainingSeconds: number } | null;
   items: PlaylistItem[];
+  auto?: { minSeconds: number; maxSeconds: number } | null;
 }
 /** A row being edited: `key` is only for React, the same video can repeat. */
 interface Row extends Omit<PlaylistItem, "id"> {
@@ -129,6 +130,14 @@ export function PlaylistTab({ channelId, onChanged }: { channelId: string; onCha
           </Button>
         </div>
 
+        {data?.auto ? (
+          <p className="mb-3 border border-itv-accent-border bg-itv-accent-dim px-4 py-3 text-[13px]">
+            This channel fills itself: every ready video from {Math.round(data.auto.minSeconds / 60)} to{" "}
+            {Math.round(data.auto.maxSeconds / 60)} minutes long, from any channel, joins the end of the loop within an
+            hour (except Premium and patron-only videos). You can reorder it; a video you take out comes back at the next
+            update unless it no longer fits.
+          </p>
+        ) : null}
         {data?.mode === "playlist" && data.now ? (
           <p className="mb-3 border border-itv-border bg-itv-surface px-4 py-3 text-[13px]">
             <span className="mr-2 inline-block h-1.5 w-1.5 animate-live-pulse rounded-full bg-itv-live align-middle" />

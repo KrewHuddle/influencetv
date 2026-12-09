@@ -152,7 +152,10 @@ router.get(
     const channel = ((req.query.channel as string) ?? "").trim();
     if (channel) {
       params.push(channel);
-      where.push(`${CHANNEL_OF} = (SELECT id FROM channels WHERE slug = $${params.length})`);
+      // An automatic channel (Transit TV) shows the videos it carries.
+      where.push(`(${CHANNEL_OF} = (SELECT id FROM channels WHERE slug = $${params.length})
+        OR EXISTS (SELECT 1 FROM channel_playlist_items pi JOIN channels pc ON pc.id = pi.channel_id
+                    WHERE pi.video_id = v.id AND pc.slug = $${params.length} AND pc.auto_min_seconds IS NOT NULL))`);
     }
     if (q) {
       params.push(`%${q}%`);

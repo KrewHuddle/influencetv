@@ -10,6 +10,8 @@ import { CartDrawer } from "@/components/shop/CartDrawer";
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const bare = path.startsWith("/admin") || path.startsWith("/studio");
+  // Transit TV's feed fills the screen between the header and the bottom bar.
+  const feed = path === "/transit";
 
   // The TV interface is its own full-screen surface: no site chrome at all.
   if (path === "/tv" || path.startsWith("/tv/")) return <>{children}</>;
@@ -30,11 +32,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <SiteHeader />
       <main
         id="content"
-        className={`min-h-screen pb-20 lg:pb-0 ${path === "/" ? "" : "pt-[var(--topbar-h)]"}`}
+        className={`${feed ? "" : "min-h-screen pb-20 lg:pb-0"} ${path === "/" ? "" : "pt-[var(--topbar-h)]"}`}
       >
         {children}
       </main>
-      <SiteFooter />
+      {feed ? null : <SiteFooter />}
       <MobileNav />
       <CartDrawer />
     </>

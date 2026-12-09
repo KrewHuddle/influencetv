@@ -18,6 +18,14 @@ interface Props {
   /** Cover the parent box (absolute inset-0 + object-cover) instead of the
    * default self-sized 16:9 frame — for full-bleed hero placements. */
   fill?: boolean;
+  /** With `fill`: show the whole picture (letterboxed) instead of cropping it,
+   * for frames whose shape differs from the video's (the vertical feed). */
+  contain?: boolean;
+  /** Show the browser's playback controls (off for the tap-to-pause feed). */
+  controls?: boolean;
+  /** Once the viewer turns sound on, later videos start with sound too
+   * (as channels do) — for the swipe feed. */
+  keepSound?: boolean;
   /** Channel mode: no scrub bar, no pause, kept on the channel's clock.
    * `startOffset` is where the channel was when this player was created and
    * must not change while the same video is on. */
@@ -40,6 +48,9 @@ export function VideoPlayer({
   onTimeUpdate,
   vodVideoId,
   fill = false,
+  contain = false,
+  controls = true,
+  keepSound = false,
   linear = false,
   onEnded,
 }: Props) {
@@ -103,7 +114,7 @@ export function VideoPlayer({
       if (seekTo && seekTo > 0) video.currentTime = seekTo;
       // Always autoplay the ad; content honours the prop (or plays after an ad).
       if (autoPlay || adPhase) {
-        if (linear && sound.allowed) {
+        if ((linear || keepSound) && sound.allowed) {
           // The viewer already turned sound on for this channel: keep it on.
           video.muted = false;
           setMuted(false);
@@ -188,7 +199,7 @@ export function VideoPlayer({
     if (!video) return;
     video.muted = false;
     setMuted(false);
-    if (linear) sound.allowed = true;
+    if (linear || keepSound) sound.allowed = true;
   };
 
   const toggleMute = () => {
@@ -206,7 +217,7 @@ export function VideoPlayer({
     // User gesture — safe to play with sound.
     video.muted = false;
     setMuted(false);
-    if (linear) sound.allowed = true;
+    if (linear || keepSound) sound.allowed = true;
     void video
       .play()
       .then(() => setBlocked(false))
@@ -237,9 +248,9 @@ export function VideoPlayer({
       <video
         ref={videoRef}
         poster={adPhase ? undefined : posterUrl}
-        controls={!adPhase && !linear}
+        controls={controls && !adPhase && !linear}
         playsInline
-        className={fill ? "h-full w-full object-cover" : "h-full w-full"}
+        className={fill ? `h-full w-full ${contain ? "object-contain" : "object-cover"}` : "h-full w-full"}
         onEnded={handleEnded}
         onTimeUpdate={(e) => onTimeUpdate?.(e.currentTarget.currentTime)}
         aria-label="Video player"
