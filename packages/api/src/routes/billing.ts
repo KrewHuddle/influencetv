@@ -22,6 +22,15 @@ import { validateBody } from "../utils/validate";
 import { priceIdFor } from "../services/stripeCatalog";
 import { channelPortalConfig } from "../services/stripePortal";
 import { createChannelWithOwner } from "../services/channelOnboarding";
+import {
+  nextPayoutDate,
+  owedByChannel,
+  payAllChannels,
+  payChannel,
+  payoutHistory,
+  PAYOUT_HOLD_DAYS,
+  PAYOUT_MIN_CENTS,
+} from "../services/payouts";
 import { applicationDeclinedEmail, sendEmail } from "../config/email";
 import type { AuthedRequest } from "../types";
 
@@ -337,6 +346,26 @@ router.post(
   })
 );
 
+// GET /api/billing/channels/:channelId/earnings — what the channel is owed and its payouts.
+router.get(
+  "/channels/:channelId/earnings",
+  authenticate,
+  anyMember,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const [owed] = await owedByChannel(req.params.channelId);
+    ok(res, {
+      owedCents: owed?.owedCents ?? 0,
+      availableCents: owed?.availableCents ?? 0,
+      settlingCents: owed?.settlingCents ?? 0,
+      hold: owed?.hold ?? null,
+      minimumCents: PAYOUT_MIN_CENTS,
+      holdDays: PAYOUT_HOLD_DAYS,
+      nextPayoutDate: nextPayoutDate(),
+      payouts: await payoutHistory(req.params.channelId, 24),
+    });
+  })
+);
+
 // ── white-label interest ────────────────────────────────────────────────────
 const whitelabelSchema = z
   .object({
@@ -397,6 +426,37 @@ router.patch(
     );
     if (!r.rowCount) throw notFound("Order not found or not paid");
     ok(res, { updated: true });
+  })
+);
+
+// GET /api/billing/admin/payouts — owed per channel, rules, and recent payouts.
+router.get(
+  "/admin/payouts",
+  ...staff,
+  asyncHandler(async (_req, res) => {
+    ok(res, {
+      owed: await owedByChannel(),
+      history: await payoutHistory(undefined, 50),
+      minimumCents: PAYOUT_MIN_CENTS,
+      holdDays: PAYOUT_HOLD_DAYS,
+      nextPayoutDate: nextPayoutDate(),
+    });
+  })
+);
+
+// POST /api/billing/admin/payouts/run  { channelId? } — pay now instead of waiting for the 1st.
+router.post(
+  "/admin/payouts/run",
+  ...staff,
+  requireRole("super_admin"),
+  asyncHandler(async (req: AuthedRequest, res) => {
+    needStripe();
+    const channelId = req.body?.channelId as string | undefined;
+    if (channelId && !isUuid(channelId)) throw notFound("Channel not found");
+    const results = channelId
+      ? [await payChannel(channelId, { actorId: req.user!.id })]
+      : await payAllChannels({ actorId: req.user!.id });
+    ok(res, { results });
   })
 );
 

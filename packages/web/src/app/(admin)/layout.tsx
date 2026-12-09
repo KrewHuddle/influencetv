@@ -36,6 +36,7 @@ const SECTIONS = [
     items: [
       { href: "/admin/revenue", label: "Revenue" },
       { href: "/admin/ads", label: "Ad Sales" },
+      { href: "/admin/payouts", label: "Channel Payouts" },
     ],
   },
 ];
