@@ -6,6 +6,7 @@ import { startFlashSaleWorker } from "./flashSaleWorker";
 import { startHaggleWorkers } from "./haggleWorker";
 import { startWorkerMetricsServer } from "./metricsServer";
 import { logger } from "../config/logger";
+import { enforceNonPayment } from "../services/channelStatus";
 
 /**
  * Combined worker host (API droplet). Always runs the lightweight flash-sale
@@ -29,11 +30,20 @@ async function main(): Promise<void> {
     .then((n) => n > 0 && logger.info({ settled: n }, "YouTube orientation backfilled"))
     .catch((err) => logger.warn({ err: (err as Error).message }, "YouTube orientation backfill skipped"));
 
+  // Hourly: paid channels past their payment grace period get the network's
+  // non-payment rule (move to the free plan, or suspend).
+  const nonPayment = setInterval(() => {
+    enforceNonPayment()
+      .then((n) => n > 0 && logger.info({ channels: n }, "Non-payment rule applied"))
+      .catch((err) => logger.warn({ err: (err as Error).message }, "Non-payment check failed"));
+  }, 60 * 60 * 1000);
+
   let shuttingDown = false;
   const shutdown = async (sig: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info({ sig }, "Draining workers");
+    clearInterval(nonPayment);
     await Promise.all(workers.map((w) => w.close()));
     process.exit(0);
   };

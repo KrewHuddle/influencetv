@@ -1,5 +1,5 @@
 import { Router, type Router as ExpressRouter } from "express";
-import { query, transaction } from "../config/database";
+import { query } from "../config/database";
 import { redisClient } from "../config/redis";
 import { authenticate, clearUserCache } from "../middleware/auth";
 import { requireRole } from "../middleware/requireRole";
@@ -9,7 +9,18 @@ import { badRequest, notFound } from "../middleware/errorHandler";
 import { parsePagination, paginate } from "../utils/pagination";
 import { getIo, rooms } from "../sockets";
 import { cancelAuction } from "../services/HaggleEngine";
-import { addOrInviteToChannel, afterTeamChange, type TeamChange } from "../services/channelTeam";
+import { createChannelWithOwner } from "../services/channelOnboarding";
+import {
+  channelTeamEmails,
+  getNonPaymentAction,
+  PAYMENT_GRACE_DAYS,
+  setPlayout,
+  suspendChannel,
+  unsuspendChannel,
+  type SuspensionReason,
+} from "../services/channelStatus";
+import { channelApprovedEmail, channelChangesRequestedEmail, sendEmail } from "../config/email";
+import { env } from "../config/env";
 import type { AuthedRequest } from "../types";
 
 const router: ExpressRouter = Router();
@@ -103,13 +114,16 @@ router.get(
   asyncHandler(async (_req, res) => {
     const { rows } = await query(
       `SELECT c.id, c.name, c.slug, c.genre, c.status, c.viewer_count, c.requires_premium, c.is_main, c.mode,
+              c.review_status, c.submitted_at, c.suspended_at, c.suspension_reason, c.suspension_note,
+              c.plan, c.plan_status, c.payouts_enabled, c.payment_failed_at,
               (SELECT string_agg(COALESCE(u.display_name, u.email), ', ' ORDER BY m.created_at)
                  FROM channel_members m JOIN users u ON u.id = m.user_id
                 WHERE m.channel_id = c.id AND m.role = 'owner') AS owners,
               (SELECT string_agg(i.email, ', ' ORDER BY i.created_at)
                  FROM channel_invites i
                 WHERE i.channel_id = c.id AND i.role = 'owner') AS invited_owners
-       FROM channels c ORDER BY c.is_main DESC, c.name`
+       FROM channels c
+       ORDER BY (c.review_status = 'submitted') DESC, c.is_main DESC, c.name`
     );
     ok(res, { channels: rows });
   })
@@ -144,41 +158,104 @@ router.post(
       name?: string; slug?: string; genre?: string; description?: string;
       requiresPremium?: boolean; ownerEmail?: string;
     };
+    const result = await createChannelWithOwner({
+      name: b.name ?? "", slug: b.slug, genre: b.genre, description: b.description,
+      requiresPremium: b.requiresPremium, ownerEmail: b.ownerEmail ?? "", actorId: req.user!.id,
+      reviewStatus: "approved",
+    });
     const name = (b.name ?? "").trim();
+    const slug = result.slug;
     const ownerEmail = (b.ownerEmail ?? "").trim().toLowerCase();
-    if (name.length < 2) throw badRequest("Channel name required");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) throw badRequest("A valid owner email is required");
-    const slug = (b.slug?.trim() || name)
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 100);
-    if (!slug) throw badRequest("Could not derive a web address from that name — set a slug");
-
-    let result: { id: string; change: TeamChange };
-    try {
-      result = await transaction(async (c) => {
-        const { rows } = await c.query<{ id: string }>(
-          `INSERT INTO channels (name, slug, genre, description, requires_premium, created_by, stream_key)
-           VALUES ($1,$2,$3,$4,$5,$6, encode(gen_random_bytes(32),'hex')) RETURNING id`,
-          [name, slug, b.genre?.trim() || null, b.description?.trim() || null, b.requiresPremium ?? false, req.user!.id]
-        );
-        const change = await addOrInviteToChannel(c, {
-          channelId: rows[0].id, email: ownerEmail, role: "owner", actorId: req.user!.id,
-        });
-        return { id: rows[0].id, change };
-      });
-    } catch (err) {
-      if ((err as { code?: string }).code === "23505") {
-        throw badRequest("That web address is already used by another channel", "SLUG_TAKEN");
-      }
-      throw err;
-    }
-    await afterTeamChange(result.change, { email: ownerEmail, role: "owner", channelName: name });
     await logAudit(req, "channel.onboard", "channel", result.id, {
       name, slug, ownerEmail, owner: result.change.status,
     });
     ok(res, { id: result.id, slug, owner: result.change.status, ownerEmail }, 201);
+  })
+);
+
+// ── review, suspension and the non-payment rule ──────────────────────────
+// POST /api/admin/channels/:id/review  { decision: "approve" | "changes", note? }
+router.post(
+  "/channels/:id/review",
+  superOnly,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const { decision, note } = (req.body ?? {}) as { decision?: string; note?: string };
+    if (decision !== "approve" && decision !== "changes") throw badRequest("decision must be approve or changes");
+    const cleanNote = (note ?? "").trim().slice(0, 1000);
+    if (decision === "changes" && !cleanNote) throw badRequest("Say what needs to change", "NOTE_REQUIRED");
+    const { rows } = await query<{ name: string; slug: string }>(
+      decision === "approve"
+        ? `UPDATE channels SET review_status = 'approved', approved_at = NOW(), updated_at = NOW()
+            WHERE id = $1 AND review_status <> 'approved' RETURNING name, slug`
+        : `UPDATE channels SET review_status = 'draft', submitted_at = NULL, updated_at = NOW()
+            WHERE id = $1 AND review_status = 'submitted' RETURNING name, slug`,
+      [req.params.id]
+    );
+    if (!rows[0]) throw notFound("Channel not found or not waiting for review");
+    const team = await channelTeamEmails(req.params.id);
+    const m =
+      decision === "approve"
+        ? channelApprovedEmail(rows[0].name, `${env.FRONTEND_URL}/live/${rows[0].slug}`)
+        : channelChangesRequestedEmail(rows[0].name, cleanNote, `${env.FRONTEND_URL}/studio/channels/${req.params.id}`);
+    for (const email of team) await sendEmail(email, m.subject, m.html, m.text);
+    if (decision === "approve") await setPlayout(req.params.id, "start");
+    await logAudit(req, `channel.review.${decision}`, "channel", req.params.id, { note: cleanNote || null });
+    ok(res, { decision });
+  })
+);
+
+// POST /api/admin/channels/:id/suspend  { reason, note? }
+router.post(
+  "/channels/:id/suspend",
+  superOnly,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const { reason, note } = (req.body ?? {}) as { reason?: string; note?: string };
+    if (!["non_payment", "content", "terms", "other"].includes(reason ?? "")) {
+      throw badRequest("Pick a reason", "BAD_REASON");
+    }
+    const cleanNote = (note ?? "").trim().slice(0, 1000) || null;
+    const exists = await query("SELECT 1 FROM channels WHERE id = $1", [req.params.id]);
+    if (!exists.rowCount) throw notFound("Channel not found");
+    const changed = await suspendChannel(req.params.id, reason as SuspensionReason, cleanNote, req.user!.id);
+    if (!changed) throw badRequest("That channel is already suspended", "ALREADY_SUSPENDED");
+    await logAudit(req, "channel.suspend", "channel", req.params.id, { reason, note: cleanNote });
+    ok(res, { suspended: true });
+  })
+);
+
+// POST /api/admin/channels/:id/unsuspend
+router.post(
+  "/channels/:id/unsuspend",
+  superOnly,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const changed = await unsuspendChannel(req.params.id);
+    if (!changed) throw badRequest("That channel isn't suspended", "NOT_SUSPENDED");
+    await logAudit(req, "channel.unsuspend", "channel", req.params.id);
+    ok(res, { suspended: false });
+  })
+);
+
+// GET/PUT /api/admin/settings/non-payment  { action: "downgrade" | "suspend" }
+router.get(
+  "/settings/non-payment",
+  asyncHandler(async (_req, res) => {
+    ok(res, { action: await getNonPaymentAction(), graceDays: PAYMENT_GRACE_DAYS });
+  })
+);
+router.put(
+  "/settings/non-payment",
+  superOnly,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const action = (req.body?.action as string) ?? "";
+    if (action !== "downgrade" && action !== "suspend") throw badRequest("action must be downgrade or suspend");
+    await query(
+      `INSERT INTO network_settings (key, value, updated_by, updated_at)
+       VALUES ('non_payment_action', $1, $2, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $1, updated_by = $2, updated_at = NOW()`,
+      [action, req.user!.id]
+    );
+    await logAudit(req, "settings.non_payment", "setting", "non_payment_action", { action });
+    ok(res, { action, graceDays: PAYMENT_GRACE_DAYS });
   })
 );
 

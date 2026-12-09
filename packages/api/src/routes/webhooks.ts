@@ -6,6 +6,7 @@ import {
   syncChannelPlan,
   syncSponsorship,
 } from "../services/billingWebhooks";
+import { markChannelPaid, markChannelPaymentFailed } from "../services/channelStatus";
 import { stripe } from "../config/stripe";
 import { env } from "../config/env";
 import { query, transaction } from "../config/database";
@@ -134,6 +135,7 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
       }
       if (sub.metadata.kind === "channel_plan") {
         await syncChannelPlan(sub);
+        if (sub.metadata.channelId) await markChannelPaid(sub.metadata.channelId);
         break;
       }
       if (sub.metadata.creatorId) {
@@ -170,6 +172,12 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
     case "invoice.payment_failed": {
       const invoice = event.data.object as Stripe.Invoice;
       if (!invoice.subscription) break;
+      const failedSub = await stripe.subscriptions.retrieve(invoice.subscription as string);
+      if (failedSub.metadata.kind === "channel_plan" && failedSub.metadata.channelId) {
+        // Grace period starts; the hourly check applies the network's rule after it.
+        await markChannelPaymentFailed(failedSub.metadata.channelId);
+        break;
+      }
       await query(
         "UPDATE subscriptions SET status='past_due' WHERE stripe_subscription_id=$1",
         [invoice.subscription as string]

@@ -3,6 +3,7 @@ import { query } from "../config/database";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
 import { parsePagination } from "../utils/pagination";
+import { publicChannel, videoChannelPublic } from "../services/channelStatus";
 
 const router: ExpressRouter = Router();
 
@@ -50,7 +51,7 @@ router.get(
          LEFT JOIN (
            SELECT ch.*, (row_number() OVER (ORDER BY ch.created_at))::int AS number FROM channels ch
          ) c ON c.id = ${CHANNEL_OF}
-         WHERE v.status = 'ready' ${shape}
+         WHERE v.status = 'ready' ${shape} AND ${videoChannelPublic(CHANNEL_OF)}
        ) t
        WHERE t.rn <= $1
        ORDER BY t.channel_number NULLS LAST, t.channel_name, t.rn`,
@@ -95,6 +96,7 @@ router.get(
                   c.artwork_url AS thumbnail_url, c.banner_url,
                   (row_number() OVER (ORDER BY c.created_at))::int AS number
            FROM channels c
+           WHERE ${publicChannel("c")}
          ) c
          WHERE c.name ILIKE $1 OR c.genre ILIKE $1 OR c.description ILIKE $1
          ORDER BY (c.name ILIKE $1) DESC, c.number
@@ -106,7 +108,7 @@ router.get(
          FROM videos v
          JOIN users u ON u.id = v.creator_id
          LEFT JOIN channels c ON c.id = ${CHANNEL_OF}
-         WHERE v.status = 'ready'
+         WHERE v.status = 'ready' AND ${videoChannelPublic(CHANNEL_OF)}
            AND (v.title ILIKE $1 OR v.description ILIKE $1 OR u.display_name ILIKE $1
                 OR c.name ILIKE $1 OR v.youtube_channel_title ILIKE $1 OR v.genre ILIKE $1)
          ORDER BY (v.title ILIKE $1) DESC, v.published_at DESC NULLS LAST, v.created_at DESC
@@ -128,7 +130,8 @@ router.get(
     const genre = (req.query.genre as string) || (req.query.category as string) || "";
     const q = ((req.query.q as string) ?? "").trim();
 
-    const where: string[] = ["v.status = 'ready'"];
+    // Titles of channels that are suspended or not yet approved stay hidden.
+    const where: string[] = ["v.status = 'ready'", videoChannelPublic(CHANNEL_OF)];
     const params: unknown[] = [];
 
     // Clients that can't show YouTube's player (the TV app) ask for titles

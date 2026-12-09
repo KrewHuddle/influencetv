@@ -43,6 +43,9 @@ class AdDecisionEngine {
          AND (c.budget_cents IS NULL OR (c.cpm_cents * c.impressions_served / 1000) < c.budget_cents)
          -- Channel-only campaigns air on their channel; the rest air everywhere.
          AND (c.channel_id IS NULL OR c.channel_id = $1)
+         -- A suspended channel's campaigns don't air anywhere.
+         AND (c.channel_id IS NULL OR NOT EXISTS (
+               SELECT 1 FROM channels sc WHERE sc.id = c.channel_id AND sc.suspended_at IS NOT NULL))
        ORDER BY c.is_sponsor_spot DESC, c.impressions_served ASC, c.created_at ASC`,
       [channelId]
     );
