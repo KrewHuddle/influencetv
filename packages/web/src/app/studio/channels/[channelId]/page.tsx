@@ -34,7 +34,7 @@ const TABS = [
   { value: "library", label: "Library" },
   { value: "ads", label: "Ads" },
   { value: "team", label: "Team" },
-  { value: "plan", label: "Plan" },
+  { value: "plan", label: "Plan & payouts" },
   { value: "settings", label: "Settings" },
 ];
 

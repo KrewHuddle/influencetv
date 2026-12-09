@@ -121,6 +121,70 @@ export function PlanTab({ channelId, canManage }: { channelId: string; canManage
       {!canManage ? (
         <p className="mt-5 text-[12px] text-itv-faint">Only the channel owner can change the plan.</p>
       ) : null}
+
+      <Earnings channelId={channelId} />
     </div>
+  );
+}
+
+interface EarningsData {
+  owedCents: number;
+  availableCents: number;
+  settlingCents: number;
+  hold: "no_payout_account" | "payouts_not_ready" | "suspended" | "below_minimum" | null;
+  minimumCents: number;
+  holdDays: number;
+  nextPayoutDate: string;
+  payouts: { id: string; amount_cents: number; status: string; created_at: string; paid_at: string | null }[];
+}
+
+const HOLD_TEXT = {
+  no_payout_account: "Connect payouts in the Setup tab to get paid.",
+  payouts_not_ready: "Stripe is still checking your payout details.",
+  suspended: "Payouts are held while the channel is suspended.",
+  below_minimum: "Payouts go out once you're owed at least the minimum.",
+} as const;
+
+function Earnings({ channelId }: { channelId: string }) {
+  const { data } = useSWR<EarningsData>(`/api/billing/channels/${channelId}/earnings`, swrFetcher, {
+    shouldRetryOnError: false,
+  });
+  if (!data) return null;
+  const date = new Date(`${data.nextPayoutDate}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric" });
+  return (
+    <section className="mt-10">
+      <h2 className="mb-1 text-[16px] font-black">Ad money and payouts</h2>
+      <p className="mb-4 text-[12px] text-itv-muted">
+        Paid to your bank on the 1st of each month, once the advertiser&rsquo;s payment is {data.holdDays} days old and you&rsquo;re owed at least {money(data.minimumCents)}.
+      </p>
+      <div className="grid gap-px bg-itv-border sm:grid-cols-3">
+        <div className="bg-itv-surface p-4">
+          <p className="text-[9px] font-extrabold uppercase tracking-[2px] text-itv-faint">Owed to you</p>
+          <p className="mt-2 font-mono text-[22px] font-black">{money(data.owedCents)}</p>
+        </div>
+        <div className="bg-itv-surface p-4">
+          <p className="text-[9px] font-extrabold uppercase tracking-[2px] text-itv-faint">In next payout</p>
+          <p className="mt-2 font-mono text-[22px] font-black">{money(data.hold ? 0 : data.availableCents)}</p>
+          <p className="text-[11px] text-itv-muted">{date}</p>
+        </div>
+        <div className="bg-itv-surface p-4">
+          <p className="text-[9px] font-extrabold uppercase tracking-[2px] text-itv-faint">Still settling</p>
+          <p className="mt-2 font-mono text-[22px] font-black">{money(data.settlingCents)}</p>
+        </div>
+      </div>
+      {data.hold && data.owedCents > 0 ? <p className="mt-3 text-[12px] text-itv-warn">{HOLD_TEXT[data.hold]}</p> : null}
+      {data.payouts.length ? (
+        <ul className="mt-4 divide-y divide-itv-border border border-itv-border text-[13px]">
+          {data.payouts.map((p) => (
+            <li key={p.id} className="flex justify-between bg-itv-bg px-4 py-2">
+              <span>{new Date(p.paid_at ?? p.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
+              <span className="font-mono font-bold">
+                {money(p.amount_cents)} {p.status === "failed" ? "· failed, retrying next month" : p.status === "paid" ? "" : "· sending"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
   );
 }
