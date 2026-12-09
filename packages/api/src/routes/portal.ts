@@ -339,8 +339,8 @@ router.get(
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     const channelId = req.params.channelId;
     const [ch, items] = await Promise.all([
-      query<{ mode: string; playlist_started_at: Date | null; playlist_break_seconds: number }>(
-        "SELECT mode, playlist_started_at, playlist_break_seconds FROM channels WHERE id = $1",
+      query<{ mode: string; playlist_started_at: Date | null; playlist_break_seconds: number; auto_min_seconds: number | null; auto_max_seconds: number | null }>(
+        "SELECT mode, playlist_started_at, playlist_break_seconds, auto_min_seconds, auto_max_seconds FROM channels WHERE id = $1",
         [channelId]
       ),
       query<{
@@ -365,6 +365,8 @@ router.get(
     const pos = c.mode === "playlist" ? positionAt(entries, c.playlist_break_seconds, startedAtMs, Date.now()) : null;
     ok(res, {
       mode: c.mode,
+      // Automatic channel (Transit TV): fills itself with every video of this length.
+      auto: c.auto_min_seconds != null ? { minSeconds: c.auto_min_seconds, maxSeconds: c.auto_max_seconds } : null,
       breakSeconds: c.playlist_break_seconds,
       loopSeconds: loopSeconds(entries, c.playlist_break_seconds),
       now: pos && {
