@@ -1,4 +1,5 @@
 "use client";
+import { FREE_ACCESS } from "@/lib/constants";
 import { useEffect } from "react";
 import Link from "next/link";
 import useSWR from "swr";
@@ -44,7 +45,7 @@ export default function ChannelPlayerPage({
     if (channel?.mode === "on_demand") router.replace(`/browse?channel=${channel.slug}`);
   }, [channel, router]);
   const { currentItem } = useTuneIn(channel?.id ?? null);
-  const canChat = user && user.plan !== "free";
+  const canChat = user && (FREE_ACCESS || user.plan !== "free");
 
   return (
     <div className="grid gap-4 px-6 py-6 lg:grid-cols-[1fr_320px]">
@@ -107,12 +108,12 @@ export default function ChannelPlayerPage({
           </>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-            <p className="text-sm text-itv-muted">Live chat is a Premium feature.</p>
+            <p className="text-sm text-itv-muted">Sign in to join the chat.</p>
             <Link
-              href="/plans"
+              href="/login"
               className="bg-itv-accent px-4 py-2 text-[11px] font-extrabold uppercase tracking-[1px] text-itv-on-accent"
             >
-              Go Premium
+              Sign in
             </Link>
           </div>
         )}

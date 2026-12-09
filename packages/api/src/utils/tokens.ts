@@ -1,3 +1,4 @@
+import { FREE_ACCESS } from "../config/access";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import type { Request, Response } from "express";
@@ -97,7 +98,8 @@ export async function createSession(
   );
 
   // Enforce per-plan device cap by evicting the oldest sessions.
-  const cap = DEVICE_LIMITS[user.plan] ?? 1;
+  // Launch mode: everyone gets the largest device allowance.
+  const cap = FREE_ACCESS ? DEVICE_LIMITS.ultra : DEVICE_LIMITS[user.plan] ?? 1;
   await client.query(
     `DELETE FROM sessions WHERE id IN (
        SELECT id FROM sessions WHERE user_id = $1

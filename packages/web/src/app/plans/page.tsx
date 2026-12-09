@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, X } from "lucide-react";
-import { PLANS } from "@/lib/constants";
+import Link from "next/link";
+import { FREE_ACCESS, PLANS } from "@/lib/constants";
 import { apiPost } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/Button";
@@ -36,6 +37,26 @@ export default function PlansPage() {
       setBusyPlan(null);
     }
   };
+
+  if (FREE_ACCESS) {
+    return (
+      <div className="bg-itv-bg px-5 py-16 text-center">
+        <h1 className="font-display text-[28px] font-black tracking-[-0.5px] text-itv-text">Influence TV is free</h1>
+        <p className="mx-auto mt-3 max-w-lg text-[15px] text-itv-muted">
+          Every channel, every show on demand, live chat, watch parties and the shop. No plan, no card. Just create a
+          free account.
+        </p>
+        <div className="mt-7 flex flex-wrap justify-center gap-3">
+          {user ? (
+            <Link href="/live"><Button>Start watching</Button></Link>
+          ) : (
+            <Link href="/register"><Button>Create a free account</Button></Link>
+          )}
+          <Link href="/advertise"><Button variant="subtle">Advertise with us</Button></Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-itv-bg px-5 py-12">
