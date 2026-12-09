@@ -12,6 +12,69 @@ export interface Channel {
   viewer_count?: number | null;
   requires_premium?: boolean;
   current_show?: string | null;
+  /** Fills itself with short videos (Transit TV): watched as a feed, not a stream. */
+  is_feed?: boolean;
+}
+
+/** The Transit TV channel, seeded by migration 037. */
+export const TRANSIT_SLUG = "transit-tv";
+
+export interface ShowSummary {
+  id: string;
+  title: string;
+  slug: string;
+  description?: string | null;
+  genre?: string | null;
+  poster_url?: string | null;
+  banner_url?: string | null;
+  /** Poster, else banner, else the first episode's thumbnail. */
+  image_url?: string | null;
+  channel_name?: string | null;
+  episode_count?: number;
+}
+
+export interface Episode {
+  id: string;
+  title: string;
+  description?: string | null;
+  thumbnail_url?: string | null;
+  duration_seconds?: number | null;
+  episode_number?: number | null;
+  is_premium?: boolean;
+  youtube_video_id?: string | null;
+}
+
+export interface Season {
+  id: string;
+  number: number;
+  title: string | null;
+  episodes: Episode[];
+}
+
+export interface ShowDetail extends ShowSummary {
+  seasons: Season[];
+  /** Episodes not in any season. */
+  episodes: Episode[];
+}
+
+export interface FeedItem {
+  id: string;
+  title: string;
+  description?: string | null;
+  hls_url: string | null;
+  youtube_video_id?: string | null;
+  thumbnail_url?: string | null;
+  duration_seconds?: number | null;
+  show_title?: string | null;
+  season_number?: number | null;
+  episode_number?: number | null;
+  from_channel_name?: string | null;
+}
+
+/** "S1 · E3", "E3", or "" — for episode labels. */
+export function episodeLabel(season?: number | null, episode?: number | null): string {
+  const parts = [season ? `S${season}` : null, episode ? `E${episode}` : null].filter(Boolean);
+  return parts.join(" \u00B7 ");
 }
 
 export interface GuideItem {

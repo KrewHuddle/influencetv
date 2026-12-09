@@ -11,6 +11,8 @@ import { ChannelPlayerScreen } from "../screens/ChannelPlayerScreen";
 import { VODPlayerScreen } from "../screens/VODPlayerScreen";
 import { BrowseScreen } from "../screens/BrowseScreen";
 import { AccountScreen } from "../screens/AccountScreen";
+import { ShowScreen } from "../screens/ShowScreen";
+import { TransitScreen } from "../screens/TransitScreen";
 
 export type RootStackParamList = {
   Splash: undefined;
@@ -18,7 +20,11 @@ export type RootStackParamList = {
   Home: undefined;
   LiveTV: undefined;
   ChannelPlayer: { channelId: string; slug: string };
-  VODPlayer: { videoId: string };
+  /** `queue`: what plays next, in order (the rest of a season). */
+  VODPlayer: { videoId: string; queue?: string[] };
+  Show: { slug: string };
+  /** `startId`: the video to start on. */
+  Transit: { slug: string; startId?: string };
   Browse: undefined;
   Account: undefined;
 };
@@ -49,6 +55,8 @@ export function RootNavigator() {
             <Stack.Screen name="ChannelPlayer" component={ChannelPlayerScreen} />
             <Stack.Screen name="VODPlayer" component={VODPlayerScreen} />
             <Stack.Screen name="Browse" component={BrowseScreen} />
+            <Stack.Screen name="Show" component={ShowScreen} />
+            <Stack.Screen name="Transit" component={TransitScreen} />
             <Stack.Screen name="Account" component={AccountScreen} />
             <Stack.Screen name="CodeLogin" component={CodeLoginScreen} />
           </>

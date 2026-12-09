@@ -47,8 +47,8 @@ android {
         applicationId "tv.apex.firetv"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "0.1.0"
+        versionCode 2
+        versionName "0.2.0"
         // Fire TV hardware is ARM only — leave the x86 libraries out of the APK.
         ndk { abiFilters "armeabi-v7a", "arm64-v8a" }
     }

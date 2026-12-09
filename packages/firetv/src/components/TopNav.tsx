@@ -6,6 +6,7 @@ import type { RootStackParamList } from "../navigation/RootNavigator";
 import { Button } from "./Button";
 import { COLORS } from "../lib/constants";
 import { useAuthStore } from "../store/authStore";
+import { TRANSIT_SLUG } from "../lib/types";
 
 export function TopNav() {
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
@@ -19,6 +20,7 @@ export function TopNav() {
       <View style={styles.links}>
         <Button label="Live Guide" onSelect={() => navigation.navigate("LiveTV")} />
         <Button label="On Demand" onSelect={() => navigation.navigate("Browse")} />
+        <Button label="Transit TV" onSelect={() => navigation.navigate("Transit", { slug: TRANSIT_SLUG })} />
         <Button
           label={signedIn ? "Account" : "Sign In"}
           onSelect={() => navigation.navigate("Account")}
