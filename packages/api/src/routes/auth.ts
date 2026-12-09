@@ -464,9 +464,15 @@ router.get(
     const profile = (await profileRes.json()) as {
       sub: string;
       email: string;
+      email_verified?: boolean;
       name?: string;
       picture?: string;
     };
+    // Only trust an address Google has confirmed; otherwise anyone could
+    // claim an existing account (including an admin) by its email.
+    if (!profile.email || profile.email_verified !== true) {
+      throw unauthorized("Google has not verified this email address");
+    }
 
     const user = await transaction(async (c: PoolClient) => {
       const found = await c.query<UserRow>(
