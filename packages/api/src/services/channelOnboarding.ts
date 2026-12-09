@@ -29,6 +29,8 @@ export async function createChannelWithOwner(opts: {
   ownerEmail: string;
   actorId: string;
   reviewStatus: "draft" | "approved";
+  /** 'self_serve': the owner started it themselves from the Partners page. */
+  createdVia?: "admin" | "self_serve";
 }): Promise<{ id: string; slug: string; change: TeamChange }> {
   const name = opts.name.trim();
   const ownerEmail = opts.ownerEmail.trim().toLowerCase();
@@ -43,15 +45,15 @@ export async function createChannelWithOwner(opts: {
       const { rows } = await c.query<{ id: string }>(
         `INSERT INTO channels
            (name, slug, genre, description, requires_premium, created_by, stream_key, review_status,
-            approved_at, mode)
+            approved_at, mode, created_via)
          VALUES ($1,$2,$3,$4,$5,$6, encode(gen_random_bytes(32),'hex'), $7::varchar,
                  CASE WHEN $7::varchar = 'approved' THEN NOW() END,
                  -- Every new channel starts as a playlist channel (the free
                  -- Partner plan); it becomes a live channel on Channel Pro.
-                 'playlist')
+                 'playlist', $8)
          RETURNING id`,
         [name, slug, opts.genre?.trim() || null, opts.description?.trim() || null,
-         opts.requiresPremium ?? false, opts.actorId, opts.reviewStatus]
+         opts.requiresPremium ?? false, opts.actorId, opts.reviewStatus, opts.createdVia ?? "admin"]
       );
       const change = await addOrInviteToChannel(c, {
         channelId: rows[0].id, email: ownerEmail, role: "owner", actorId: opts.actorId,
@@ -64,6 +66,8 @@ export async function createChannelWithOwner(opts: {
     }
     throw err;
   }
+  // For a self-serve channel the owner already has an account, so this only
+  // refreshes their role (they become a creator); no invite is sent.
   await afterTeamChange(result.change, { email: ownerEmail, role: "owner", channelName: name });
   return { id: result.id, slug, change: result.change };
 }
@@ -84,7 +88,10 @@ export async function setupState(channelId: string) {
   }>(
     `SELECT c.name, c.description, c.artwork_url, c.plan, c.plan_confirmed_at, c.payouts_enabled,
             c.stripe_account_id, c.agreement_version, c.review_status, c.submitted_at,
-            (SELECT COUNT(*)::int FROM videos v WHERE v.channel_id = c.id AND v.status = 'ready') AS videos,
+            (SELECT COUNT(*)::int FROM videos v
+              WHERE v.status = 'ready'
+                AND (v.channel_id = c.id OR EXISTS (
+                  SELECT 1 FROM channel_members m WHERE m.user_id = v.creator_id AND m.channel_id = c.id))) AS videos,
             (SELECT COUNT(*)::int FROM channel_playlist_items p WHERE p.channel_id = c.id) AS playlist_items
        FROM channels c WHERE c.id = $1`,
     [channelId]

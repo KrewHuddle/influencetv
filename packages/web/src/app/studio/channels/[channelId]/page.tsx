@@ -152,7 +152,7 @@ export default function ChannelPortalPage() {
       </>
       )}
 
-      <StatusBanner channel={channel} onPlan={() => setTab("plan")} onSetup={() => setTab("setup")} />
+      <StatusBanner channel={channel} onPlan={() => setTab("plan")} />
 
       <Tabs items={tabs} value={active} onChange={setTab} className="mb-6" />
 
@@ -191,11 +191,9 @@ const REASON: Record<string, string> = {
 function StatusBanner({
   channel,
   onPlan,
-  onSetup,
 }: {
   channel: PortalChannel;
   onPlan: () => void;
-  onSetup: () => void;
 }) {
   if (channel.suspended_at) {
     const unpaid = channel.suspension_reason === "non_payment";
@@ -231,9 +229,9 @@ function StatusBanner({
     return (
       <div className="mb-5 border border-itv-border bg-itv-surface px-4 py-3 text-[13px]">
         Viewers can&rsquo;t see this channel yet. Finish setup and submit it for review.{" "}
-        <button onClick={onSetup} className="font-bold text-itv-accent">
+        <Link href={`/studio/channels/${channel.id}/setup`} className="font-bold text-itv-accent">
           Continue setup →
-        </button>
+        </Link>
       </div>
     );
   }

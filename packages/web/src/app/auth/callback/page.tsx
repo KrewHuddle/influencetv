@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import { takeNext } from "@/lib/nextPath";
 import { useAuthStore } from "@/store/authStore";
 import { Spinner } from "@/components/ui/Spinner";
 
@@ -20,7 +21,7 @@ export default function AuthCallbackPage() {
       .get("/api/users/me")
       .then((r) => {
         useAuthStore.getState().setAuth(r.data.data.user, token);
-        router.replace("/");
+        router.replace(takeNext("/"));
       })
       .catch(() => router.replace("/login"));
   }, [router]);
