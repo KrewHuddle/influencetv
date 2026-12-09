@@ -15,7 +15,8 @@ router.post(
   asyncHandler(async (req, res) => {
     const name = (req.body?.name as string) ?? "";
     const { rows } = await query<{ id: string }>(
-      "SELECT id FROM channels WHERE stream_key = $1",
+      // Suspended channels can't go live.
+      "SELECT id FROM channels WHERE stream_key = $1 AND suspended_at IS NULL",
       [name]
     );
     if (!rows[0]) {

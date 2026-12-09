@@ -15,6 +15,7 @@ import { TeamTab } from "@/components/channel-portal/TeamTab";
 import { AdSales } from "@/components/ads/AdSales";
 import { SettingsTab } from "@/components/channel-portal/SettingsTab";
 import { PlanTab } from "@/components/channel-portal/PlanTab";
+import { SetupTab } from "@/components/channel-portal/SetupTab";
 import {
   formatDateTime,
   type ChannelAccess,
@@ -75,7 +76,12 @@ export default function ChannelPortalPage() {
   const { channel, access, scheduledUntil, upcomingCount } = data;
   // A playlist channel loops a playlist instead of following a schedule.
   const isPlaylist = channel.mode === "playlist";
-  const tabs = isPlaylist ? [{ value: "playlist", label: "Playlist" }, ...TABS.filter((t) => t.value !== "schedule")] : TABS;
+  const baseTabs = isPlaylist ? [{ value: "playlist", label: "Playlist" }, ...TABS.filter((t) => t.value !== "schedule")] : TABS;
+  // A channel still being set up opens on its checklist; afterwards it sits at the end.
+  const inSetup = channel.review_status && channel.review_status !== "approved";
+  const tabs = inSetup
+    ? [{ value: "setup", label: "Setup" }, ...baseTabs]
+    : [...baseTabs, { value: "setup", label: "Setup" }];
   const active = tab && tabs.some((t) => t.value === tab) ? tab : tabs[0].value;
   const canManageTeam = access === "owner" || user?.role === "super_admin";
   const runsOutMs = scheduledUntil ? new Date(scheduledUntil).getTime() - Date.now() : 0;
@@ -138,6 +144,8 @@ export default function ChannelPortalPage() {
       </>
       )}
 
+      <StatusBanner channel={channel} onPlan={() => setTab("plan")} onSetup={() => setTab("setup")} />
+
       <Tabs items={tabs} value={active} onChange={setTab} className="mb-6" />
 
       {active === "playlist" && <PlaylistTab channelId={channel.id} onChanged={() => void mutate()} />}
@@ -145,8 +153,77 @@ export default function ChannelPortalPage() {
       {active === "library" && <LibraryTab channelId={channel.id} />}
       {active === "ads" && <AdSales channelId={channel.id} />}
       {active === "team" && <TeamTab channelId={channel.id} canManage={canManageTeam} />}
+      {active === "setup" && (
+        <SetupTab channelId={channel.id} canManage={canManageTeam} goTo={setTab} onChanged={() => void mutate()} />
+      )}
       {active === "plan" && <PlanTab channelId={channel.id} canManage={canManageTeam} />}
       {active === "settings" && <SettingsTab channel={channel} onSaved={() => void mutate()} />}
     </div>
   );
+}
+
+const REASON: Record<string, string> = {
+  non_payment: "the channel's plan hasn't been paid",
+  content: "content on the channel breaks the network's content rules",
+  terms: "the channel partner agreement was broken",
+  other: "an issue the network team needs to sort out with you",
+};
+
+function StatusBanner({
+  channel,
+  onPlan,
+  onSetup,
+}: {
+  channel: PortalChannel;
+  onPlan: () => void;
+  onSetup: () => void;
+}) {
+  if (channel.suspended_at) {
+    const unpaid = channel.suspension_reason === "non_payment";
+    return (
+      <div className="mb-5 border border-itv-live bg-itv-live-dim px-4 py-3 text-[13px]">
+        <p className="font-bold">This channel is suspended</p>
+        <p className="mt-1">
+          It&rsquo;s off the air because {REASON[channel.suspension_reason ?? "other"]}. Viewers can&rsquo;t see it, its
+          ads are paused, payouts are held, and the studio is read-only.
+        </p>
+        {channel.suspension_note ? <p className="mt-1 text-itv-muted">Note from the network: {channel.suspension_note}</p> : null}
+        {unpaid ? (
+          <button onClick={onPlan} className="mt-2 font-bold text-itv-accent">
+            Pay your plan to come back on the air →
+          </button>
+        ) : (
+          <p className="mt-1 text-itv-muted">To appeal, reply to the email the network sent you.</p>
+        )}
+      </div>
+    );
+  }
+  if (channel.payment_failed_at) {
+    return (
+      <div className="mb-5 border border-itv-warn px-4 py-3 text-[13px]">
+        Your last plan payment didn&rsquo;t go through. Please update your card within 7 days.{" "}
+        <button onClick={onPlan} className="font-bold text-itv-accent">
+          Update card →
+        </button>
+      </div>
+    );
+  }
+  if (channel.review_status === "draft") {
+    return (
+      <div className="mb-5 border border-itv-border bg-itv-surface px-4 py-3 text-[13px]">
+        Viewers can&rsquo;t see this channel yet. Finish setup and submit it for review.{" "}
+        <button onClick={onSetup} className="font-bold text-itv-accent">
+          Continue setup →
+        </button>
+      </div>
+    );
+  }
+  if (channel.review_status === "submitted") {
+    return (
+      <div className="mb-5 border border-itv-border bg-itv-surface px-4 py-3 text-[13px]">
+        Submitted for review. The network team will email you when it&rsquo;s approved.
+      </div>
+    );
+  }
+  return null;
 }

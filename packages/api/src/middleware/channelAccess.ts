@@ -40,15 +40,18 @@ export async function getChannelAccess(
  * `req.channelAccess`. With `ownerOnly`, managers are refused (team changes);
  * of the staff roles only super_admin passes an owner-only check.
  */
-export function requireChannelAccess(opts: { param?: string; ownerOnly?: boolean } = {}) {
-  const { param = "channelId", ownerOnly = false } = opts;
+export function requireChannelAccess(opts: { param?: string; ownerOnly?: boolean; allowSuspended?: boolean } = {}) {
+  const { param = "channelId", ownerOnly = false, allowSuspended = false } = opts;
   return async (req: ChannelScopedRequest, _res: Response, next: NextFunction): Promise<void> => {
     try {
       if (!req.user) throw unauthorized();
       const channelId = req.params[param];
       if (!isUuid(channelId)) throw notFound("Channel not found");
 
-      const exists = await query("SELECT 1 FROM channels WHERE id = $1", [channelId]);
+      const exists = await query<{ suspended: boolean }>(
+        "SELECT (suspended_at IS NOT NULL) AS suspended FROM channels WHERE id = $1",
+        [channelId]
+      );
       if (!exists.rowCount) throw notFound("Channel not found");
 
       const access = await getChannelAccess(req.user, channelId);
@@ -57,6 +60,10 @@ export function requireChannelAccess(opts: { param?: string; ownerOnly?: boolean
         const allowed =
           access === "owner" || (access === "staff" && req.user.role === "super_admin");
         if (!allowed) throw forbidden("Only a channel owner can do that");
+      }
+      // A suspended channel's studio is read-only for its team (billing excepted).
+      if (exists.rows[0].suspended && access !== "staff" && !allowSuspended && req.method !== "GET") {
+        throw forbidden("This channel is suspended, so changes are paused");
       }
       req.channelAccess = access;
       next();

@@ -21,6 +21,9 @@ import { ok } from "../utils/response";
 import { validateBody } from "../utils/validate";
 import { priceIdFor } from "../services/stripeCatalog";
 import { channelPortalConfig } from "../services/stripePortal";
+import { createChannelWithOwner } from "../services/channelOnboarding";
+import { applicationDeclinedEmail, sendEmail } from "../config/email";
+import type { AuthedRequest } from "../types";
 
 const router: ExpressRouter = Router();
 
@@ -161,8 +164,9 @@ router.post(
 );
 
 // ── channel plans ───────────────────────────────────────────────────────────
-const anyMember = requireChannelAccess();
-const ownerOnly = requireChannelAccess({ ownerOnly: true });
+// Billing stays open while a channel is suspended, so it can pay to come back.
+const anyMember = requireChannelAccess({ allowSuspended: true });
+const ownerOnly = requireChannelAccess({ ownerOnly: true, allowSuspended: true });
 
 // GET /api/billing/channels/:channelId/plan
 router.get(
@@ -261,6 +265,78 @@ router.post(
   })
 );
 
+// ── channel payouts (Stripe Express account owned by the channel) ───────────
+const refreshPayouts = async (channelId: string, accountId: string) => {
+  const acct = await stripe.accounts.retrieve(accountId);
+  const enabled = Boolean(acct.payouts_enabled);
+  await query("UPDATE channels SET payouts_enabled = $2 WHERE id = $1", [channelId, enabled]);
+  return { connected: true, payoutsEnabled: enabled, detailsSubmitted: Boolean(acct.details_submitted) };
+};
+
+// GET /api/billing/channels/:channelId/payouts
+router.get(
+  "/channels/:channelId/payouts",
+  authenticate,
+  anyMember,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const { rows } = await query<{ stripe_account_id: string | null }>(
+      "SELECT stripe_account_id FROM channels WHERE id = $1",
+      [req.params.channelId]
+    );
+    const id = rows[0]?.stripe_account_id;
+    if (!id || !stripeEnabled) {
+      ok(res, { connected: false, payoutsEnabled: false, detailsSubmitted: false });
+      return;
+    }
+    ok(res, await refreshPayouts(req.params.channelId, id));
+  })
+);
+
+// POST /api/billing/channels/:channelId/payouts/connect → { url }
+// First time: makes the channel's payout account and opens Stripe's secure
+// setup (bank and tax details). Afterwards: opens its Stripe payouts page.
+router.post(
+  "/channels/:channelId/payouts/connect",
+  authenticate,
+  ownerOnly,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    needStripe();
+    const channelId = req.params.channelId;
+    const { rows } = await query<{ name: string; slug: string; stripe_account_id: string | null }>(
+      "SELECT name, slug, stripe_account_id FROM channels WHERE id = $1",
+      [channelId]
+    );
+    const ch = rows[0];
+    let accountId = ch.stripe_account_id;
+    if (!accountId) {
+      const acct = await stripe.accounts.create({
+        type: "express",
+        country: "US",
+        email: req.user!.email,
+        business_profile: { name: ch.name, url: `${env.FRONTEND_URL}/live/${ch.slug}` },
+        capabilities: { transfers: { requested: true } },
+        metadata: { channelId },
+      });
+      accountId = acct.id;
+      await query("UPDATE channels SET stripe_account_id = $2 WHERE id = $1", [channelId, accountId]);
+    }
+    const state = await refreshPayouts(channelId, accountId);
+    const back = `${env.FRONTEND_URL}/studio/channels/${channelId}?tab=setup`;
+    if (state.detailsSubmitted) {
+      const login = await stripe.accounts.createLoginLink(accountId);
+      ok(res, { url: login.url });
+      return;
+    }
+    const link = await stripe.accountLinks.create({
+      account: accountId,
+      type: "account_onboarding",
+      refresh_url: `${back}&payouts=retry`,
+      return_url: `${back}&payouts=done`,
+    });
+    ok(res, { url: link.url });
+  })
+);
+
 // ── white-label interest ────────────────────────────────────────────────────
 const whitelabelSchema = z
   .object({
@@ -330,10 +406,65 @@ router.get(
   ...staff,
   asyncHandler(async (_req, res) => {
     const { rows } = await query(
-      `SELECT id, tier, name, email, organization, website, message, status, created_at
+      `SELECT id, tier, name, email, organization, website, message, status, created_at, channel_id, decision_note
          FROM whitelabel_requests ORDER BY created_at DESC LIMIT 200`
     );
     ok(res, rows);
+  })
+);
+
+// POST /api/billing/admin/whitelabel-requests/:id/approve  { channelName?, slug? }
+// Channel applications: makes the channel (hidden until setup and review are
+// done) and emails the applicant an invite to run it.
+router.post(
+  "/admin/whitelabel-requests/:id/approve",
+  ...staff,
+  requireRole("super_admin"),
+  asyncHandler(async (req: AuthedRequest, res) => {
+    if (!isUuid(req.params.id)) throw notFound("Application not found");
+    const { rows } = await query<{ tier: string; name: string; email: string; organization: string | null; status: string }>(
+      "SELECT tier, name, email, organization, status FROM whitelabel_requests WHERE id = $1",
+      [req.params.id]
+    );
+    const r = rows[0];
+    if (!r) throw notFound("Application not found");
+    if (r.tier !== "channel") throw badRequest("Only channel applications can be approved here", "NOT_CHANNEL");
+    if (r.status === "approved") throw badRequest("Already approved", "ALREADY_APPROVED");
+    const b = (req.body ?? {}) as { channelName?: string; slug?: string };
+    const channelName = (b.channelName ?? r.organization ?? r.name).trim();
+    const created = await createChannelWithOwner({
+      name: channelName, slug: b.slug, ownerEmail: r.email, actorId: req.user!.id, reviewStatus: "draft",
+    });
+    await query(
+      `UPDATE whitelabel_requests
+          SET status = 'approved', channel_id = $2, reviewed_by = $3, reviewed_at = NOW()
+        WHERE id = $1`,
+      [req.params.id, created.id, req.user!.id]
+    );
+    ok(res, { channelId: created.id, slug: created.slug, owner: created.change.status }, 201);
+  })
+);
+
+// POST /api/billing/admin/whitelabel-requests/:id/decline  { note? }
+router.post(
+  "/admin/whitelabel-requests/:id/decline",
+  ...staff,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    if (!isUuid(req.params.id)) throw notFound("Request not found");
+    const note = ((req.body?.note as string) ?? "").trim().slice(0, 1000) || null;
+    const { rows } = await query<{ name: string; email: string; tier: string }>(
+      `UPDATE whitelabel_requests
+          SET status = 'declined', decision_note = $2, reviewed_by = $3, reviewed_at = NOW()
+        WHERE id = $1 AND status NOT IN ('approved', 'declined')
+        RETURNING name, email, tier`,
+      [req.params.id, note, req.user!.id]
+    );
+    if (!rows[0]) throw notFound("Request not found or already decided");
+    if (rows[0].tier === "channel") {
+      const m = applicationDeclinedEmail(rows[0].name, note);
+      await sendEmail(rows[0].email, m.subject, m.html, m.text);
+    }
+    ok(res, { declined: true });
   })
 );
 

@@ -28,6 +28,7 @@ import {
 } from "../services/youtube";
 import { loopSeconds, positionAt, type PlaylistEntry } from "../services/playlistClock";
 import type { AuthedRequest } from "../types";
+import { AGREEMENT_VERSION, notifyAdminsSubmitted, setupState } from "../services/channelOnboarding";
 
 /**
  * Channel self-service portal — lets the people who run a channel manage it
@@ -60,7 +61,8 @@ async function audit(
 }
 
 const CHANNEL_COLUMNS = `c.id, c.name, c.slug, c.description, c.genre, c.status,
-  c.artwork_url, c.banner_url, c.viewer_count, c.requires_premium, c.hls_output_url, c.mode`;
+  c.artwork_url, c.banner_url, c.viewer_count, c.requires_premium, c.hls_output_url, c.mode,
+  c.review_status, c.suspended_at, c.suspension_reason, c.suspension_note, c.plan, c.payment_failed_at`;
 
 // GET /api/portal/channels — channels the caller runs (staff: all of them).
 router.get(
@@ -109,6 +111,63 @@ router.get(
       scheduledUntil: counts.rows[0]?.scheduled_until ?? null,
       upcomingCount: Number(counts.rows[0]?.upcoming ?? 0),
     });
+  })
+);
+
+// ── setup checklist ─────────────────────────────────────────────────────────
+// GET /api/portal/channels/:channelId/setup
+router.get(
+  "/channels/:channelId/setup",
+  anyMember,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    ok(res, await setupState(req.params.channelId));
+  })
+);
+
+// POST /api/portal/channels/:channelId/setup/keep-free — stay on Partner.
+router.post(
+  "/channels/:channelId/setup/keep-free",
+  ownerOnly,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    await query("UPDATE channels SET plan_confirmed_at = NOW() WHERE id = $1", [req.params.channelId]);
+    ok(res, await setupState(req.params.channelId));
+  })
+);
+
+// POST /api/portal/channels/:channelId/setup/agreement  { version }
+router.post(
+  "/channels/:channelId/setup/agreement",
+  ownerOnly,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    if ((req.body?.version as string) !== AGREEMENT_VERSION) {
+      throw badRequest("Please read the latest agreement and accept again", "STALE_AGREEMENT");
+    }
+    await query(
+      `UPDATE channels SET agreement_version = $2, agreement_accepted_at = NOW(), agreement_accepted_by = $3
+        WHERE id = $1`,
+      [req.params.channelId, AGREEMENT_VERSION, req.user!.id]
+    );
+    await audit(req, "channel.agreement", req.params.channelId, { version: AGREEMENT_VERSION });
+    ok(res, await setupState(req.params.channelId));
+  })
+);
+
+// POST /api/portal/channels/:channelId/setup/submit — ask the network to review.
+router.post(
+  "/channels/:channelId/setup/submit",
+  ownerOnly,
+  asyncHandler(async (req: ChannelScopedRequest, res) => {
+    const state = await setupState(req.params.channelId);
+    if (state.reviewStatus !== "draft") throw badRequest("This channel isn't waiting to be submitted", "NOT_DRAFT");
+    if (!state.readyToSubmit) throw badRequest("Finish the required steps first", "NOT_READY");
+    const { rows } = await query<{ name: string }>(
+      `UPDATE channels SET review_status = 'submitted', submitted_at = NOW()
+        WHERE id = $1 AND review_status = 'draft' RETURNING name`,
+      [req.params.channelId]
+    );
+    if (rows[0]) await notifyAdminsSubmitted(req.params.channelId, rows[0].name);
+    await audit(req, "channel.submit", req.params.channelId);
+    ok(res, await setupState(req.params.channelId));
   })
 );
 

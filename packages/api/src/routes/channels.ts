@@ -6,6 +6,7 @@ import { ok } from "../utils/response";
 import { notFound } from "../middleware/errorHandler";
 import { loadPlaylists, positionTitle } from "../services/playlists";
 import { positionAt, slotsBetween } from "../services/playlistClock";
+import { publicChannel } from "../services/channelStatus";
 
 /** Playlist channels have no schedule rows: fill "on now" from their clock. */
 async function withPlaylistNow<T extends { id: string; mode?: string; current_show?: string | null }>(rows: T[]): Promise<T[]> {
@@ -74,7 +75,7 @@ router.get(
       `SELECT ${CHANNEL_SELECT}
        FROM channels c
        ${NOW_PLAYING_LATERAL}
-       ${liveOnly ? "WHERE c.status = 'active'" : ""}
+       WHERE ${publicChannel("c")} ${liveOnly ? "AND c.status = 'active'" : ""}
        ORDER BY c.is_main DESC, (c.mode = 'live') DESC, (c.status = 'active') DESC, number ASC`
     );
     ok(res, { channels: await withPlaylistNow(rows as Array<{ id: string; mode?: string; current_show?: string | null }>) });
@@ -103,7 +104,7 @@ router.get(
              AND s.start_time < NOW() + interval '12 hours'
          ), '[]'::json) AS items
        FROM channels c
-       WHERE c.mode IN ('live', 'playlist')
+       WHERE c.mode IN ('live', 'playlist') AND ${publicChannel("c")}
        ORDER BY c.is_main DESC, number ASC`
     );
     // A playlist channel's guide row comes from its clock, not the schedule.
@@ -140,11 +141,11 @@ router.get(
          np.title AS current_show
        FROM channels c
        ${NOW_PLAYING_LATERAL}
-       WHERE c.slug = $1
+       WHERE c.slug = $1 AND ${publicChannel("c")}
        LIMIT 1`,
       [req.params.slug]
     );
-    if (!rows[0]) throw notFound("Channel not found");
+    if (!rows[0]) throw notFound("This channel isn’t available right now");
     ok(res, { channel: (await withPlaylistNow(rows as Array<{ id: string; mode?: string; current_show?: string | null }>))[0] });
   })
 );

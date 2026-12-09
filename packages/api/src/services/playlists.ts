@@ -31,7 +31,7 @@ export async function loadPlaylists(channelIds?: string[]): Promise<Map<string, 
        FROM channels c
        LEFT JOIN channel_playlist_items p ON p.channel_id = c.id
        LEFT JOIN videos v ON v.id = p.video_id AND v.status = 'ready'
-      WHERE c.mode = 'playlist' AND ($1::uuid[] IS NULL OR c.id = ANY($1::uuid[]))
+      WHERE c.mode = 'playlist' AND c.suspended_at IS NULL AND ($1::uuid[] IS NULL OR c.id = ANY($1::uuid[]))
       ORDER BY c.id, p.position, p.created_at`,
     [channelIds ?? null]
   );

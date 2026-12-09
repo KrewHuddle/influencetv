@@ -12,6 +12,12 @@ export interface PortalChannel {
   viewer_count: number;
   requires_premium: boolean;
   mode?: "live" | "on_demand" | "playlist";
+  review_status?: "draft" | "submitted" | "approved";
+  suspended_at?: string | null;
+  suspension_reason?: "non_payment" | "content" | "terms" | "other" | null;
+  suspension_note?: string | null;
+  plan?: "partner" | "pro" | "plus";
+  payment_failed_at?: string | null;
   access?: ChannelAccess;
 }
 

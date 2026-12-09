@@ -144,3 +144,85 @@ export function channelInviteEmail(channelName: string, role: "owner" | "manager
     text: `You've been invited to run ${channelName} on Influence TV as ${role}. Create your account with this email address: ${signupUrl}`,
   };
 }
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+const button = (url: string, label: string) =>
+  `<p><a href="${url}" style="display:inline-block;background:#FF2D2D;color:#fff;padding:10px 18px;text-decoration:none;font-weight:600">${label}</a></p>`;
+
+const SUSPENSION_REASON: Record<string, string> = {
+  non_payment: "the channel's plan hasn't been paid",
+  content: "content on the channel breaks our content rules",
+  terms: "the channel partner agreement was broken",
+  other: "a problem the network team needs to sort out with you",
+};
+
+export function channelSuspendedEmail(channelName: string, reason: string, note: string | null, studioUrl: string) {
+  const why = SUSPENSION_REASON[reason] ?? SUSPENSION_REASON.other;
+  return {
+    subject: `${channelName} is suspended on Influence TV`,
+    html: wrap(
+      `${esc(channelName)} is off the air`,
+      `<p>Your channel has been suspended because ${why}.</p>
+       ${note ? `<p style="color:rgba(255,255,255,0.72)">Note from the network: ${esc(note)}</p>` : ""}
+       <p>While it's suspended, the channel is hidden from viewers, ads stop airing on it, payouts are held, and your studio is read-only.</p>
+       ${reason === "non_payment" ? "<p>Pay your plan from the Plan tab and the channel comes back on its own.</p>" : "<p>Reply to this email if you'd like to talk it through or appeal.</p>"}
+       ${button(studioUrl, "Open your studio")}`
+    ),
+    text: `${channelName} has been suspended on Influence TV because ${why}.${note ? ` Note: ${note}` : ""} Open your studio: ${studioUrl}`,
+  };
+}
+
+export function channelRestoredEmail(channelName: string, studioUrl: string) {
+  return {
+    subject: `${channelName} is back on Influence TV`,
+    html: wrap(`${esc(channelName)} is back on the air`, `<p>The suspension has been lifted. Your channel, ads and payouts are running again.</p>${button(studioUrl, "Open your studio")}`),
+    text: `${channelName} is back on Influence TV. Open your studio: ${studioUrl}`,
+  };
+}
+
+export function channelPaymentFailedEmail(channelName: string, days: number, action: string, studioUrl: string) {
+  const then = action === "suspend" ? "the channel will be suspended" : "the channel will move to the free Partner plan";
+  return {
+    subject: `Payment failed for ${channelName}`,
+    html: wrap(
+      `We couldn't take your payment`,
+      `<p>The payment for ${esc(channelName)}'s plan didn't go through. Please update your card within ${days} days, or ${then}.</p>${button(studioUrl, "Update your card")}`
+    ),
+    text: `The payment for ${channelName}'s plan failed. Update your card within ${days} days, or ${then}: ${studioUrl}`,
+  };
+}
+
+export function channelApprovedEmail(channelName: string, channelUrl: string) {
+  return {
+    subject: `${channelName} is live on Influence TV`,
+    html: wrap(`${esc(channelName)} is approved`, `<p>Your channel passed review and viewers can now find it on the website and TV apps.</p>${button(channelUrl, "See your channel")}`),
+    text: `${channelName} is approved and live on Influence TV: ${channelUrl}`,
+  };
+}
+
+export function channelChangesRequestedEmail(channelName: string, note: string, studioUrl: string) {
+  return {
+    subject: `Changes needed for ${channelName}`,
+    html: wrap(`A few changes before ${esc(channelName)} goes live`, `<p>${esc(note)}</p><p>Make the changes, then submit again from your studio.</p>${button(studioUrl, "Open your studio")}`),
+    text: `Changes needed for ${channelName}: ${note} Open your studio: ${studioUrl}`,
+  };
+}
+
+export function applicationDeclinedEmail(name: string, note: string | null) {
+  return {
+    subject: "Your Influence TV channel application",
+    html: wrap(
+      `Thanks for applying, ${esc(name)}`,
+      `<p>We're not able to offer you a channel on Influence TV right now.</p>${note ? `<p>${esc(note)}</p>` : ""}<p>You're welcome to apply again later.</p>`
+    ),
+    text: `Thanks for applying to Influence TV. We're not able to offer you a channel right now.${note ? ` ${note}` : ""}`,
+  };
+}
+
+export function channelSubmittedAdminEmail(channelName: string, adminUrl: string) {
+  return {
+    subject: `${channelName} is ready for review`,
+    html: wrap(`${esc(channelName)} is ready for review`, `<p>The channel finished setup and is waiting for your approval.</p>${button(adminUrl, "Review it")}`),
+    text: `${channelName} is ready for review: ${adminUrl}`,
+  };
+}
