@@ -11,6 +11,7 @@ import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
 import { parsePagination, paginate } from "../utils/pagination";
 import { env } from "../config/env";
 import { sendEmail } from "../config/email";
+import { notAdVideo } from "../services/channelStatus";
 import type { AuthedRequest } from "../types";
 
 const router: ExpressRouter = Router();
@@ -411,7 +412,7 @@ router.get(
       ),
       query(
         `SELECT id, title, thumbnail_url, duration_seconds, view_count, published_at
-         FROM videos WHERE creator_id = $1 AND status = 'ready'
+         FROM videos v WHERE creator_id = $1 AND status = 'ready' AND ${notAdVideo()}
          ORDER BY published_at DESC NULLS LAST LIMIT 12`,
         [id]
       ),

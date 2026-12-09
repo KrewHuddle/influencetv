@@ -53,7 +53,7 @@ export function AdSales({ channelId }: { channelId?: string }) {
   const q = channelId ? `?channelId=${channelId}` : "";
   const { data, mutate, error } = useSWR<Overview>(`/api/adsales/overview${q}`, swrFetcher, { shouldRetryOnError: false });
   const { data: vids } = useSWR<{ items: Video[] }>(
-    channelId ? `/api/portal/channels/${channelId}/library?status=ready&limit=100` : "/api/browse?sort=new&limit=100",
+    channelId ? `/api/portal/channels/${channelId}/library?status=ready&limit=100` : "/api/browse?sort=new&limit=100&ads=include",
     swrFetcher,
     { shouldRetryOnError: false }
   );
