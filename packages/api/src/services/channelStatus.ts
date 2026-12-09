@@ -160,3 +160,8 @@ export async function enforceNonPayment(): Promise<number> {
   }
   return rows.length;
 }
+
+/** SQL condition: the video is an advertiser's spot (it plays in ad breaks,
+ *  never as a title viewers browse). `v` is the videos alias. */
+export const notAdVideo = (v = "v") =>
+  `NOT EXISTS (SELECT 1 FROM ad_campaigns adv_c WHERE adv_c.video_id = ${v}.id)`;

@@ -12,6 +12,7 @@ import { ok } from "../utils/response";
 import { badRequest, notFound, unauthorized } from "../middleware/errorHandler";
 import { validateBody, updateMeSchema, changePasswordSchema } from "../utils/validate";
 import { REFRESH_COOKIE } from "../utils/tokens";
+import { notAdVideo } from "../services/channelStatus";
 import type { AuthedRequest } from "../types";
 
 const BCRYPT_ROUNDS = 12;
@@ -235,7 +236,7 @@ router.get(
         ),
         query(
           `SELECT id, title, thumbnail_url, duration_seconds, view_count, published_at
-           FROM videos WHERE creator_id = $1 AND status = 'ready'
+           FROM videos v WHERE creator_id = $1 AND status = 'ready' AND ${notAdVideo()}
            ORDER BY published_at DESC NULLS LAST LIMIT 6`,
           [profile.id]
         ),
