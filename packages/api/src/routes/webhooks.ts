@@ -1,5 +1,6 @@
 import express, { Router, type Router as ExpressRouter } from "express";
 import type Stripe from "stripe";
+import { applyRefundEffects } from "../services/billingHub";
 import {
   handleBillingCheckout,
   recordSponsorshipInvoice,
@@ -289,6 +290,14 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
       if (orderId) {
         await query("UPDATE orders SET status='cancelled' WHERE id=$1 AND status='pending'", [orderId]);
       }
+      break;
+    }
+
+    case "charge.refunded": {
+      // A refund made here or in the Stripe dashboard: shrink (or take back)
+      // the channels' ad shares and mark refunded orders. Safe to repeat.
+      const charge = event.data.object as Stripe.Charge;
+      await applyRefundEffects(charge.id);
       break;
     }
 

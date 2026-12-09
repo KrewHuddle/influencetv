@@ -145,7 +145,8 @@ export async function enforceNonPayment(): Promise<number> {
       }
       await query(
         `UPDATE channels
-            SET plan = 'partner', is_paying = false, plan_status = 'canceled',
+            SET plan = COALESCE(comp_plan, 'partner'), is_paying = comp_plan IS NOT NULL,
+                plan_status = CASE WHEN comp_plan IS NOT NULL THEN 'comped' ELSE 'canceled' END,
                 stripe_subscription_id = NULL, payment_failed_at = NULL
           WHERE id = $1`,
         [ch.id]

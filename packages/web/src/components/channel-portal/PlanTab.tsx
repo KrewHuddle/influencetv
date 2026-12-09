@@ -13,6 +13,8 @@ interface PlanState {
   status: string | null;
   hasBilling: boolean;
   isPaying: boolean;
+  comped?: boolean;
+  compUntil?: string | null;
   access: "owner" | "manager" | "staff";
 }
 
@@ -60,7 +62,17 @@ export function PlanTab({ channelId, canManage }: { channelId: string; canManage
       ) : null}
       <p className="mb-5 text-[13px] text-itv-muted">
         Your plan: <strong className="text-itv-text">{current?.name ?? state.plan}</strong>
-        {state.status && state.status !== "active" ? <> · {state.status.replace("_", " ")}</> : null} · you keep{" "}
+        {state.comped ? (
+          <>
+            {" "}· free from Influence TV
+            {state.compUntil
+              ? ` until ${new Date(state.compUntil).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
+              : ""}
+          </>
+        ) : state.status && state.status !== "active" ? (
+          <> · {state.status.replace("_", " ")}</>
+        ) : null}{" "}
+        · you keep{" "}
         {current?.adSharePercent ?? 40}% of ad money from your channel.
       </p>
 
