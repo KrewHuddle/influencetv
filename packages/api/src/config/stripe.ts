@@ -6,6 +6,17 @@ export const stripe = new Stripe(env.STRIPE_SECRET_KEY ?? "");
 
 export const stripeEnabled = Boolean(env.STRIPE_SECRET_KEY);
 
+/**
+ * Start a Stripe Checkout. Always standard payments: the account defaults to
+ * Managed Payments (Stripe as merchant of record), which we don't use.
+ */
+export function createCheckout(params: Stripe.Checkout.SessionCreateParams) {
+  return stripe.checkout.sessions.create({
+    ...params,
+    managed_payments: { enabled: false },
+  } as Stripe.Checkout.SessionCreateParams);
+}
+
 export const PLAN_PRICE: Record<string, string | undefined> = {
   premium: env.STRIPE_PREMIUM_PRICE_ID,
   ultra: env.STRIPE_ULTRA_PRICE_ID,

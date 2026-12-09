@@ -1,7 +1,7 @@
 import { Router, type Router as ExpressRouter } from "express";
 import { z } from "zod";
 import { query } from "../config/database";
-import { stripe, stripeEnabled } from "../config/stripe";
+import { stripe, stripeEnabled, createCheckout } from "../config/stripe";
 import { env } from "../config/env";
 import {
   CHANNEL_PLANS,
@@ -138,7 +138,7 @@ router.post(
     const meta = { kind: "ad_order", orderId, package: b.package };
     const recurring = b.package !== "views";
 
-    const session = await stripe.checkout.sessions.create({
+    const session = await createCheckout({
       mode: recurring ? "subscription" : "payment",
       customer_email: b.email,
       line_items: [lineItem as never],
@@ -226,7 +226,7 @@ router.post(
     }
 
     const meta = { kind: "channel_plan", channelId, plan };
-    const session = await stripe.checkout.sessions.create({
+    const session = await createCheckout({
       mode: "subscription",
       customer: customerId,
       line_items: [{ price: await priceIdFor(CHANNEL_PLANS[plan].lookupKey!), quantity: 1 }],
