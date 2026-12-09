@@ -28,7 +28,7 @@ export const PLANS = [
       { label: "720p streaming", included: true },
       { label: "Ad-supported", included: true },
       { label: "1 device", included: true },
-      { label: "Shop access", included: false },
+      { label: "Shop access", included: true },
       { label: "4K & creator tools", included: false },
     ],
   },

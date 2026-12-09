@@ -2,6 +2,7 @@ import { Router, type Router as ExpressRouter } from "express";
 import { query } from "../config/database";
 import { stripe, stripeEnabled, PLAN_PRICE } from "../config/stripe";
 import { env } from "../config/env";
+import { generalPortalConfig } from "../services/stripePortal";
 import { authenticate } from "../middleware/auth";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
@@ -82,6 +83,7 @@ router.get(
     const customerId = await getOrCreateCustomer(req.user!.id, req.user!.email);
     const session = await stripe.billingPortal.sessions.create({
       customer: customerId,
+      configuration: await generalPortalConfig(),
       return_url: `${env.FRONTEND_URL}/account/subscription`,
     });
     ok(res, { portalUrl: session.url });

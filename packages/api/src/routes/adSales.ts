@@ -86,6 +86,7 @@ router.get(
         `SELECT s.id, s.title, s.amount_cents, s.billing, s.start_date, s.end_date, s.is_active,
                 s.channel_id, c.name AS channel_name, a.id AS advertiser_id, a.name AS advertiser_name,
                 (s.campaign_id IS NOT NULL) AS has_spot,
+                (s.stripe_subscription_id IS NOT NULL) AS auto_billed,
                 (SELECT COUNT(*)::int FROM ad_invoices i
                   WHERE i.kind = 'sponsorship' AND i.ref_id = s.id AND i.status <> 'void') AS invoices_sent,
                 (SELECT to_char(MAX(i.period_start), 'YYYY-MM') FROM ad_invoices i
@@ -244,14 +245,18 @@ router.post(
   asyncHandler(async (req: AuthedRequest, res) => {
     const s = await deal<{
       id: string; channel_id: string | null; advertiser_id: string; title: string;
-      amount_cents: number; billing: string; start_date: string;
+      amount_cents: number; billing: string; start_date: string; stripe_subscription_id: string | null;
     }>(
       req,
-      `SELECT id, channel_id, advertiser_id, title, amount_cents, billing,
+      `SELECT id, channel_id, advertiser_id, title, amount_cents, billing, stripe_subscription_id,
               to_char(start_date, 'YYYY-MM-DD') AS start_date
          FROM sponsorships WHERE id = $1`,
       req.params.id
     );
+    // Bought on the Advertise page: Stripe already bills it every month.
+    if (s.stripe_subscription_id) {
+      throw badRequest("This sponsor pays automatically each month, so there is nothing to invoice", "AUTO_BILLED");
+    }
     const adv = await advertiserFor(s.advertiser_id, null);
     let periodStart = s.start_date;
     let periodEnd: string | null = null;

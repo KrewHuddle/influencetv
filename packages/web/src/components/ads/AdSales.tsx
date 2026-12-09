@@ -10,7 +10,7 @@ import { apiError, fieldLabelClass, selectClass } from "@/components/channel-por
 interface Advertiser { id: string; name: string; contact_name: string | null; email: string; phone: string | null; channel_name: string | null }
 interface Sponsorship {
   id: string; title: string; amount_cents: number; billing: "one_time" | "monthly"; start_date: string; end_date: string | null;
-  is_active: boolean; channel_name: string | null; advertiser_name: string; has_spot: boolean; invoices_sent: number; last_month_invoiced: string | null;
+  is_active: boolean; channel_name: string | null; advertiser_name: string; has_spot: boolean; auto_billed?: boolean; invoices_sent: number; last_month_invoiced: string | null;
 }
 interface Campaign {
   id: string; advertiser_name: string | null; advertiser_id: string | null; cpm_cents: number; budget_cents: number | null;
@@ -189,7 +189,11 @@ export function AdSales({ channelId }: { channelId?: string }) {
                   <td className={td}>{money(s.amount_cents)}<span className="block text-[11px] text-itv-muted">{monthly ? "per month" : "one time"}</span></td>
                   <td className={td}>{shortDate(s.start_date)}{s.end_date ? ` – ${shortDate(s.end_date)}` : " onward"}</td>
                   <td className={`${td} whitespace-nowrap text-right`}>
-                    {s.is_active ? (
+                    {s.is_active && s.auto_billed ? (
+                      <span className="text-itv-muted" title="Bought on the Advertise page. Stripe charges it monthly; to stop it, cancel the subscription in Stripe.">
+                        Pays monthly by card
+                      </span>
+                    ) : s.is_active ? (
                       <>
                         <button
                           disabled={busy === s.id || done}

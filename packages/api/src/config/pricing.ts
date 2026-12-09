@@ -1,0 +1,95 @@
+// The network's rate card. One place for every price the site sells, so the
+// Advertise page, channel plans and Stripe all agree.
+
+export type ChannelPlan = "partner" | "pro" | "plus";
+export type SponsorPackage = "show" | "channel" | "network";
+
+export const CHANNEL_PLANS: Record<ChannelPlan, {
+  name: string;
+  monthlyCents: number;
+  adSharePercent: number;
+  lookupKey: string | null;
+  features: string[];
+}> = {
+  partner: {
+    name: "Partner",
+    monthlyCents: 0,
+    adSharePercent: 40,
+    lookupKey: null,
+    features: ["Playlist channel and on-demand", "Network approval", "Keep 40% of ad money"],
+  },
+  pro: {
+    name: "Channel Pro",
+    monthlyCents: 9900,
+    adSharePercent: 50,
+    lookupKey: "channel_pro_monthly",
+    features: ["Live channel and scheduler", "Haggle TV shopping", "Sell your own sponsors", "Keep 50% of ad money"],
+  },
+  plus: {
+    name: "Channel Plus",
+    monthlyCents: 24900,
+    adSharePercent: 50,
+    lookupKey: "channel_plus_monthly",
+    features: ["Everything in Pro", "24/7 live playout", "Priority placement on the home page and TV apps", "More storage", "Keep 50% of ad money"],
+  },
+};
+
+export const SPONSOR_PACKAGES: Record<SponsorPackage, {
+  name: string;
+  monthlyCents: number;
+  lookupKey: string;
+  needsChannel: boolean;
+  needsShow: boolean;
+  features: string[];
+}> = {
+  show: {
+    name: "Show sponsor",
+    monthlyCents: 50000,
+    lookupKey: "sponsor_show_monthly",
+    needsChannel: true,
+    needsShow: true,
+    features: ["Your name on one show", "A 15-second spot in every episode"],
+  },
+  channel: {
+    name: "Channel sponsor",
+    monthlyCents: 150000,
+    lookupKey: "sponsor_channel_monthly",
+    needsChannel: true,
+    needsShow: false,
+    features: ["Your spot in every break on one channel", "Your logo on the channel page"],
+  },
+  network: {
+    name: "Network presenting sponsor",
+    monthlyCents: 300000,
+    lookupKey: "sponsor_network_monthly",
+    needsChannel: false,
+    needsShow: false,
+    features: ["“Influence TV, presented by …”", "The first spot in every break", "Home page placement", "One sponsor at a time"],
+  },
+};
+
+/** Pay-per-view spots: price per 1,000 views, and the smallest order. */
+export const VIEWS = { cpmCents: 2000, minCents: 25000, maxImpressions: 5_000_000 };
+export const viewsPriceCents = (impressions: number) => Math.round((impressions / 1000) * VIEWS.cpmCents);
+
+export const WHITELABEL = {
+  embed: { name: "Embed", monthlyCents: 29900, setupCents: 0, lookupKey: "whitelabel_embed_monthly",
+    features: ["Your player and live channel on your website", "Run it all from your portal"] },
+  apps: { name: "Branded apps", monthlyCents: 79900, setupCents: 250000, lookupKey: "whitelabel_apps_monthly",
+    setupLookupKey: "whitelabel_apps_setup",
+    features: ["Your own Fire TV, Roku, iPhone and Android apps", "Your brand, our back end"] },
+  // You keep 100% of ads you sell; the network takes 30% of ads it sells into your apps.
+  networkAdCutPercent: 30,
+} as const;
+
+/** Every recurring or fixed price the site needs in Stripe, by lookup key. */
+export const CATALOG: Array<{ lookupKey: string; product: string; cents: number; monthly: boolean }> = [
+  { lookupKey: "channel_pro_monthly", product: "Influence TV Channel Pro", cents: 9900, monthly: true },
+  { lookupKey: "channel_plus_monthly", product: "Influence TV Channel Plus", cents: 24900, monthly: true },
+  { lookupKey: "sponsor_show_monthly", product: "Show Sponsorship", cents: 50000, monthly: true },
+  { lookupKey: "sponsor_channel_monthly", product: "Channel Sponsorship", cents: 150000, monthly: true },
+  { lookupKey: "sponsor_network_monthly", product: "Network Presenting Sponsorship", cents: 300000, monthly: true },
+  { lookupKey: "whitelabel_embed_monthly", product: "Influence TV Embed", cents: 29900, monthly: true },
+  { lookupKey: "whitelabel_apps_monthly", product: "Influence TV Branded Apps", cents: 79900, monthly: true },
+  { lookupKey: "whitelabel_apps_setup", product: "Influence TV Branded Apps Setup", cents: 250000, monthly: false },
+];

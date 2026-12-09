@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import useSWR from "swr";
@@ -14,6 +14,7 @@ import { PlaylistTab } from "@/components/channel-portal/PlaylistTab";
 import { TeamTab } from "@/components/channel-portal/TeamTab";
 import { AdSales } from "@/components/ads/AdSales";
 import { SettingsTab } from "@/components/channel-portal/SettingsTab";
+import { PlanTab } from "@/components/channel-portal/PlanTab";
 import {
   formatDateTime,
   type ChannelAccess,
@@ -32,6 +33,7 @@ const TABS = [
   { value: "library", label: "Library" },
   { value: "ads", label: "Ads" },
   { value: "team", label: "Team" },
+  { value: "plan", label: "Plan" },
   { value: "settings", label: "Settings" },
 ];
 
@@ -41,6 +43,11 @@ export default function ChannelPortalPage() {
   const { channelId } = useParams<{ channelId: string }>();
   const { user } = useAuth();
   const [tab, setTab] = useState<string | null>(null);
+  // Billing pages send the owner back to ?tab=plan.
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t) setTab(t);
+  }, []);
   const { data, error, isLoading, mutate } = useSWR<Overview>(
     channelId ? `/api/portal/channels/${channelId}` : null,
     swrFetcher,
@@ -138,6 +145,7 @@ export default function ChannelPortalPage() {
       {active === "library" && <LibraryTab channelId={channel.id} />}
       {active === "ads" && <AdSales channelId={channel.id} />}
       {active === "team" && <TeamTab channelId={channel.id} canManage={canManageTeam} />}
+      {active === "plan" && <PlanTab channelId={channel.id} canManage={canManageTeam} />}
       {active === "settings" && <SettingsTab channel={channel} onSaved={() => void mutate()} />}
     </div>
   );
