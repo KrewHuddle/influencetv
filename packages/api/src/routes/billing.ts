@@ -215,7 +215,7 @@ router.post(
   "/channels/:channelId/plan",
   authenticate,
   ownerOnly,
-  validateBody(z.object({ plan: z.enum(["pro", "plus"]) }).strict()),
+  validateBody(z.object({ plan: z.enum(["pro", "plus"]), from: z.enum(["setup"]).optional() }).strict()),
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     needStripe();
     const plan = req.body.plan as "pro" | "plus";
@@ -237,7 +237,10 @@ router.post(
       await query("UPDATE channels SET stripe_customer_id = $1 WHERE id = $2", [customerId, channelId]);
     }
 
-    const returnUrl = `${env.FRONTEND_URL}/studio/channels/${channelId}?tab=plan`;
+    // From the setup wizard: come back to it, not to the Plan tab.
+    const returnUrl = req.body.from === "setup"
+      ? `${env.FRONTEND_URL}/studio/channels/${channelId}/setup?step=plan`
+      : `${env.FRONTEND_URL}/studio/channels/${channelId}?tab=plan`;
     if (ch.stripe_subscription_id) {
       const portal = await stripe.billingPortal.sessions.create({
         customer: customerId,
@@ -340,7 +343,9 @@ router.post(
       await query("UPDATE channels SET stripe_account_id = $2 WHERE id = $1", [channelId, accountId]);
     }
     const state = await refreshPayouts(channelId, accountId);
-    const back = `${env.FRONTEND_URL}/studio/channels/${channelId}?tab=setup`;
+    const back = (req.body as { from?: string } | undefined)?.from === "setup"
+      ? `${env.FRONTEND_URL}/studio/channels/${channelId}/setup?step=payouts`
+      : `${env.FRONTEND_URL}/studio/channels/${channelId}?tab=setup`;
     if (state.detailsSubmitted) {
       const login = await stripe.accounts.createLoginLink(accountId);
       ok(res, { url: login.url });

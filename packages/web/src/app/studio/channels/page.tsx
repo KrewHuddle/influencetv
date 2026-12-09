@@ -16,7 +16,12 @@ export default function MyChannelsPage() {
 
   return (
     <div className="px-6 py-6">
-      <h1 className="mb-1 text-[22px] font-black">My Channels</h1>
+      <div className="mb-1 flex flex-wrap items-center gap-3">
+        <h1 className="text-[22px] font-black">My Channels</h1>
+        {channels.length ? (
+          <Link href="/partners/start" className="text-[12px] font-bold text-itv-accent">+ Start another channel</Link>
+        ) : null}
+      </div>
       <p className="mb-6 text-[12px] text-itv-muted">
         Program your channel, manage its library and team.
       </p>
@@ -29,9 +34,12 @@ export default function MyChannelsPage() {
         <div className="max-w-xl border border-itv-border bg-itv-surface p-5">
           <p className="text-sm font-medium">You don\u2019t run a channel yet.</p>
           <p className="mt-1 text-[13px] text-itv-muted">
-            Channels are assigned by the Influence TV network team. Once you\u2019re added as an
-            owner or manager, your channel appears here.
+            Start your own channel on Influence TV, free. If someone added you to their channel, it appears here once
+            you&rsquo;ve confirmed your email.
           </p>
+          <Link href="/partners/start" className="mt-3 inline-block bg-itv-accent px-4 py-2 text-[13px] font-extrabold text-itv-on-accent">
+            Start your channel
+          </Link>
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

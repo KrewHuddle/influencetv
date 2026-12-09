@@ -226,3 +226,25 @@ export function channelSubmittedAdminEmail(channelName: string, adminUrl: string
     text: `${channelName} is ready for review: ${adminUrl}`,
   };
 }
+
+export function channelStartedEmail(channelName: string, setupUrl: string) {
+  return {
+    subject: `Welcome to Influence TV: let's set up ${channelName}`,
+    html: wrap(
+      `${esc(channelName)} is started`,
+      `<p>Thanks for bringing your channel to Influence TV. Setup takes about 15 minutes: your profile and art, your first video, a plan, and the partner agreement.</p><p>When you're done, send it in and our team reviews it before it goes public.</p>${button(setupUrl, "Continue setup")}`
+    ),
+    text: `${channelName} is started on Influence TV. Continue setup: ${setupUrl}`,
+  };
+}
+
+export function setupReminderEmail(channelName: string, nextStep: string, done: number, total: number, setupUrl: string) {
+  return {
+    subject: `${channelName}: ${done} of ${total} setup steps done`,
+    html: wrap(
+      `Pick up where you left off`,
+      `<p>${esc(channelName)} is ${done} of ${total} steps done. Next: <strong>${esc(nextStep)}</strong>.</p><p>Once setup is finished, our team reviews your channel and it goes live on the website and TV apps.</p>${button(setupUrl, "Continue setup")}`
+    ),
+    text: `${channelName} is ${done} of ${total} setup steps done. Next: ${nextStep}. Continue: ${setupUrl}`,
+  };
+}
