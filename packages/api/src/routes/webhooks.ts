@@ -1,6 +1,7 @@
 import express, { Router, type Router as ExpressRouter } from "express";
 import type Stripe from "stripe";
 import { applyRefundEffects } from "../services/billingHub";
+import { syncBrandedApps, syncEmbed } from "../services/whitelabel";
 import {
   handleBillingCheckout,
   recordSponsorshipInvoice,
@@ -189,6 +190,14 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
 
     case "customer.subscription.updated": {
       const sub = event.data.object as Stripe.Subscription;
+      if (sub.metadata.kind === "channel_embed") {
+        await syncEmbed(sub);
+        break;
+      }
+      if (sub.metadata.kind === "branded_apps") {
+        await syncBrandedApps(sub);
+        break;
+      }
       if (sub.metadata.kind === "channel_plan") {
         await syncChannelPlan(sub);
         break;
@@ -205,6 +214,14 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
 
     case "customer.subscription.deleted": {
       const sub = event.data.object as Stripe.Subscription;
+      if (sub.metadata.kind === "channel_embed") {
+        await syncEmbed(sub, true);
+        break;
+      }
+      if (sub.metadata.kind === "branded_apps") {
+        await syncBrandedApps(sub, true);
+        break;
+      }
       if (sub.metadata.kind === "channel_plan") {
         await syncChannelPlan(sub, true);
         break;

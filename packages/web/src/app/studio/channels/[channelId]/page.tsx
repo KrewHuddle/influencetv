@@ -11,6 +11,7 @@ import { Tabs } from "@/components/ui/Tabs";
 import { ScheduleTab } from "@/components/channel-portal/ScheduleTab";
 import { LibraryTab } from "@/components/channel-portal/LibraryTab";
 import { ShowsTab } from "@/components/channel-portal/ShowsTab";
+import { WhiteLabelTab } from "@/components/channel-portal/WhiteLabelTab";
 import { PlaylistTab } from "@/components/channel-portal/PlaylistTab";
 import { TeamTab } from "@/components/channel-portal/TeamTab";
 import { AdSales } from "@/components/ads/AdSales";
@@ -37,6 +38,7 @@ const TABS = [
   { value: "ads", label: "Ads" },
   { value: "team", label: "Team" },
   { value: "plan", label: "Plan & payouts" },
+  { value: "whitelabel", label: "White-label" },
   { value: "settings", label: "Settings" },
 ];
 
@@ -175,6 +177,7 @@ export default function ChannelPortalPage() {
       {active === "setup" && (
         <SetupTab channelId={channel.id} canManage={canManageTeam} goTo={setTab} onChanged={() => void mutate()} />
       )}
+      {active === "whitelabel" && <WhiteLabelTab channelId={channel.id} canManage={canManageTeam} />}
       {active === "plan" && <PlanTab channelId={channel.id} canManage={canManageTeam} onChanged={() => void mutate()} />}
       {active === "settings" && <SettingsTab channel={channel} onSaved={() => void mutate()} />}
     </div>

@@ -13,8 +13,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Transit TV's feed fills the screen between the header and the bottom bar.
   const feed = path === "/transit";
 
-  // The TV interface is its own full-screen surface: no site chrome at all.
-  if (path === "/tv" || path.startsWith("/tv/")) return <>{children}</>;
+  // The TV interface, and the embed shown on partners' own websites, are
+  // their own surfaces: no site chrome at all.
+  if (path === "/tv" || path.startsWith("/tv/") || path.startsWith("/embed/")) return <>{children}</>;
 
   if (bare) {
     return (
