@@ -32,6 +32,8 @@ build rather than Expo Go:
 
     npx eas-cli@latest build --profile development --platform ios     # or android
 
+**Getting it on phones and into the stores: see [STORE.md](STORE.md).**
+
 ## First-time setup (once)
 
 1. `npx eas-cli@latest login` — sign in to (or create) a free Expo account.
