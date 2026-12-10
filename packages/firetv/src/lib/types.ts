@@ -14,7 +14,13 @@ export interface Channel {
   current_show?: string | null;
   /** Fills itself with short videos (Transit TV): watched as a feed, not a stream. */
   is_feed?: boolean;
+  /** "live" (scheduled), "playlist" (loops a list) or "on_demand" (no stream). */
+  mode?: string | null;
+  is_main?: boolean;
 }
+
+/** The network's main channel: what Home plays at the top. */
+export const MAIN_SLUG = "influence-tv";
 
 /** The Transit TV channel, seeded by migration 037. */
 export const TRANSIT_SLUG = "transit-tv";
@@ -102,12 +108,23 @@ export interface VideoSummary {
   is_premium?: boolean;
   is_patron?: boolean;
   creator_name?: string | null;
+  /** Hosted on YouTube: plays in YouTube's own player. */
+  youtube_video_id?: string | null;
+  channel_name?: string | null;
+  channel_slug?: string | null;
 }
 
 export interface VideoDetail extends VideoSummary {
   description?: string | null;
   hls_url: string | null;
   is_patron_exclusive?: boolean;
+  youtube_channel_title?: string | null;
+  episode?: {
+    showTitle: string;
+    showSlug: string;
+    seasonNumber: number | null;
+    episodeNumber: number | null;
+  } | null;
 }
 
 /** Shape differs between the Redis cache and the DB fallback — both optional. */
@@ -115,8 +132,16 @@ export interface NowPlaying {
   title: string;
   thumbnail?: string | null;
   elapsedSeconds?: number;
-  remainingSeconds?: number;
+  remainingSeconds?: number | null;
   endTime?: string;
+  /** A YouTube title in the schedule: played in YouTube's player, joined midway. */
+  youtubeVideoId?: string | null;
+  /** A playlist channel's current file, joined midway. */
+  hlsUrl?: string | null;
+  /** Changes each time the programme changes. */
+  key?: string;
+  adBreak?: boolean;
+  nextTitle?: string;
 }
 
 export function formatDuration(totalSeconds: number | null | undefined): string {

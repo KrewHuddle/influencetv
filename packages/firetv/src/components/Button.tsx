@@ -7,7 +7,7 @@ interface Props {
   label: string;
   onSelect: () => void;
   hasTVPreferredFocus?: boolean;
-  /** Filled lemon when focused; `primary` is also lemon-outlined at rest. */
+  /** Filled magenta when focused; `primary` has magenta text at rest. */
   primary?: boolean;
 }
 

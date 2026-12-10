@@ -1,4 +1,4 @@
-package tv.apex.firetv
+package com.influencetvnetwork.firetv
 
 import android.app.Application
 import com.facebook.react.PackageList

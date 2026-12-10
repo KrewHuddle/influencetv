@@ -43,9 +43,8 @@ then put these in `~/.gradle/gradle.properties`:
 
 ## Before submitting to the Amazon Appstore
 
-- **Package name** is `tv.apex.firetv` (from the Apex codename). It can never
-  be changed after the first submission — rename it first if you want
-  something like `com.influencetvnetwork.firetv`.
+- **Package name** is `com.influencetvnetwork.firetv`. It can never be changed
+  after the first submission.
 - Replace the placeholder banner (`android/app/src/main/res/drawable-xhdpi/tv_banner.png`,
   320×180) and launcher icons (`mipmap-*/ic_launcher.png`) with final artwork.
 - `src/lib/constants.ts` holds the API and activation URLs.

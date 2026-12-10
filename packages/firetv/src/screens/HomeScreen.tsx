@@ -9,13 +9,16 @@ import { MediaCard } from "../components/MediaCard";
 import { Rail } from "../components/Rail";
 import { TopNav } from "../components/TopNav";
 import { api } from "../lib/api";
+import { getContinueWatching, type RecentVideo } from "../lib/progress";
 import { COLORS, SAFE } from "../lib/constants";
 import {
+  MAIN_SLUG,
   TRANSIT_SLUG,
   episodeLabel,
   formatDuration,
   type Channel,
   type FeedItem,
+  type NowPlaying,
   type ShowSummary,
   type VideoSummary,
 } from "../lib/types";
@@ -30,25 +33,42 @@ export function HomeScreen({ navigation }: Props) {
   const [trending, setTrending] = useState<VideoSummary[]>([]);
   const [shows, setShows] = useState<ShowSummary[]>([]);
   const [transit, setTransit] = useState<FeedItem[]>([]);
+  const [rows, setRows] = useState<{ channel: Channel; items: VideoSummary[] }[]>([]);
+  const [resume, setResume] = useState<RecentVideo[]>([]);
+  const [now, setNow] = useState<NowPlaying | null>(null);
   const [status, setStatus] = useState<Status>("loading");
 
   const load = useCallback(async () => {
-    const [ch, nw, tr, sh, tt] = await Promise.allSettled([
+    void getContinueWatching().then(setResume);
+    const [ch, nw, tr, sh, tt, bc] = await Promise.allSettled([
       api.get<{ channels: Channel[] }>("/api/channels"),
       api.get<{ items: VideoSummary[] }>(
-        "/api/browse?sort=new&limit=20&playable=native",
+        "/api/browse?sort=new&limit=20",
       ),
       api.get<{ items: VideoSummary[] }>(
-        "/api/browse?sort=trending&limit=20&playable=native",
+        "/api/browse?sort=trending&limit=20",
       ),
       api.get<ShowSummary[]>("/api/shows?limit=20"),
       api.get<{ items: FeedItem[] }>(
         `/api/channels/slug/${TRANSIT_SLUG}/feed?limit=16`,
       ),
+      api.get<{ channels: { channel: Channel; items: VideoSummary[] }[] }>(
+        "/api/browse/by-channel?limit=16",
+      ),
     ]);
+    if (bc.status === "fulfilled") setRows(bc.value.channels ?? []);
+    if (ch.status === "fulfilled") {
+      const main = (ch.value.channels ?? []).find((c) => c.slug === MAIN_SLUG || c.is_main);
+      if (main) {
+        api
+          .get<{ item: NowPlaying | null }>(`/api/channels/${main.id}/now-playing`)
+          .then((d) => setNow(d.item))
+          .catch(() => undefined);
+      }
+    }
     if (sh.status === "fulfilled") setShows(sh.value ?? []);
     if (tt.status === "fulfilled")
-      setTransit((tt.value.items ?? []).filter((i) => i.hls_url));
+      setTransit((tt.value.items ?? []).filter((i) => i.hls_url || i.youtube_video_id));
     if (ch.status === "fulfilled") setChannels(ch.value.channels ?? []);
     if (nw.status === "fulfilled") setFresh(nw.value.items ?? []);
     if (tr.status === "fulfilled") setTrending(tr.value.items ?? []);
@@ -66,12 +86,20 @@ export function HomeScreen({ navigation }: Props) {
     }, [load]),
   );
 
-  const live = channels.filter((c) => c.status === "active" && !c.is_feed);
-  const featured = live[0];
+  // The main channel up top, like the website; the rest in the Channels row.
+  const featured =
+    channels.find((c) => c.slug === MAIN_SLUG) ??
+    channels.find((c) => c.is_main) ??
+    channels.find((c) => c.status === "active" && !c.is_feed);
+  const others = channels.filter((c) => c.id !== featured?.id && !c.is_feed);
+  const airs = (c: Channel) => c.status === "active" && c.mode !== "on_demand";
+  // On-demand channels open their library; the rest play.
   const openChannel = (c: Channel) =>
     c.is_feed
       ? navigation.navigate("Transit", { slug: c.slug })
-      : navigation.navigate("ChannelPlayer", { channelId: c.id, slug: c.slug });
+      : c.mode === "on_demand"
+        ? navigation.navigate("Browse", { channel: c.slug })
+        : navigation.navigate("ChannelPlayer", { channelId: c.id, slug: c.slug });
   const openVideo = (v: VideoSummary) =>
     navigation.navigate("VODPlayer", { videoId: v.id });
 
@@ -80,7 +108,7 @@ export function HomeScreen({ navigation }: Props) {
       <MediaCard
         key={v.id}
         title={v.title}
-        subtitle={v.creator_name ?? "Influence TV"}
+        subtitle={v.channel_name ?? v.creator_name ?? "Influence TV"}
         imageUrl={v.thumbnail_url}
         badge={v.is_premium ? "premium" : null}
         corner={formatDuration(v.duration_seconds)}
@@ -140,13 +168,12 @@ export function HomeScreen({ navigation }: Props) {
               <View style={styles.onAir}>
                 <Text style={styles.onAirText}>ON AIR</Text>
               </View>
-              <Text style={styles.heroTitle} numberOfLines={1}>
-                {featured.current_show ?? featured.name}
+              <Text style={styles.heroTitle} numberOfLines={2}>
+                {now?.title ?? featured.current_show ?? featured.name}
               </Text>
               <Text style={styles.heroSub} numberOfLines={1}>
-                {featured.current_show
-                  ? featured.name
-                  : (featured.genre ?? "Streaming now")}
+                {featured.name}
+                {now?.nextTitle ? `  \u00B7  Up next: ${now.nextTitle}` : ""}
               </Text>
               <View style={styles.heroActions}>
                 <Button
@@ -155,6 +182,7 @@ export function HomeScreen({ navigation }: Props) {
                   label="Watch Live"
                   onSelect={() => openChannel(featured)}
                 />
+                <Button label="On Demand" onSelect={() => navigation.navigate("Browse")} />
               </View>
             </>
           ) : (
@@ -182,27 +210,38 @@ export function HomeScreen({ navigation }: Props) {
         </View>
       </View>
 
-      <Rail title="LIVE CHANNELS">
-        {channels.map((c) => (
+      <Rail title="CONTINUE WATCHING">
+        {resume.map((v) => (
+          <MediaCard
+            key={v.id}
+            title={v.title}
+            subtitle={v.subtitle ?? null}
+            imageUrl={v.thumbnail_url}
+            corner={v.duration ? `${Math.round((v.position / v.duration) * 100)}%` : null}
+            width={320}
+            height={180}
+            onSelect={() => navigation.navigate("VODPlayer", { videoId: v.id })}
+          />
+        ))}
+      </Rail>
+
+      <Rail title="CHANNELS">
+        {others.map((c) => (
           <MediaCard
             key={c.id}
             title={c.name}
             subtitle={
-              c.status === "active"
+              airs(c)
                 ? (c.current_show ?? "On air")
-                : (c.current_show ?? "Off air")
+                : c.mode === "on_demand"
+                  ? "On demand"
+                  : (c.current_show ?? "Off air")
             }
             imageUrl={c.thumbnail_url}
-            badge={
-              c.status === "active"
-                ? "live"
-                : c.requires_premium
-                  ? "premium"
-                  : null
-            }
+            badge={airs(c) ? "live" : c.requires_premium ? "premium" : null}
             corner={c.number ? `CH ${c.number}` : null}
-            width={200}
-            height={300}
+            width={240}
+            height={240}
             onSelect={() => openChannel(c)}
           />
         ))}
@@ -255,6 +294,23 @@ export function HomeScreen({ navigation }: Props) {
         ))}
       </Rail>
 
+      {rows.map(({ channel, items }) => (
+        <Rail key={channel.id} title={channel.name.toUpperCase()}>
+          {[
+            ...videoCards(items),
+            <MediaCard
+              key="all"
+              title={`All of ${channel.name}`}
+              subtitle="See everything"
+              imageUrl={channel.thumbnail_url}
+              width={180}
+              height={180}
+              onSelect={() => navigation.navigate("Browse", { channel: channel.slug })}
+            />,
+          ]}
+        </Rail>
+      ))}
+
       <Rail title="NEW RELEASES">{videoCards(fresh)}</Rail>
       <Rail title="TRENDING">{videoCards(trending)}</Rail>
     </ScrollView>
@@ -288,7 +344,7 @@ const styles = StyleSheet.create({
   },
   heroTitle: { color: COLORS.white, fontSize: 52, fontWeight: "800" },
   heroSub: { color: COLORS.textSecondary, fontSize: 24, marginTop: 6 },
-  heroActions: { flexDirection: "row", marginTop: 24 },
+  heroActions: { flexDirection: "row", gap: 16, marginTop: 24 },
   message: {
     flex: 1,
     alignItems: "center",

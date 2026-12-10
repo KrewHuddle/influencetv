@@ -32,8 +32,8 @@ interface Group {
 
 const COLUMNS = 4;
 
-// The TV plays HLS only; YouTube-hosted episodes are left off.
-const playable = (e: Episode) => !e.youtube_video_id;
+// Every episode plays: uploaded files natively, YouTube ones in YouTube's player.
+const playable = (_e: Episode) => true;
 
 export function ShowScreen({ route, navigation }: Props) {
   const { slug } = route.params;
