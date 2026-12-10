@@ -7,6 +7,9 @@ export interface TranscodeJob {
   videoId: string;
   s3OriginalKey: string;
   userId: string;
+  /** Swapping a YouTube title for its original file: the YouTube version
+   *  stays on the air until the file is ready, and stays if it fails. */
+  replace?: boolean;
 }
 
 export const transcodeQueue = new Queue<TranscodeJob, void, string>(

@@ -40,6 +40,24 @@ const uploadDirect = multer({
 });
 
 const router: ExpressRouter = Router();
+
+/**
+ * Only a YouTube title can be swapped for a file, by someone who can run its
+ * channel (any member), whoever added it, or a super admin.
+ */
+async function assertCanReplace(videoId: string, userId: string, role: string): Promise<void> {
+  if (!/^[0-9a-f-]{36}$/i.test(videoId)) throw badRequest("Unknown video", "BAD_VIDEO");
+  const { rows } = await query<{ youtube_video_id: string | null; creator_id: string; member: boolean }>(
+    `SELECT v.youtube_video_id, v.creator_id,
+            EXISTS (SELECT 1 FROM channel_members m WHERE m.channel_id = v.channel_id AND m.user_id = $2) AS member
+       FROM videos v WHERE v.id = $1`,
+    [videoId, userId]
+  );
+  const v = rows[0];
+  if (!v) throw notFound("Video not found");
+  if (!v.youtube_video_id) throw badRequest("That video already plays from a file", "NOT_YOUTUBE");
+  if (role !== "super_admin" && v.creator_id !== userId && !v.member) throw forbidden("Not your channel's video");
+}
 const creatorRoles = requireRole("creator", "channel_manager", "super_admin");
 
 // ─────────── POST /video (direct upload, ≤ multipart threshold) ───────────
@@ -51,6 +69,20 @@ router.post(
   asyncHandler(async (req: AuthedRequest, res) => {
     const file = req.file as (Express.Multer.File & { key: string }) | undefined;
     if (!file) throw badRequest("No video file (mp4/mov/avi/mkv, ≤50GB)");
+
+    // Replacing a YouTube title with its original file: same video, new source.
+    const replaceId = (req.body as Record<string, string> | undefined)?.replaceVideoId;
+    if (replaceId) {
+      await assertCanReplace(replaceId, req.user!.id, req.user!.role);
+      await query(
+        `UPDATE videos SET s3_original_key = $2, replacing_since = NOW(), replace_error = NULL, updated_at = NOW()
+         WHERE id = $1`,
+        [replaceId, file.key]
+      );
+      await enqueueTranscode({ videoId: replaceId, s3OriginalKey: file.key, userId: req.user!.id, replace: true });
+      ok(res, { videoId: replaceId, status: "replacing" }, 201);
+      return;
+    }
 
     // Optional metadata (bulk uploader sends the full set).
     const VIDEO_TYPES = ["episode", "movie", "clip", "live_recording"];
