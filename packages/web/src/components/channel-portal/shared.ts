@@ -82,7 +82,10 @@ export function apiError(err: unknown, fallback: string): string {
     const first = Object.values(details).find((m) => Array.isArray(m) && m.length > 0);
     if (first) return first[0];
   }
-  return error?.message ?? fallback;
+  if (error?.message) return error.message;
+  // Errors raised in the browser (e.g. a file over the size limit) carry their own message.
+  if (!e?.response && err instanceof Error && !/^Network Error$/i.test(err.message)) return err.message;
+  return fallback;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

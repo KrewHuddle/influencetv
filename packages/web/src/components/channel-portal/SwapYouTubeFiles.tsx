@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
-import { api } from "@/lib/api";
+import { uploadVideo } from "@/lib/videoUpload";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { ProgressBar } from "@/components/ui/ProgressBar";
@@ -95,17 +95,12 @@ export function SwapYouTubeFiles({
       const r = rows[i];
       if (!r.videoId || r.state === "done") continue;
       patch(i, { state: "uploading", progress: 0, error: undefined });
-      const form = new FormData();
-      // Fields before the file, so the server sees them.
-      form.append("replaceVideoId", r.videoId);
-      form.append("title", byId.get(r.videoId)?.title ?? r.file.name);
-      form.append("video", r.file);
       try {
-        await api.post("/api/uploads/video", form, {
-          headers: { "Content-Type": "multipart/form-data" },
-          timeout: 0,
-          onUploadProgress: (e) => patch(i, { progress: Math.round((e.loaded / (e.total ?? 1)) * 100) }),
-        });
+        await uploadVideo(
+          r.file,
+          { replaceVideoId: r.videoId, title: byId.get(r.videoId)?.title ?? r.file.name },
+          (progress) => patch(i, { progress })
+        );
         patch(i, { state: "done", progress: 100 });
       } catch (err) {
         patch(i, { state: "failed", error: apiError(err, "Upload failed — check your connection.") });
