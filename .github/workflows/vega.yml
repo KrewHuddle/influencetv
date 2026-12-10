@@ -17,7 +17,7 @@ on:
         default: false
 
 env:
-  VEGA_SDK_VERSION: "2.0.10945"
+  # Latest SDK for now; pinned once the app builds.
   NONINTERACTIVE: "true"
   SKIP_VVD_INSTALL: "true"
 
@@ -35,7 +35,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y curl tar jq ca-certificates build-essential --no-install-recommends
           curl -fsSL https://sdk-installer.vega.labcollab.net/get_vvm.sh | bash
           echo "$HOME/vega/bin" >> "$GITHUB_PATH"
-      - run: vega -v
+      - run: vega -v && (vega sdk list-remote || true)
 
       - name: Generate starter project (reference only)
         if: ${{ inputs.scaffold || hashFiles('packages/vega/package.json') == '' }}
