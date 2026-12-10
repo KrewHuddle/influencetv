@@ -36,6 +36,11 @@ export interface LibraryVideo {
   /** Set for titles imported from YouTube (played through YouTube's player). */
   youtube_video_id?: string | null;
   youtube_channel_title?: string | null;
+  /** The YouTube video an uploaded file replaced. */
+  replaced_youtube_id?: string | null;
+  /** Set while a file is replacing the YouTube version. */
+  replacing_since?: string | null;
+  replace_error?: string | null;
   show_id?: string | null;
   show_title?: string | null;
   season_number?: number | null;

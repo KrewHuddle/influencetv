@@ -359,6 +359,7 @@ router.get(
         `SELECT v.id, v.title, v.status, v.rejection_reason, v.duration_seconds,
                 v.thumbnail_url, v.type, v.created_at,
                 v.youtube_video_id, v.youtube_channel_title, v.is_vertical,
+                v.replaced_youtube_id, v.replacing_since, v.replace_error,
                 u.display_name AS uploaded_by,
                 v.show_id, sh.title AS show_title, se.number AS season_number, v.episode_number
          ${where.replace(
@@ -499,8 +500,9 @@ router.post(
     const { url } = req.body as z.infer<typeof youtubeLookupSchema>;
     const found = await lookupYouTubeLink(url);
     const { rows } = await query<{ youtube_video_id: string }>(
-      `SELECT youtube_video_id FROM videos
-       WHERE channel_id = $1 AND youtube_video_id = ANY($2::text[]) AND status = 'ready'`,
+      `SELECT COALESCE(youtube_video_id, replaced_youtube_id) AS youtube_video_id FROM videos
+       WHERE channel_id = $1 AND status = 'ready'
+         AND (youtube_video_id = ANY($2::text[]) OR replaced_youtube_id = ANY($2::text[]))`,
       [req.params.channelId, found.videos.map((v) => v.youtubeVideoId)]
     );
     const have = new Set(rows.map((r) => r.youtube_video_id));
@@ -554,6 +556,15 @@ router.post(
       }
       if (!duration) {
         skipped.push({ youtubeVideoId: v.youtubeVideoId, title: v.title, reason: "Length is required" });
+        continue;
+      }
+      // Already here as an uploaded file (it replaced this YouTube video).
+      const asFile = await query(
+        "SELECT 1 FROM videos WHERE channel_id = $1 AND replaced_youtube_id = $2 LIMIT 1",
+        [channelId, v.youtubeVideoId]
+      );
+      if (asFile.rowCount) {
+        skipped.push({ youtubeVideoId: v.youtubeVideoId, title: v.title, reason: "Already in your library as a file" });
         continue;
       }
       // A title removed earlier (status 'rejected') is brought back, not duplicated.

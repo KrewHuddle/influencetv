@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { api, swrFetcher } from "@/lib/api";
@@ -8,6 +8,7 @@ import { Button, buttonClasses } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { apiError, formatLength, type LibraryVideo } from "./shared";
 import { YouTubeImport } from "./YouTubeImport";
+import { SwapYouTubeFiles } from "./SwapYouTubeFiles";
 
 const STATUS: Record<
   LibraryVideo["status"],
@@ -23,6 +24,8 @@ const STATUS: Record<
 export function LibraryTab({ channelId }: { channelId: string }) {
   const { toast } = useToast();
   const [importOpen, setImportOpen] = useState(false);
+  const [swapOpen, setSwapOpen] = useState(false);
+  const [youtubeAll, setYoutubeAll] = useState<LibraryVideo[]>([]);
   const { data, isLoading, mutate } = useSWR<{ items: LibraryVideo[]; total: number }>(
     `/api/portal/channels/${channelId}/library?limit=100`,
     swrFetcher,
@@ -33,6 +36,30 @@ export function LibraryTab({ channelId }: { channelId: string }) {
   const videos = (data?.items ?? []).filter(
     (v) => !(v.youtube_video_id && v.status === "rejected")
   );
+
+  // Every YouTube title on the channel (the list above shows only the newest 100).
+  useEffect(() => {
+    if (!swapOpen) return;
+    let cancelled = false;
+    (async () => {
+      const all: LibraryVideo[] = [];
+      for (let page = 1; page <= 20; page++) {
+        const d = await api
+          .get<{ data: { items: LibraryVideo[]; total: number } }>(
+            `/api/portal/channels/${channelId}/library?status=ready&limit=100&page=${page}`
+          )
+          .then((r) => r.data.data)
+          .catch(() => null);
+        if (!d) break;
+        all.push(...d.items);
+        if (all.length >= d.total || !d.items.length) break;
+      }
+      if (!cancelled) setYoutubeAll(all.filter((v) => v.youtube_video_id && !v.replacing_since));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [swapOpen, channelId]);
 
   const removeYouTube = async (v: LibraryVideo) => {
     try {
@@ -55,6 +82,9 @@ export function LibraryTab({ channelId }: { channelId: string }) {
           <Button variant="subtle" size="sm" onClick={() => setImportOpen(true)}>
             Add from YouTube
           </Button>
+          <Button variant="subtle" size="sm" onClick={() => setSwapOpen(true)}>
+            Swap YouTube for my files
+          </Button>
           <Link href="/studio/upload" className={buttonClasses("primary", "sm")}>
             Upload video
           </Link>
@@ -66,6 +96,13 @@ export function LibraryTab({ channelId }: { channelId: string }) {
         open={importOpen}
         onOpenChange={setImportOpen}
         onImported={() => void mutate()}
+      />
+
+      <SwapYouTubeFiles
+        open={swapOpen}
+        onOpenChange={setSwapOpen}
+        videos={youtubeAll}
+        onDone={() => void mutate()}
       />
 
       <div className="border border-itv-border">
@@ -92,11 +129,21 @@ export function LibraryTab({ channelId }: { channelId: string }) {
                     formatLength(v.duration_seconds),
                     v.youtube_video_id
                       ? `YouTube${v.youtube_channel_title ? ` · ${v.youtube_channel_title}` : ""}`
-                      : v.uploaded_by && `by ${v.uploaded_by}`,
+                      : v.replaced_youtube_id
+                        ? "Your file (was YouTube)"
+                        : v.uploaded_by && `by ${v.uploaded_by}`,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
+                {v.replacing_since ? (
+                  <p className="mt-1 text-[12px] text-itv-warn">
+                    Swapping in your file… YouTube keeps playing until it&rsquo;s ready.
+                  </p>
+                ) : null}
+                {v.replace_error ? (
+                  <p className="mt-1 text-[12px] text-itv-live">File swap failed: {v.replace_error}</p>
+                ) : null}
                 {v.status === "rejected" && v.rejection_reason ? (
                   <p className="mt-1 text-[12px] text-itv-live">Reason: {v.rejection_reason}</p>
                 ) : null}

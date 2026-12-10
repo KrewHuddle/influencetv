@@ -166,11 +166,12 @@ const contentTypeFor = (name: string) =>
         : "application/octet-stream";
 
 async function processVideo(job: Job<TranscodeJob>): Promise<void> {
-  const { videoId, s3OriginalKey, userId } = job.data;
+  const { videoId, s3OriginalKey, userId, replace } = job.data;
   const dir = join(WORK_ROOT, videoId);
   const original = join(dir, "original.mp4");
 
-  await query("UPDATE videos SET status = 'processing' WHERE id = $1", [videoId]);
+  // A replacement keeps the YouTube version on the air while it processes.
+  if (!replace) await query("UPDATE videos SET status = 'processing' WHERE id = $1", [videoId]);
   await redisClient.set(`transcode:progress:${videoId}`, "5", "EX", 3600);
   await mkdir(dir, { recursive: true });
 
@@ -195,6 +196,15 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
     // 5. NSFW moderation on the thumbnail (nsfwjs, local — replaces Rekognition).
     const bytes = await readFileBytes(thumb);
     if (await isImageNSFW(bytes)) {
+      if (replace) {
+        // Keep the YouTube version; flag the file instead.
+        await query(
+          "UPDATE videos SET replacing_since = NULL, replace_error = 'The file was flagged by content review' WHERE id=$1",
+          [videoId]
+        );
+        await rm(dir, { recursive: true, force: true });
+        return;
+      }
       await query(
         "UPDATE videos SET status='rejected', rejection_reason='content-policy' WHERE id=$1",
         [videoId]
@@ -220,12 +230,25 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
     const thumbnailUrl = cdnUrl(thumbKey); // assets served via same CDN prefix
     await query(
       `UPDATE videos SET status='ready', hls_url=$1, s3_hls_key=$2,
-         thumbnail_url=$3, duration_seconds=$4, s3_mezzanine_key=$5,
+         thumbnail_url = CASE WHEN $8 THEN COALESCE(thumbnail_url, $3) ELSE $3 END,
+         duration_seconds=$4, s3_mezzanine_key=$5,
          is_vertical=$7, rejection_reason=NULL,
          published_at=COALESCE(published_at, NOW())
        WHERE id=$6`,
-      [hlsUrl, `${videoId}/hls/`, thumbnailUrl, duration, mezzKey, videoId, isVertical]
+      // A replaced YouTube title keeps its YouTube thumbnail (usually the
+      // designed one).
+      [hlsUrl, `${videoId}/hls/`, thumbnailUrl, duration, mezzKey, videoId, isVertical, Boolean(replace)]
     );
+    if (replace) {
+      // From now on it plays from the file everywhere.
+      await query(
+        `UPDATE videos SET replaced_youtube_id = COALESCE(youtube_video_id, replaced_youtube_id),
+           youtube_video_id = NULL, replacing_since = NULL, replace_error = NULL,
+           type = CASE WHEN type = 'youtube_embed' THEN 'episode'::video_type ELSE type END
+         WHERE id = $1`,
+        [videoId]
+      );
+    }
     await redisClient.set(`transcode:progress:${videoId}`, "100", "EX", 3600);
 
     // Already filed in a show (uploaded straight into it): tell the phones.
@@ -245,9 +268,11 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
     if (rows[0]) {
       await sendEmail(
         rows[0].email,
-        "Your video is ready",
-        `<p>“${rows[0].title}” finished processing and is ready to schedule.</p>`,
-        `“${rows[0].title}” is ready to schedule.`
+        replace ? "Your file replaced the YouTube version" : "Your video is ready",
+        replace
+          ? `<p>“${rows[0].title}” now plays from your file on every screen, including the TVs and the phone apps.</p>`
+          : `<p>“${rows[0].title}” finished processing and is ready to schedule.</p>`,
+        replace ? `“${rows[0].title}” now plays from your file.` : `“${rows[0].title}” is ready to schedule.`
       );
     }
   } finally {
@@ -285,9 +310,11 @@ export function startTranscodeWorker(): Worker<TranscodeJob> {
   worker.on("failed", async (job, err) => {
     logger.error({ jobId: job?.id, err }, "Transcode failed");
     if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
-      await query("UPDATE videos SET status='failed' WHERE id=$1", [
-        job.data.videoId,
-      ]).catch(() => undefined);
+      // A failed replacement leaves the YouTube version playing.
+      const sql = job.data.replace
+        ? "UPDATE videos SET replacing_since = NULL, replace_error = 'The file couldn''t be processed. Try exporting it as MP4.' WHERE id=$1"
+        : "UPDATE videos SET status='failed' WHERE id=$1";
+      await query(sql, [job.data.videoId]).catch(() => undefined);
     }
   });
   worker.on("ready", () => logger.info({ concurrency }, "Transcode worker ready"));
