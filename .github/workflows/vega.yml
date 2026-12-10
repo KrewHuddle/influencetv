@@ -1,0 +1,68 @@
+name: Fire TV (Vega OS)
+
+# Builds the Vega OS version of the Fire TV app (packages/vega) with Amazon's
+# Vega SDK, installed the way Amazon documents for CI:
+# https://developer.amazon.com/docs/vega/2.0/continuous-integration
+on:
+  pull_request:
+    paths: ["packages/vega/**", ".github/workflows/vega.yml"]
+  push:
+    branches: [main]
+    paths: ["packages/vega/**", ".github/workflows/vega.yml"]
+  workflow_dispatch:
+    inputs:
+      scaffold:
+        description: "Generate Amazon's starter project and upload it (for reference)"
+        type: boolean
+        default: false
+
+env:
+  # Pinned for repeatable builds (vega sdk list-remote shows newer ones).
+  VEGA_SDK_VERSION: "2.0.15159"
+  NONINTERACTIVE: "true"
+  SKIP_VVD_INSTALL: "true"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Vega SDK
+        run: |
+          sudo apt-get update && sudo apt-get install -y curl tar jq ca-certificates build-essential --no-install-recommends
+          curl -fsSL https://sdk-installer.vega.labcollab.net/get_vvm.sh | bash
+          echo "$HOME/vega/bin" >> "$GITHUB_PATH"
+      - run: vega -v
+
+      - name: Generate starter project (reference only)
+        if: ${{ inputs.scaffold || hashFiles('packages/vega/package.json') == '' }}
+        run: |
+          vega project list-templates || true
+          vega project generate --help || true
+          mkdir -p /tmp/scaffold && cd /tmp/scaffold
+          vega project generate -t vegaWebview -n influencetv --packageId com.influencetvnetwork.firetv --uri https://influencetvnetwork.com/tv -o /tmp/scaffold
+          find /tmp/scaffold -maxdepth 3 -not -path "*/node_modules*" | head -100
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.scaffold || hashFiles('packages/vega/package.json') == '' }}
+        with:
+          name: vega-scaffold
+          path: /tmp/scaffold
+          include-hidden-files: true
+
+      - name: Build app
+        if: ${{ hashFiles('packages/vega/package.json') != '' }}
+        working-directory: packages/vega
+        run: |
+          vega project install --fix
+          npm install --no-audit --no-fund
+          vega project doctor
+          npx react-native build-vega
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('packages/vega/package.json') != '' }}
+        with:
+          name: influencetv-vega
+          path: packages/vega/build/**/*.vpkg

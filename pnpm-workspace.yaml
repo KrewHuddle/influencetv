@@ -1,3 +1,5 @@
 packages:
   - "packages/*"
+  # Built on its own with npm and Amazon's Vega SDK (see .github/workflows/vega.yml).
+  - "!packages/vega"
   - "infrastructure"
