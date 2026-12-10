@@ -21,6 +21,8 @@ import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
 import { getIo, rooms } from "../sockets";
 import type { AuthedRequest } from "../types";
 import { requireFeature } from "../services/planLimits";
+import { publicChannel } from "../services/channelStatus";
+import { pushOnce } from "../services/push";
 
 const router: ExpressRouter = Router();
 
@@ -231,6 +233,7 @@ router.post(
     if (!result.needsConfirm) {
       await redisClient.set(`playout:cut:${channelId}`, "1", "EX", 15);
       emitScheduleUpdated(channelId);
+      void notifyLive(channelId, title);
     }
     ok(res, result, result.needsConfirm ? 200 : 201);
   })
@@ -767,5 +770,20 @@ router.get(
     ok(res, { item });
   })
 );
+
+/** Phone push: "<channel> is live". Public channels only; once per 30 minutes. */
+async function notifyLive(channelId: string, title: string): Promise<void> {
+  const { rows } = await query<{ name: string; slug: string }>(
+    `SELECT c.name, c.slug FROM channels c WHERE c.id = $1 AND ${publicChannel("c")}`,
+    [channelId]
+  );
+  const ch = rows[0];
+  if (!ch) return;
+  await pushOnce(`live:${channelId}`, 30 * 60, "live", {
+    title: `${ch.name} is live`,
+    body: title,
+    data: { path: `/live/${ch.slug}` },
+  });
+}
 
 export default router;

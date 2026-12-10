@@ -4,6 +4,7 @@ import { join } from "path";
 import { Worker, type Job } from "bullmq";
 import { TRANSCODE_QUEUE, type TranscodeJob } from "../config/queue";
 import { redisClient, bullConnection } from "../config/redis";
+import { pushNewEpisodes } from "../services/push";
 import { query } from "../config/database";
 import { buckets, cdnUrl } from "../config/storage";
 import { downloadToFile, uploadFile, readFileBytes } from "../utils/s3";
@@ -226,6 +227,10 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
       [hlsUrl, `${videoId}/hls/`, thumbnailUrl, duration, mezzKey, videoId, isVertical]
     );
     await redisClient.set(`transcode:progress:${videoId}`, "100", "EX", 3600);
+
+    // Already filed in a show (uploaded straight into it): tell the phones.
+    const inShow = await query<{ show_id: string | null }>("SELECT show_id FROM videos WHERE id = $1", [videoId]);
+    if (inShow.rows[0]?.show_id) await pushNewEpisodes(inShow.rows[0].show_id, [videoId]);
 
     // 8. Notify.
     try {

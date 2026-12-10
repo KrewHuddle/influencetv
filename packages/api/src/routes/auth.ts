@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { claimChannelInvites } from "../services/channelTeam";
-import { Router, type Router as ExpressRouter } from "express";
+import { Router, type Request, type Router as ExpressRouter } from "express";
 import bcrypt from "bcryptjs";
 import type { PoolClient } from "pg";
 import { query, transaction } from "../config/database";
@@ -57,6 +57,13 @@ const publicUser = (u: UserRow) => ({
 
 const router: ExpressRouter = Router();
 
+// Phone apps have no cookie jar they can rely on: when they say so with the
+// X-Client: native header, the refresh token comes back in the body too (the
+// same way the TV code sign-in hands it over). Browsers never send the header.
+function nativeRefresh(req: Request, refreshToken: string) {
+  return req.get("x-client") === "native" ? { refreshToken } : {};
+}
+
 // ─────────────────────── register ───────────────────────
 router.post(
   "/register",
@@ -107,7 +114,7 @@ router.post(
         id: result.user.id,
         role: result.user.role,
         plan: result.user.subscription_plan,
-      }) },
+      }), ...nativeRefresh(req, result.refreshToken) },
       201
     );
   })
@@ -163,6 +170,7 @@ router.post(
 
     setRefreshCookie(res, session.refreshToken, session.expiresAt);
     ok(res, {
+      ...nativeRefresh(req, session.refreshToken),
       user: publicUser(user),
       accessToken: signAccessToken({
         id: user.id,
@@ -289,7 +297,9 @@ router.post(
 router.post(
   "/logout",
   asyncHandler(async (req, res) => {
-    const token = req.cookies?.[REFRESH_COOKIE] as string | undefined;
+    // Phone and TV apps send their refresh token in the body.
+    const bodyToken = typeof req.body?.refreshToken === "string" ? (req.body.refreshToken as string) : undefined;
+    const token = bodyToken ?? (req.cookies?.[REFRESH_COOKIE] as string | undefined);
     if (token) {
       await query("DELETE FROM sessions WHERE refresh_token = $1", [token]);
     }

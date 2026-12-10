@@ -3,7 +3,7 @@ import { Router, type Router as ExpressRouter } from "express";
 import multer from "multer";
 import bcrypt from "bcryptjs";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
-import { query } from "../config/database";
+import { query, transaction } from "../config/database";
 import { redisClient } from "../config/redis";
 import { spacesClient, buckets, cdnUrl } from "../config/storage";
 import { authenticate, clearUserCache } from "../middleware/auth";
@@ -191,6 +191,55 @@ router.delete(
     );
     if (!result.rowCount) throw notFound("Session not found");
     ok(res, { success: true });
+  })
+);
+
+// ─────────────────────── DELETE /me ───────────────────────
+// Close the account (the app stores require this in-app). The person's
+// sign-in, name and email are removed; orders and payments stay on record
+// under the closed account. Channel owners are asked to hand the channel over
+// first, so a channel is never left without anyone to run it.
+router.delete(
+  "/me",
+  authenticate,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const userId = req.user!.id;
+    const { password } = (req.body ?? {}) as { password?: string };
+    const { rows } = await query<{ password_hash: string | null; google_id: string | null }>(
+      "SELECT password_hash, google_id FROM users WHERE id = $1",
+      [userId]
+    );
+    const hash = rows[0]?.password_hash;
+    if (hash) {
+      if (typeof password !== "string" || !(await bcrypt.compare(password, hash))) {
+        throw unauthorized("Password incorrect");
+      }
+    }
+    const owns = await query(
+      "SELECT 1 FROM channel_members WHERE user_id = $1 AND role = 'owner' LIMIT 1",
+      [userId]
+    );
+    if (owns.rowCount) {
+      throw badRequest(
+        "You own a channel. Hand it to someone else or contact support before closing your account.",
+        "OWNS_CHANNEL"
+      );
+    }
+    await transaction(async (c) => {
+      await c.query("DELETE FROM sessions WHERE user_id = $1", [userId]);
+      await c.query("UPDATE push_tokens SET user_id = NULL WHERE user_id = $1", [userId]);
+      await c.query(
+        `UPDATE users SET is_active = false,
+           email = 'deleted+' || id || '@deleted.invalid', email_verified = false,
+           email_verification_token = NULL, password_hash = NULL, google_id = NULL,
+           username = NULL, display_name = 'Deleted user', avatar_url = NULL,
+           updated_at = NOW()
+         WHERE id = $1`,
+        [userId]
+      );
+    });
+    await clearUserCache(userId);
+    ok(res, { deleted: true });
   })
 );
 
