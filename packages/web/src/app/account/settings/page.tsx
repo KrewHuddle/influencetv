@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, apiGet } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
@@ -84,6 +85,12 @@ export default function SettingsPage() {
           {!loaded ? "Loading…" : busy ? "Saving…" : "Save"}
         </Button>
       </form>
+      <p className="mt-10 border-t border-itv-border pt-6 text-sm text-itv-muted">
+        Want to leave?{" "}
+        <Link href="/delete-account" className="text-itv-text underline">
+          Delete your account
+        </Link>
+      </p>
     </div>
   );
 }

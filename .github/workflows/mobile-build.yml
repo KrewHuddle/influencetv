@@ -1,0 +1,67 @@
+name: Phone app builds
+
+# Starts iPhone / Android builds on Expo's build service (EAS) and, if asked,
+# sends them to TestFlight / Google Play. Run it from the Actions tab.
+#
+# Needs one repository secret: EXPO_TOKEN (expo.dev → Account settings →
+# Access tokens). iPhone builds also need Apple signing set up once — see
+# packages/mobile/STORE.md.
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "android, ios or all"
+        default: android
+        type: choice
+        options: [android, ios, all]
+      profile:
+        description: "preview = installable test build; production = store build"
+        default: preview
+        type: choice
+        options: [preview, production]
+      submit:
+        description: "Send production builds to TestFlight / Play internal testing"
+        default: false
+        type: boolean
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @apex/mobile...
+      - name: Check the Expo token is set
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add the EXPO_TOKEN repository secret first (see packages/mobile/STORE.md)."
+            exit 1
+          fi
+      - name: Link the Expo project
+        working-directory: packages/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if ! grep -q '"projectId"' app.json; then
+            npx --yes eas-cli@latest init --non-interactive --force
+            echo "::notice::Expo project ID: $(node -p "require('./app.json').expo.extra.eas.projectId") — commit it to app.json"
+          fi
+      - name: Build
+        working-directory: packages/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          SUBMIT=""
+          if [ "${{ inputs.submit }}" = "true" ] && [ "${{ inputs.profile }}" = "production" ]; then
+            SUBMIT="--auto-submit"
+          fi
+          npx --yes eas-cli@latest build --platform ${{ inputs.platform }} --profile ${{ inputs.profile }} \
+            --non-interactive --no-wait $SUBMIT
+          echo "::notice::Build started — follow it at https://expo.dev (Projects → influence-tv → Builds)."

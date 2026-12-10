@@ -62,6 +62,7 @@ export function SiteFooter() {
           <p className="flex gap-5">
             <Link href="/terms" className="hover:text-itv-text">Terms of Service</Link>
             <Link href="/privacy" className="hover:text-itv-text">Privacy Policy</Link>
+            <Link href="/support" className="hover:text-itv-text">Help</Link>
           </p>
         </div>
       </div>
