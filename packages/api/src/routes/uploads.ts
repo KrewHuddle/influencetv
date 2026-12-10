@@ -50,8 +50,8 @@ const router: ExpressRouter = Router();
  */
 async function assertCanReplace(videoId: string, userId: string, role: string): Promise<void> {
   if (!/^[0-9a-f-]{36}$/i.test(videoId)) throw badRequest("Unknown video", "BAD_VIDEO");
-  const { rows } = await query<{ youtube_video_id: string | null; creator_id: string; member: boolean }>(
-    `SELECT v.youtube_video_id, v.creator_id,
+  const { rows } = await query<{ youtube_video_id: string | null; has_file: boolean; creator_id: string; member: boolean }>(
+    `SELECT v.youtube_video_id, v.s3_mezzanine_key IS NOT NULL AS has_file, v.creator_id,
             EXISTS (SELECT 1 FROM channel_members m WHERE m.channel_id = v.channel_id AND m.user_id = $2) AS member
        FROM videos v WHERE v.id = $1`,
     [videoId, userId]
@@ -59,6 +59,7 @@ async function assertCanReplace(videoId: string, userId: string, role: string): 
   const v = rows[0];
   if (!v) throw notFound("Video not found");
   if (!v.youtube_video_id) throw badRequest("That video already plays from a file", "NOT_YOUTUBE");
+  if (v.has_file) throw badRequest("That video already has its original file", "HAS_FILE");
   if (role !== "super_admin" && v.creator_id !== userId && !v.member) throw forbidden("Not your channel's video");
 }
 const creatorRoles = requireRole("creator", "channel_manager", "super_admin");

@@ -26,6 +26,8 @@ interface ScheduleItem {
   end_time: Date;
   s3_original_key: string | null;
   s3_mezzanine_key?: string | null;
+  youtube_video_id?: string | null;
+  replacing_since?: Date | null;
   hls_url: string | null;
   thumbnail_url: string | null;
   slug: string;
@@ -146,7 +148,8 @@ export class PlayoutEngine {
     const { rows } = await query<ScheduleItem>(
       `SELECT s.id, s.video_id, s.title, s.start_time, s.end_time,
               s.is_ad_break, s.ad_pod_id, s.is_live, c.stream_key,
-              v.s3_original_key, v.s3_mezzanine_key, v.hls_url, v.thumbnail_url, c.slug
+              v.s3_original_key, v.s3_mezzanine_key, v.youtube_video_id, v.replacing_since,
+              v.hls_url, v.thumbnail_url, c.slug
        FROM schedule s
        JOIN channels c ON c.id = s.channel_id
        LEFT JOIN videos v ON v.id = s.video_id
@@ -211,13 +214,19 @@ export class PlayoutEngine {
   /**
    * Resolve the playout source for an item: prefer the permanent normalized
    * mezzanine (assets bucket) over the raw upload (uploads bucket, 24h TTL).
+   * A YouTube title airs from its original file once that file is processed;
+   * its raw upload is never streamed while it is still being processed.
    */
   private sourceFor(item: {
     s3_mezzanine_key?: string | null;
     s3_original_key: string | null;
+    youtube_video_id?: string | null;
+    replacing_since?: Date | null;
   }): { key: string; bucket: string } | null {
     if (item.s3_mezzanine_key) return { key: item.s3_mezzanine_key, bucket: buckets.assets };
-    if (item.s3_original_key) return { key: item.s3_original_key, bucket: buckets.uploads };
+    if (item.s3_original_key && !item.youtube_video_id && !item.replacing_since) {
+      return { key: item.s3_original_key, bucket: buckets.uploads };
+    }
     return null;
   }
 

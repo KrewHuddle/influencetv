@@ -360,6 +360,7 @@ router.get(
                 v.thumbnail_url, v.type, v.created_at,
                 v.youtube_video_id, v.youtube_channel_title, v.is_vertical,
                 v.replaced_youtube_id, v.replacing_since, v.replace_error,
+                (v.s3_mezzanine_key IS NOT NULL) AS has_file,
                 u.display_name AS uploaded_by,
                 v.show_id, sh.title AS show_title, se.number AS season_number, v.episode_number
          ${where.replace(

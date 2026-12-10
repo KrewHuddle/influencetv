@@ -7,8 +7,8 @@ import { ProgressBar } from "@/components/ui/ProgressBar";
 import { apiError, type LibraryVideo } from "./shared";
 
 /**
- * Swap YouTube titles for the original files: pick the files, check which
- * video each one replaces (matched by name), upload. Each video keeps its
+ * Add original files to YouTube titles: pick the files, check which
+ * YouTube video each one is for (matched by name), upload. Each video keeps its
  * place in the schedule, shows and playlists; YouTube keeps playing until
  * its file is ready.
  */
@@ -124,13 +124,13 @@ export function SwapYouTubeFiles({
           if (!o) setRows([]);
         }
       }}
-      title="Swap YouTube videos for your files"
+      title="Add the original files to your YouTube videos"
       className="max-w-3xl"
     >
       <p className="mb-4 text-sm text-itv-muted">
-        Pick the original video files from your computer. Each one takes the place of its YouTube
-        version — same title, schedule slots, show and playlists — and then plays on every screen,
-        including the TVs and phone apps. YouTube keeps playing until each file is ready.
+        Pick the original video files from your computer. Each one is matched to its YouTube video
+        by name. Channels then air your file — smooth on TVs — while on-demand viewers still watch on
+        YouTube, so those views keep counting there. The main channel only airs videos with a file.
       </p>
 
       <input
@@ -147,7 +147,7 @@ export function SwapYouTubeFiles({
 
       {!rows.length ? (
         <Button onClick={() => input.current?.click()} disabled={!videos.length}>
-          {videos.length ? "Choose files" : "No YouTube videos to swap"}
+          {videos.length ? "Choose files" : "Every YouTube video already has its file"}
         </Button>
       ) : (
         <>
@@ -159,7 +159,7 @@ export function SwapYouTubeFiles({
                     {r.file.name}{" "}
                     <span className="text-[12px] text-itv-muted">({(r.file.size / 1e9).toFixed(2)} GB)</span>
                   </p>
-                  <span className="text-[12px] text-itv-muted">replaces</span>
+                  <span className="text-[12px] text-itv-muted">for</span>
                   <select
                     className="max-w-[320px] flex-1 border border-itv-border bg-itv-surface2 px-2 py-1 text-sm"
                     value={r.videoId}
@@ -175,13 +175,13 @@ export function SwapYouTubeFiles({
                   </select>
                 </div>
                 {dupes.has(r.videoId) ? (
-                  <p className="mt-1 text-[12px] text-itv-live">Two files are set to replace the same video.</p>
+                  <p className="mt-1 text-[12px] text-itv-live">Two files are set for the same video.</p>
                 ) : null}
                 {r.state === "uploading" ? <ProgressBar value={r.progress} className="mt-2" /> : null}
                 {r.state === "done" ? <p className="mt-1 text-[12px] text-itv-success">Uploaded — processing now.</p> : null}
                 {r.state === "failed" ? <p className="mt-1 text-[12px] text-itv-live">{r.error}</p> : null}
                 {!r.videoId && r.state === "waiting" ? (
-                  <p className="mt-1 text-[12px] text-itv-muted">No match found — pick the video it replaces, or skip it.</p>
+                  <p className="mt-1 text-[12px] text-itv-muted">No match found — pick its YouTube video, or skip it.</p>
                 ) : null}
               </div>
             ))}
@@ -194,7 +194,7 @@ export function SwapYouTubeFiles({
               <Button onClick={() => onOpenChange(false)}>Done</Button>
             ) : (
               <Button onClick={() => void start()} disabled={running || !ready || dupes.size > 0}>
-                {running ? "Uploading… keep this tab open" : `Swap ${ready} video${ready === 1 ? "" : "s"}`}
+                {running ? "Uploading… keep this tab open" : `Upload ${ready} file${ready === 1 ? "" : "s"}`}
               </Button>
             )}
           </div>

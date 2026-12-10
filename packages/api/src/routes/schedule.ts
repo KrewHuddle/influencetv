@@ -302,8 +302,10 @@ router.post(
     // An ad break has no video (the playout engine fills it from ad campaigns).
     let programTitle = title ?? "Ad Break";
     if (videoId) {
-      const v = await query<{ status: string; title: string; is_vertical: boolean | null }>(
-        "SELECT status, title, is_vertical FROM videos WHERE id = $1",
+      const v = await query<{ status: string; title: string; is_vertical: boolean | null; youtube_only: boolean }>(
+        `SELECT status, title, is_vertical,
+                (youtube_video_id IS NOT NULL AND s3_mezzanine_key IS NULL) AS youtube_only
+         FROM videos WHERE id = $1`,
         [videoId]
       );
       if (!v.rows[0]) throw notFound("Video not found");
@@ -313,6 +315,13 @@ router.post(
       // The main channel is watched on TVs: full-screen videos only.
       if (v.rows[0].is_vertical && (await isMainChannel(channelId))) {
         throw badRequest("Phone-sized videos can\u2019t go on the main channel", "VERTICAL_ON_MAIN");
+      }
+      // The main channel airs uploaded files only; YouTube is for on demand.
+      if (v.rows[0].youtube_only && (await isMainChannel(channelId))) {
+        throw badRequest(
+          "This video only plays from YouTube. Add its original file (Library \u2192 Add original files) to air it on the main channel.",
+          "YOUTUBE_ON_MAIN"
+        );
       }
       programTitle = title ?? v.rows[0].title;
     }
@@ -382,11 +391,13 @@ router.post(
     if (end - start > 7 * 24 * 3600_000) throw badRequest("Window too large (max 7 days)");
 
     // Ready videos with durations, preserving request order.
-    // On the main channel, phone-sized videos are left out.
+    // On the main channel, phone-sized videos and YouTube-only titles are
+    // left out: it airs uploaded files only.
     const vres = await query<{ id: string; title: string; duration_seconds: number | null }>(
       `SELECT id, title, duration_seconds FROM videos
        WHERE id = ANY($1::uuid[]) AND status = 'ready'
-         AND ($2::boolean IS NOT TRUE OR is_vertical IS NOT TRUE)`,
+         AND ($2::boolean IS NOT TRUE
+              OR (is_vertical IS NOT TRUE AND (youtube_video_id IS NULL OR s3_mezzanine_key IS NOT NULL)))`,
       [videoIds, await isMainChannel(channelId)]
     );
     // A channel team may only program its own uploads.
@@ -399,7 +410,11 @@ router.post(
       .map((id) => byId.get(id))
       .filter((v): v is NonNullable<typeof v> => Boolean(v && v.duration_seconds));
     if (playlist.length === 0)
-      throw badRequest("No ready videos with known duration in the selection");
+      throw badRequest(
+        (await isMainChannel(channelId))
+          ? "None of these can air on the main channel. It plays uploaded files only \u2014 add the original files to YouTube titles first."
+          : "No ready videos with known duration in the selection"
+      );
     if (shuffle) playlist = [...playlist].sort(() => Math.random() - 0.5);
 
     // Existing blocks in the window (collision map). When replacing, only
@@ -739,9 +754,11 @@ router.get(
       }
     }
 
-    // The schedule is the source of truth for what is on. A YouTube slot never
-    // reaches the playout stream (it airs a slate), so it is answered from the
-    // schedule and the viewer's player switches to YouTube at the right offset.
+    // The schedule is the source of truth for what is on. A YouTube title with
+    // no file of its own never reaches the playout stream, so it is answered
+    // from the schedule and the viewer's player switches to YouTube at the
+    // right offset. Once its original file is processed, the channel airs the
+    // file (YouTube stays for on-demand viewing).
     const { rows } = await query<{
       title: string;
       hls_url: string | null;
@@ -752,7 +769,7 @@ router.get(
       is_live: boolean;
     }>(
       `SELECT s.title, v.hls_url, v.thumbnail_url, s.start_time, s.end_time, s.is_live,
-              CASE WHEN v.status = 'ready' THEN v.youtube_video_id END AS youtube_video_id
+              CASE WHEN v.status = 'ready' AND v.s3_mezzanine_key IS NULL THEN v.youtube_video_id END AS youtube_video_id
        FROM schedule s LEFT JOIN videos v ON v.id = s.video_id
        WHERE s.channel_id = $1 AND s.start_time <= NOW() AND s.end_time > NOW()
        ORDER BY s.start_time ASC LIMIT 1`,
