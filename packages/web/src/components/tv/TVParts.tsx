@@ -72,6 +72,7 @@ const NAV = [
   { href: "/tv", label: "Home" },
   { href: "/tv/live", label: "Live TV" },
   { href: "/tv/browse", label: "On Demand" },
+  { href: "/tv/transit", label: "Transit TV" },
   { href: "/tv/search", label: "Search" },
 ] as const;
 
@@ -329,6 +330,79 @@ export function ShowRow(props: { eyebrow?: string; title: string; channels: TVCh
           <span className="sr-only">{show.title}</span>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={show.poster} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        </Link>
+      ))}
+    </Row>
+  );
+}
+
+export interface TVShow {
+  id: string;
+  title: string;
+  slug: string;
+  description?: string | null;
+  image_url?: string | null;
+  banner_url?: string | null;
+  channel_name?: string | null;
+  episode_count?: number;
+}
+
+/** Shows (Show → Season → Episodes), poster tiles. */
+export function ShowsRow(props: { eyebrow?: string; title: string; shows: TVShow[]; onSpot: (s: Spot) => void }) {
+  const { shows, onSpot, ...head } = props;
+  return (
+    <Row {...head}>
+      {shows.map((s) => (
+        <Link
+          key={s.id}
+          href={`/tv/show/${s.slug}`}
+          data-tv=""
+          onFocus={() =>
+            onSpot({
+              eyebrow: [s.channel_name, s.episode_count ? `${s.episode_count} episodes` : null].filter(Boolean).join(" · ") || "Show",
+              title: s.title,
+              blurb: s.description,
+              image: s.banner_url,
+              poster: s.banner_url ? null : s.image_url,
+            })
+          }
+          className="relative block aspect-[2/3] w-[12vw] shrink-0 overflow-hidden bg-itv-surface2"
+        >
+          <Art src={s.image_url} className="h-full w-full" />
+          <span aria-hidden className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/85 to-transparent" />
+          <span className="absolute inset-x-[0.7vw] bottom-[0.6vw] line-clamp-2 text-[1vw] font-semibold leading-tight">{s.title}</span>
+        </Link>
+      ))}
+    </Row>
+  );
+}
+
+/** Part-watched titles, with how far along each is. */
+export function ResumeRow(props: {
+  eyebrow?: string;
+  title: string;
+  items: { id: string; title: string; thumbnail_url?: string | null; subtitle?: string | null; position: number; duration: number }[];
+  onSpot: (s: Spot) => void;
+}) {
+  const { items, onSpot, ...head } = props;
+  return (
+    <Row {...head}>
+      {items.map((v) => (
+        <Link
+          key={v.id}
+          href={`/tv/watch/${v.id}`}
+          data-tv=""
+          onFocus={() => onSpot({ eyebrow: v.subtitle ?? "Continue watching", title: cleanTitle(v.title), image: v.thumbnail_url })}
+          className="relative block aspect-video w-[21vw] shrink-0 overflow-hidden bg-itv-surface2"
+        >
+          <Art src={v.thumbnail_url} className="h-full w-full" />
+          <span aria-hidden className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/85 to-transparent" />
+          <span className="absolute inset-x-[0.8vw] bottom-[0.9vw] line-clamp-2 text-[1.05vw] font-semibold leading-tight">{cleanTitle(v.title)}</span>
+          {v.duration > 0 ? (
+            <span className="absolute inset-x-0 bottom-0 h-[0.3vw] bg-white/25">
+              <span className="block h-full bg-itv-accent" style={{ width: `${Math.min(100, (v.position / v.duration) * 100)}%` }} />
+            </span>
+          ) : null}
         </Link>
       ))}
     </Row>

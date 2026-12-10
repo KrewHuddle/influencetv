@@ -18,6 +18,10 @@ interface Props {
   clock?: boolean;
   hint?: string;
   onEnded?: () => void;
+  /** Where playback is, about once a second (for resume and Continue Watching). */
+  onProgress?: (position: number, duration: number) => void;
+  /** The video can't play (removed, blocked from embedding, network). */
+  onError?: (message: string) => void;
   /** First refusal on a key (e.g. Up/Down to change channel). Return true if handled. */
   onKey?: (key: string) => boolean;
 }
@@ -30,7 +34,7 @@ const OVERLAY_MS = 4000;
  * Enter or Play/Pause toggles, Left/Right skip ten seconds on demand.
  * YouTube titles play in YouTube's own player with its controls hidden.
  */
-export function TVPlayer({ youtubeVideoId, hlsUrl, mode, title, subtitle, startAt = 0, clock = false, hint, onEnded, onKey }: Props) {
+export function TVPlayer({ youtubeVideoId, hlsUrl, mode, title, subtitle, startAt = 0, clock = false, hint, onEnded, onProgress, onError, onKey }: Props) {
   const mount = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const yt = useRef<YTPlayer | null>(null);
@@ -43,6 +47,23 @@ export function TVPlayer({ youtubeVideoId, hlsUrl, mode, title, subtitle, startA
   const hide = useRef<ReturnType<typeof setTimeout>>();
   const ended = useRef(onEnded);
   ended.current = onEnded;
+  const progress = useRef(onProgress);
+  progress.current = onProgress;
+  const failed = useRef(onError);
+  failed.current = onError;
+
+  useEffect(() => {
+    if (error) failed.current?.(error);
+  }, [error]);
+
+  // Report position once a second at most.
+  const reported = useRef(-1);
+  useEffect(() => {
+    const whole = Math.floor(pos);
+    if (whole === reported.current) return;
+    reported.current = whole;
+    progress.current?.(pos, dur);
+  }, [pos, dur]);
 
   const wake = useCallback(() => {
     setOverlay(true);

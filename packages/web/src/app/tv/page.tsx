@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import { exitTVApp, useTVNav } from "@/components/tv/useTVNav";
-import { ChannelRow, LiveRow, Rows, ShowRow, Spot, Spotlight, TallRow, TVChannel, TVVideo, VideoRow, tvSwr, videoSpot } from "@/components/tv/TVParts";
+import { ChannelRow, LiveRow, ResumeRow, Rows, ShowRow, ShowsRow, Spot, Spotlight, TallRow, TVChannel, TVShow, TVVideo, VideoRow, tvSwr, videoSpot } from "@/components/tv/TVParts";
+import { continueWatching, type RecentVideo } from "@/lib/tvLibrary";
 
 /**
  * TV home. Same sections, wording and order as the website's home page:
@@ -15,6 +16,10 @@ export default function TVHomePage() {
   const { data: ch, isLoading: l1 } = useSWR<{ channels: TVChannel[] }>("/api/channels", swrFetcher, { ...tvSwr, refreshInterval: 60_000 });
   const { data: nw, isLoading: l2 } = useSWR<{ items: TVVideo[] }>("/api/browse?sort=new&limit=24&shape=wide", swrFetcher, tvSwr);
   const { data: tl } = useSWR<{ items: TVVideo[] }>("/api/browse?sort=new&limit=12&shape=tall", swrFetcher, tvSwr);
+  const { data: showList } = useSWR<TVShow[]>("/api/shows?limit=20", swrFetcher, tvSwr);
+  const shows = showList ?? [];
+  const [resume, setResume] = useState<RecentVideo[]>([]);
+  useEffect(() => setResume(continueWatching()), []);
 
   const all = ch?.channels ?? [];
   const main = all.find((c) => c.is_main);
@@ -53,10 +58,12 @@ export default function TVHomePage() {
     <div className="flex h-full flex-col">
       <Spotlight spot={spot} fallbackTitle={loading ? "Loading…" : "Influence TV Network"} />
       <Rows>
+        {resume.length > 0 ? <ResumeRow eyebrow="Pick up where you left off" title="Continue watching." items={resume} onSpot={setSpot} /> : null}
         {latest.length > 0 ? (
           <VideoRow eyebrow="Fresh conversations" title="Latest on the network." videos={latest} onSpot={setSpot} start lead />
         ) : null}
-        {shorts.length > 0 ? <TallRow eyebrow="Shorts and clips" title="The short version." videos={shorts} onSpot={setSpot} /> : null}
+        {shows.length > 0 ? <ShowsRow eyebrow="Series" title="Shows." shows={shows} onSpot={setSpot} /> : null}
+        {shorts.length > 0 ? <TallRow eyebrow="Shorts and clips · More on Transit TV" title="The short version." videos={shorts} onSpot={setSpot} /> : null}
         {channels.length > 0 ? (
           <LiveRow eyebrow="Live TV · Free · No sign-up" title={`Always on. ${count}.`} channels={channels} onSpot={setSpot} start={latest.length === 0} />
         ) : null}
