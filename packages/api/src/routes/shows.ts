@@ -12,6 +12,7 @@ import {
 import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
+import { pushNewEpisodes } from "../services/push";
 import { validateBody } from "../utils/validate";
 import { publicChannel } from "../services/channelStatus";
 import { slugify } from "../services/channelOnboarding";
@@ -295,6 +296,11 @@ studio.put(
       if (rows[0].n !== all.length) throw notFound("Some of those videos don't exist");
     }
 
+    // Episodes new to this show, for the "new episode" push.
+    const before = await query<{ id: string }>("SELECT id FROM videos WHERE show_id = $1", [show.id]);
+    const had = new Set(before.rows.map((r) => r.id));
+    const added = all.filter((id) => !had.has(id));
+
     await transaction(async (c) => {
       await c.query(
         "UPDATE videos SET show_id = NULL, season_id = NULL, episode_number = NULL WHERE show_id = $1 AND NOT (id = ANY($2::uuid[]))",
@@ -311,6 +317,7 @@ studio.put(
       }
       await c.query("UPDATE shows SET updated_at = NOW() WHERE id = $1", [show.id]);
     });
+    void pushNewEpisodes(show.id, added);
     ok(res, await showTree(show.id, true));
   })
 );

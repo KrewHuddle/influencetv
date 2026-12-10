@@ -37,6 +37,7 @@ import mcpRoutes from "./routes/mcp";
 import assistantRoutes from "./routes/assistant";
 import browseRoutes from "./routes/browse";
 import showRoutes from "./routes/shows";
+import pushRoutes from "./routes/push";
 import imageAdRoutes from "./routes/imageAds";
 import whitelabelRoutes from "./routes/whitelabel";
 import adRoutes from "./routes/ads";
@@ -117,6 +118,7 @@ async function bootstrap(): Promise<void> {
   app.use("/api/portal", portalRoutes);
   app.use("/api/browse", browseRoutes);
   app.use("/api/shows", showRoutes);
+  app.use("/api/push", pushRoutes);
   app.use("/api/image-ads", imageAdRoutes);
   app.use("/api/whitelabel", whitelabelRoutes);
   app.use("/api/mcp", mcpRoutes);
