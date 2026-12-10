@@ -30,3 +30,41 @@ export async function saveResumePosition(videoId: string, seconds: number): Prom
     /* best effort */
   }
 }
+
+// Continue Watching: what was being watched, for the Home row.
+const RECENT_KEY = "apex_tv_recent";
+
+export interface RecentVideo {
+  id: string;
+  title: string;
+  thumbnail_url?: string | null;
+  subtitle?: string | null;
+  duration: number;
+  position: number;
+  at: number;
+}
+
+async function readRecent(): Promise<RecentVideo[]> {
+  try {
+    const raw = await AsyncStorage.getItem(RECENT_KEY);
+    return raw ? (JSON.parse(raw) as RecentVideo[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Remember a video part-watched; finished (or barely started) ones drop off. */
+export async function saveRecent(v: Omit<RecentVideo, "at">): Promise<void> {
+  const rest = (await readRecent()).filter((r) => r.id !== v.id);
+  const unfinished = v.position >= 10 && (v.duration <= 0 || v.position < v.duration - 30);
+  const next = unfinished ? [{ ...v, at: Date.now() }, ...rest] : rest;
+  try {
+    await AsyncStorage.setItem(RECENT_KEY, JSON.stringify(next.slice(0, 20)));
+  } catch {
+    /* best effort */
+  }
+}
+
+export async function getContinueWatching(): Promise<RecentVideo[]> {
+  return readRecent();
+}

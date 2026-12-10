@@ -13,6 +13,7 @@ import { BrowseScreen } from "../screens/BrowseScreen";
 import { AccountScreen } from "../screens/AccountScreen";
 import { ShowScreen } from "../screens/ShowScreen";
 import { TransitScreen } from "../screens/TransitScreen";
+import { SearchScreen } from "../screens/SearchScreen";
 
 export type RootStackParamList = {
   Splash: undefined;
@@ -25,7 +26,9 @@ export type RootStackParamList = {
   Show: { slug: string };
   /** `startId`: the video to start on. */
   Transit: { slug: string; startId?: string };
-  Browse: undefined;
+  /** `channel`: open on that channel's videos. */
+  Browse: { channel?: string } | undefined;
+  Search: undefined;
   Account: undefined;
 };
 
@@ -57,6 +60,7 @@ export function RootNavigator() {
             <Stack.Screen name="Browse" component={BrowseScreen} />
             <Stack.Screen name="Show" component={ShowScreen} />
             <Stack.Screen name="Transit" component={TransitScreen} />
+            <Stack.Screen name="Search" component={SearchScreen} />
             <Stack.Screen name="Account" component={AccountScreen} />
             <Stack.Screen name="CodeLogin" component={CodeLoginScreen} />
           </>

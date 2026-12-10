@@ -21,6 +21,7 @@ export function TopNav() {
         <Button label="Live Guide" onSelect={() => navigation.navigate("LiveTV")} />
         <Button label="On Demand" onSelect={() => navigation.navigate("Browse")} />
         <Button label="Transit TV" onSelect={() => navigation.navigate("Transit", { slug: TRANSIT_SLUG })} />
+        <Button label="Search" onSelect={() => navigation.navigate("Search")} />
         <Button
           label={signedIn ? "Account" : "Sign In"}
           onSelect={() => navigation.navigate("Account")}

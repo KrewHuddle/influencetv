@@ -4,6 +4,9 @@ import type { StackScreenProps } from "@react-navigation/stack";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 import { Paywall } from "../components/Paywall";
 import { TVPlayer } from "../components/TVPlayer";
+import { YouTubeTVPlayer } from "../components/YouTubeTVPlayer";
+import QRCode from "react-native-qrcode-svg";
+import { productUrl } from "../components/ShopPanel";
 import { api } from "../lib/api";
 import { COLORS } from "../lib/constants";
 import { isPaidPlan, type Channel, type NowPlaying } from "../lib/types";
@@ -13,8 +16,10 @@ import { useAuthStore } from "../store/authStore";
 type Props = StackScreenProps<RootStackParamList, "ChannelPlayer">;
 
 interface PinnedProduct {
+  productId?: string;
   title: string;
   price: number;
+  thumbnail?: string | null;
 }
 
 const NOW_PLAYING_POLL_MS = 30000;
@@ -34,13 +39,17 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
     api
       .get<{ channels: Channel[] }>("/api/channels?live=true")
       .then((d) => {
-        lineup.current = (d.channels ?? []).filter((c) => c.hls_output_url && !c.is_feed);
+        // Channels with something on: a stream, or a playlist / scheduled titles.
+        lineup.current = (d.channels ?? []).filter(
+          (c) => !c.is_feed && c.mode !== "on_demand" && (c.hls_output_url || c.mode === "playlist")
+        );
       })
       .catch(() => undefined);
   }, []);
 
-  // The channel's own 24/7 output stream is what we play — the schedule's
-  // "now playing" item is only metadata for the overlay.
+  // What plays: the scheduled YouTube title or playlist file when there is
+  // one (joined at the right moment, like the website), else the channel's
+  // own 24/7 stream.
   useEffect(() => {
     let cancelled = false;
     setLoaded(false);
@@ -64,6 +73,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
     };
   }, [slug, navigation]);
 
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     let cancelled = false;
     const fetchNow = () =>
@@ -80,11 +90,28 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [channelId]);
+  }, [channelId, tick]);
+
+  // Check again right when the current programme ends.
+  useEffect(() => {
+    const left = now?.remainingSeconds;
+    if (left == null || left > NOW_PLAYING_POLL_MS / 1000) return;
+    const t = setTimeout(() => setTick((n) => n + 1), (left + 1) * 1000);
+    return () => clearTimeout(t);
+  }, [now]);
+
+  // Join each programme once: later polls report a later offset, and
+  // following them would restart the player.
+  const programme = now ? (now.key ?? now.youtubeVideoId ?? now.hlsUrl ?? now.title) : "";
+  const joined = useRef({ key: "", at: 0 });
+  if (joined.current.key !== programme) joined.current = { key: programme, at: now?.elapsedSeconds ?? 0 };
 
   useEffect(() => {
     if (!socket) return;
-    const onNow = (p: NowPlaying) => setNow(p);
+    // The stream's own title (filler during a YouTube slot) is not what
+    // this screen plays, so it only updates the title when nothing is
+    // scheduled.
+    const onNow = (p: NowPlaying) => setNow((cur) => (cur?.youtubeVideoId || cur?.hlsUrl ? cur : p));
     const onPin = (p: PinnedProduct) => setProduct(p);
     const onUnpin = () => setProduct(null);
     socket.emit("join-channel", channelId);
@@ -123,6 +150,69 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
 
   if (channel?.requires_premium && !isPaidPlan(plan)) return <Paywall what="channel" />;
 
+  const pinned = product ? (
+        <View style={styles.product}>
+          <Text style={styles.productLabel}>FEATURED</Text>
+          <Text style={styles.productTitle} numberOfLines={2}>
+            {product.title}
+          </Text>
+          <Text style={styles.productPrice}>${(product.price / 100).toFixed(2)}</Text>
+          {product.productId ? (
+            <View style={styles.productQr}>
+              <QRCode value={productUrl(product.productId)} size={120} backgroundColor="#fff" color="#000" />
+              <Text style={styles.productScan}>Scan to buy</Text>
+            </View>
+          ) : null}
+        </View>
+  ) : null;
+
+  const header = channel ? (
+    <View style={styles.chip}>
+      {channel.number ? <Text style={styles.chipNumber}>{channel.number}</Text> : null}
+      <Text style={styles.chipName}>{channel.name}</Text>
+    </View>
+  ) : null;
+  const surfHint = lineup.current.length > 1 ? "\u25B2 \u25BC  Change channel" : undefined;
+
+  if (channel && now?.youtubeVideoId) {
+    return (
+      <View style={styles.container}>
+        <YouTubeTVPlayer
+          key={programme}
+          youtubeVideoId={now.youtubeVideoId}
+          mode="live"
+          title={now.title}
+          subtitle={channel.name}
+          startAt={joined.current.at}
+          hint={surfHint}
+          onRemoteKey={surf}
+          onEnded={() => setTick((n) => n + 1)}
+        />
+        {pinned}
+      </View>
+    );
+  }
+
+  if (channel && now?.hlsUrl) {
+    return (
+      <View style={styles.container}>
+        <TVPlayer
+          key={programme}
+          hlsUrl={now.hlsUrl}
+          mode="vod"
+          title={now.title}
+          subtitle={channel.name}
+          startAt={joined.current.at}
+          hint={surfHint}
+          onRemoteKey={surf}
+          onEnded={() => setTick((n) => n + 1)}
+          header={header}
+        />
+        {pinned}
+      </View>
+    );
+  }
+
   if (!channel?.hls_output_url || channel.status !== "active") {
     return (
       <View style={styles.center}>
@@ -142,25 +232,12 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
         mode="live"
         title={now?.title ?? channel.current_show ?? channel.name}
         subtitle={channel.name}
-        hint={lineup.current.length > 1 ? "\u25B2 \u25BC  Change channel" : undefined}
+        hint={surfHint}
         onRemoteKey={surf}
-        header={
-          <View style={styles.chip}>
-            {channel.number ? <Text style={styles.chipNumber}>{channel.number}</Text> : null}
-            <Text style={styles.chipName}>{channel.name}</Text>
-          </View>
-        }
+        header={header}
       />
 
-      {product && (
-        <View style={styles.product}>
-          <Text style={styles.productLabel}>FEATURED</Text>
-          <Text style={styles.productTitle} numberOfLines={2}>
-            {product.title}
-          </Text>
-          <Text style={styles.productPrice}>${(product.price / 100).toFixed(2)}</Text>
-        </View>
-      )}
+      {pinned}
     </View>
   );
 }
@@ -202,4 +279,6 @@ const styles = StyleSheet.create({
   productLabel: { color: COLORS.textMuted, fontSize: 13, fontWeight: "800", letterSpacing: 2 },
   productTitle: { color: COLORS.white, fontSize: 22, marginTop: 4 },
   productPrice: { color: COLORS.accent, fontSize: 24, fontWeight: "700", marginTop: 4 },
+  productQr: { marginTop: 12, alignItems: "flex-start", gap: 6 },
+  productScan: { color: COLORS.textSecondary, fontSize: 16 },
 });

@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import type { StackScreenProps } from "@react-navigation/stack";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 import { TVPlayer } from "../components/TVPlayer";
+import { YouTubeTVPlayer } from "../components/YouTubeTVPlayer";
 import { api } from "../lib/api";
 import { COLORS } from "../lib/constants";
 import { episodeLabel, type FeedItem } from "../lib/types";
@@ -39,8 +40,8 @@ export function TransitScreen({ route }: Props) {
       );
       nextOffset.current = d.nextOffset;
       setName(d.channel?.name ?? "Transit TV");
-      // The TV plays HLS only; YouTube-hosted videos are skipped.
-      const fresh = (d.items ?? []).filter((i) => i.hls_url);
+      // Files play natively, YouTube-hosted videos in YouTube's player.
+      const fresh = (d.items ?? []).filter((i) => i.hls_url || i.youtube_video_id);
       setItems((prev) => {
         const seen = new Set(prev.map((i) => i.id));
         return [...prev, ...fresh.filter((i) => !seen.has(i.id))];
@@ -112,7 +113,7 @@ export function TransitScreen({ route }: Props) {
   }
 
   const item = items[index];
-  if (!item?.hls_url) {
+  if (!item || (!item.hls_url && !item.youtube_video_id)) {
     return (
       <View style={styles.center}>
         <Text style={styles.title}>{name}</Text>
@@ -128,9 +129,25 @@ export function TransitScreen({ route }: Props) {
     ? [item.show_title, ep].filter(Boolean).join(" · ")
     : (item.from_channel_name ?? undefined);
 
+  const hint = "\u25B2 \u25BC  Previous / Next   \u00B7   Select  Play / Pause";
+  if (!item.hls_url && item.youtube_video_id) {
+    return (
+      <YouTubeTVPlayer
+        key={item.id}
+        youtubeVideoId={item.youtube_video_id}
+        mode="vod"
+        title={item.title}
+        subtitle={subtitle ?? name}
+        hint={hint}
+        onRemoteKey={onRemoteKey}
+        onEnded={onEnded}
+      />
+    );
+  }
+
   return (
     <TVPlayer
-      hlsUrl={item.hls_url}
+      hlsUrl={item.hls_url!}
       mode="vod"
       title={item.title}
       subtitle={subtitle}

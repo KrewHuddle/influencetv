@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import { COLORS, SAFE } from "../lib/constants";
 import {
   formatDuration,
+  type Channel,
   type ShowSummary,
   type VideoSummary,
 } from "../lib/types";
@@ -17,17 +18,26 @@ type Props = StackScreenProps<RootStackParamList, "Browse">;
 const SORTS = [
   { key: "new", label: "New" },
   { key: "trending", label: "Trending" },
-  { key: "popular", label: "Most Watched" },
   { key: "shows", label: "Shows" },
-] as const;
-type SortKey = (typeof SORTS)[number]["key"];
+];
+/** A sort, "shows", or `ch:<slug>` for one channel's videos (On Demand by channel). */
+type SortKey = string;
 
 const PAGE_SIZE = 24;
 const COLUMNS = 4;
 const SHOW_COLUMNS = 6;
 
-export function BrowseScreen({ navigation }: Props) {
-  const [sort, setSort] = useState<SortKey>("new");
+export function BrowseScreen({ navigation, route }: Props) {
+  const startChannel = route.params?.channel;
+  const [sort, setSort] = useState<SortKey>(startChannel ? `ch:${startChannel}` : "new");
+  const [channels, setChannels] = useState<Channel[]>([]);
+
+  useEffect(() => {
+    api
+      .get<{ channels: Channel[] }>("/api/channels")
+      .then((d) => setChannels((d.channels ?? []).filter((c) => !c.is_feed)))
+      .catch(() => undefined);
+  }, []);
   const [videos, setVideos] = useState<VideoSummary[]>([]);
   const [shows, setShows] = useState<ShowSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,8 +51,11 @@ export function BrowseScreen({ navigation }: Props) {
     async (sortKey: SortKey, pageNo: number, gen: number) => {
       busy.current = true;
       try {
+        const query = sortKey.startsWith("ch:")
+          ? `channel=${encodeURIComponent(sortKey.slice(3))}&sort=new`
+          : `sort=${sortKey}`;
         const d = await api.get<{ items: VideoSummary[] }>(
-          `/api/browse?sort=${sortKey}&page=${pageNo}&limit=${PAGE_SIZE}&playable=native`,
+          `/api/browse?${query}&page=${pageNo}&limit=${PAGE_SIZE}`,
         );
         if (gen !== generation.current) return;
         const items = d.items ?? [];
@@ -91,12 +104,12 @@ export function BrowseScreen({ navigation }: Props) {
       <View style={styles.header}>
         <Text style={styles.title}>On Demand</Text>
         <View style={styles.sorts}>
-          {SORTS.map((s) => (
+          {[...SORTS, ...channels.map((c) => ({ key: `ch:${c.slug}`, label: c.name }))].map((s) => (
             <Button
               key={s.key}
               label={s.label}
               primary={s.key === sort}
-              hasTVPreferredFocus={s.key === "new"}
+              hasTVPreferredFocus={s.key === (startChannel ? `ch:${startChannel}` : "new")}
               onSelect={() => setSort(s.key)}
             />
           ))}
@@ -168,14 +181,12 @@ export function BrowseScreen({ navigation }: Props) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.black, paddingTop: SAFE.y },
   header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    gap: 16,
     paddingHorizontal: SAFE.x,
     marginBottom: 12,
   },
   title: { color: COLORS.white, fontSize: 40, fontWeight: "800" },
-  sorts: { flexDirection: "row", gap: 12 },
+  sorts: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   grid: {
     paddingHorizontal: SAFE.x,
     paddingBottom: SAFE.y,
