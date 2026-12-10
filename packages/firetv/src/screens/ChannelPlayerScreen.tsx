@@ -34,7 +34,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
     api
       .get<{ channels: Channel[] }>("/api/channels?live=true")
       .then((d) => {
-        lineup.current = (d.channels ?? []).filter((c) => c.hls_output_url);
+        lineup.current = (d.channels ?? []).filter((c) => c.hls_output_url && !c.is_feed);
       })
       .catch(() => undefined);
   }, []);
@@ -50,7 +50,10 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
     api
       .get<{ channel: Channel }>(`/api/channels/slug/${encodeURIComponent(slug)}`)
       .then((d) => {
-        if (!cancelled) setChannel(d.channel);
+        if (cancelled) return;
+        // Transit TV is a feed of short videos, not a stream.
+        if (d.channel?.is_feed) navigation.replace("Transit", { slug: d.channel.slug });
+        else setChannel(d.channel);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -59,7 +62,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, navigation]);
 
   useEffect(() => {
     let cancelled = false;

@@ -15,7 +15,7 @@ type Props = StackScreenProps<RootStackParamList, "VODPlayer">;
 const SAVE_EVERY_SECONDS = 10;
 
 export function VODPlayerScreen({ route, navigation }: Props) {
-  const { videoId } = route.params;
+  const { videoId, queue } = route.params;
   const plan = useAuthStore((s) => s.user?.plan);
   const [video, setVideo] = useState<VideoDetail | null>(null);
   const [startAt, setStartAt] = useState(0);
@@ -65,8 +65,10 @@ export function VODPlayerScreen({ route, navigation }: Props) {
   const onEnded = useCallback(() => {
     latest.current.position = 0;
     void saveResumePosition(videoId, 0);
-    navigation.goBack();
-  }, [navigation, videoId]);
+    // Next episode, if this was played from a show.
+    if (queue?.length) navigation.replace("VODPlayer", { videoId: queue[0], queue: queue.slice(1) });
+    else navigation.goBack();
+  }, [navigation, videoId, queue]);
 
   if (!loaded) {
     return (

@@ -6,7 +6,11 @@ import { Button } from "../components/Button";
 import { MediaCard } from "../components/MediaCard";
 import { api } from "../lib/api";
 import { COLORS, SAFE } from "../lib/constants";
-import { formatDuration, type VideoSummary } from "../lib/types";
+import {
+  formatDuration,
+  type ShowSummary,
+  type VideoSummary,
+} from "../lib/types";
 
 type Props = StackScreenProps<RootStackParamList, "Browse">;
 
@@ -14,15 +18,18 @@ const SORTS = [
   { key: "new", label: "New" },
   { key: "trending", label: "Trending" },
   { key: "popular", label: "Most Watched" },
+  { key: "shows", label: "Shows" },
 ] as const;
 type SortKey = (typeof SORTS)[number]["key"];
 
 const PAGE_SIZE = 24;
 const COLUMNS = 4;
+const SHOW_COLUMNS = 6;
 
 export function BrowseScreen({ navigation }: Props) {
   const [sort, setSort] = useState<SortKey>("new");
   const [videos, setVideos] = useState<VideoSummary[]>([]);
+  const [shows, setShows] = useState<ShowSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const page = useRef(1);
   const done = useRef(false);
@@ -30,36 +37,52 @@ export function BrowseScreen({ navigation }: Props) {
   // Ignore responses from a sort the viewer has already switched away from.
   const generation = useRef(0);
 
-  const loadPage = useCallback(async (sortKey: SortKey, pageNo: number, gen: number) => {
-    busy.current = true;
-    try {
-      const d = await api.get<{ items: VideoSummary[] }>(
-        `/api/browse?sort=${sortKey}&page=${pageNo}&limit=${PAGE_SIZE}&playable=native`
-      );
-      if (gen !== generation.current) return;
-      const items = d.items ?? [];
-      done.current = items.length < PAGE_SIZE;
-      page.current = pageNo;
-      setVideos((prev) => {
-        if (pageNo === 1) return items;
-        const seen = new Set(prev.map((v) => v.id));
-        return [...prev, ...items.filter((v) => !seen.has(v.id))];
-      });
-    } catch {
-      if (gen === generation.current) done.current = true;
-    } finally {
-      if (gen === generation.current) {
-        busy.current = false;
-        setLoading(false);
+  const loadPage = useCallback(
+    async (sortKey: SortKey, pageNo: number, gen: number) => {
+      busy.current = true;
+      try {
+        const d = await api.get<{ items: VideoSummary[] }>(
+          `/api/browse?sort=${sortKey}&page=${pageNo}&limit=${PAGE_SIZE}&playable=native`,
+        );
+        if (gen !== generation.current) return;
+        const items = d.items ?? [];
+        done.current = items.length < PAGE_SIZE;
+        page.current = pageNo;
+        setVideos((prev) => {
+          if (pageNo === 1) return items;
+          const seen = new Set(prev.map((v) => v.id));
+          return [...prev, ...items.filter((v) => !seen.has(v.id))];
+        });
+      } catch {
+        if (gen === generation.current) done.current = true;
+      } finally {
+        if (gen === generation.current) {
+          busy.current = false;
+          setLoading(false);
+        }
       }
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     const gen = ++generation.current;
     done.current = false;
     setLoading(true);
     setVideos([]);
+    if (sort === "shows") {
+      done.current = true;
+      api
+        .get<ShowSummary[]>("/api/shows?limit=100")
+        .then((d) => {
+          if (gen === generation.current) setShows(d ?? []);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (gen === generation.current) setLoading(false);
+        });
+      return;
+    }
     void loadPage(sort, 1, gen);
   }, [sort, loadPage]);
 
@@ -79,34 +102,65 @@ export function BrowseScreen({ navigation }: Props) {
           ))}
         </View>
       </View>
-      <FlatList
-        data={videos}
-        keyExtractor={(v) => v.id}
-        numColumns={COLUMNS}
-        columnWrapperStyle={styles.gridRow}
-        contentContainerStyle={styles.grid}
-        onEndReachedThreshold={0.6}
-        onEndReached={() => {
-          if (!busy.current && !done.current) {
-            void loadPage(sort, page.current + 1, generation.current);
+      {sort === "shows" ? (
+        <FlatList
+          key="shows"
+          data={shows}
+          keyExtractor={(s) => s.id}
+          numColumns={SHOW_COLUMNS}
+          columnWrapperStyle={styles.gridRow}
+          contentContainerStyle={styles.grid}
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              {loading ? "Loading\u2026" : "No shows yet."}
+            </Text>
           }
-        }}
-        ListEmptyComponent={
-          <Text style={styles.empty}>{loading ? "Loading\u2026" : "Nothing to watch here yet."}</Text>
-        }
-        renderItem={({ item }) => (
-          <MediaCard
-            title={item.title}
-            subtitle={item.creator_name ?? "Influence TV"}
-            imageUrl={item.thumbnail_url}
-            badge={item.is_premium ? "premium" : null}
-            corner={formatDuration(item.duration_seconds)}
-            width={424}
-            height={238}
-            onSelect={() => navigation.navigate("VODPlayer", { videoId: item.id })}
-          />
-        )}
-      />
+          renderItem={({ item }) => (
+            <MediaCard
+              title={item.title}
+              subtitle={item.channel_name ?? null}
+              imageUrl={item.image_url}
+              width={274}
+              height={410}
+              onSelect={() => navigation.navigate("Show", { slug: item.slug })}
+            />
+          )}
+        />
+      ) : (
+        <FlatList
+          key="videos"
+          data={videos}
+          keyExtractor={(v) => v.id}
+          numColumns={COLUMNS}
+          columnWrapperStyle={styles.gridRow}
+          contentContainerStyle={styles.grid}
+          onEndReachedThreshold={0.6}
+          onEndReached={() => {
+            if (!busy.current && !done.current) {
+              void loadPage(sort, page.current + 1, generation.current);
+            }
+          }}
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              {loading ? "Loading\u2026" : "Nothing to watch here yet."}
+            </Text>
+          }
+          renderItem={({ item }) => (
+            <MediaCard
+              title={item.title}
+              subtitle={item.creator_name ?? "Influence TV"}
+              imageUrl={item.thumbnail_url}
+              badge={item.is_premium ? "premium" : null}
+              corner={formatDuration(item.duration_seconds)}
+              width={424}
+              height={238}
+              onSelect={() =>
+                navigation.navigate("VODPlayer", { videoId: item.id })
+              }
+            />
+          )}
+        />
+      )}
     </View>
   );
 }
@@ -122,7 +176,12 @@ const styles = StyleSheet.create({
   },
   title: { color: COLORS.white, fontSize: 40, fontWeight: "800" },
   sorts: { flexDirection: "row", gap: 12 },
-  grid: { paddingHorizontal: SAFE.x, paddingBottom: SAFE.y, paddingTop: 12, gap: 24 },
+  grid: {
+    paddingHorizontal: SAFE.x,
+    paddingBottom: SAFE.y,
+    paddingTop: 12,
+    gap: 24,
+  },
   gridRow: { gap: 24 },
   empty: { color: COLORS.textMuted, fontSize: 22 },
 });
