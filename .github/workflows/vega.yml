@@ -38,7 +38,7 @@ jobs:
       - run: vega -v
 
       - name: Generate starter project (reference only)
-        if: ${{ inputs.scaffold }}
+        if: ${{ inputs.scaffold || hashFiles('packages/vega/package.json') == '' }}
         run: |
           vega project list-templates || true
           vega project generate --help || true
@@ -47,7 +47,7 @@ jobs:
             vega project generate -t helloWorld -n influencetv --packageId com.influencetvnetwork.vega
           find /tmp/scaffold -maxdepth 3 -not -path "*/node_modules*" | head -100
       - uses: actions/upload-artifact@v4
-        if: ${{ inputs.scaffold }}
+        if: ${{ inputs.scaffold || hashFiles('packages/vega/package.json') == '' }}
         with:
           name: vega-scaffold
           path: /tmp/scaffold
