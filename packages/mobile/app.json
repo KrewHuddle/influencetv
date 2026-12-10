@@ -66,6 +66,12 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "owner": "trburns7",
+    "extra": {
+      "eas": {
+        "projectId": "ae0b6bf1-cc67-43aa-91f0-59f60d52d9f1"
+      }
     }
   }
 }
