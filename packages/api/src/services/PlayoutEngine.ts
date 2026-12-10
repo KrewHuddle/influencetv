@@ -121,24 +121,8 @@ export class PlayoutEngine {
           // Channel Plus (and network channels) fill gaps with videos, so they
           // are on 24/7; Channel Pro holds the "be right back" card instead.
           if (untilNext > GAP_FILLER_THRESHOLD && (await fillsGaps(this.channelId).catch(() => true))) {
-            const filler = await this.pickFiller();
-            if (filler) {
-              // Play the whole video, or up to the next scheduled program if
-              // that comes first, so an unscheduled channel runs as a
-              // continuous shuffle instead of five-minute pieces.
-              const length = (filler.duration_seconds ?? 300) * 1000;
-              filler.end_time = new Date(Math.min(nextStartMs ?? Infinity, Date.now() + length + 2000));
-              // If something gets scheduled for right now while it plays, cut to it.
-              const guard = setInterval(() => {
-                void this.currentScheduleItem()
-                  .then((due) => { if (due) this.currentProcess?.kill("SIGTERM"); })
-                  .catch(() => undefined);
-              }, 15_000);
-              try {
-                await this.playItem(filler, true);
-              } finally {
-                clearInterval(guard);
-              }
+            // If something gets scheduled for right now while it plays, cut to it.
+            if (await this.playFiller(nextStartMs ?? Infinity, async () => Boolean(await this.currentScheduleItem()))) {
               continue;
             }
           }
@@ -237,11 +221,47 @@ export class PlayoutEngine {
     return null;
   }
 
+  /**
+   * Play one filler video, whole or up to `untilMs`, whichever comes first.
+   * `shouldCut` is checked every 15s; when it says so the video is cut short.
+   * Returns false when there is no filler to play.
+   */
+  private async playFiller(untilMs: number, shouldCut: () => Promise<boolean>): Promise<boolean> {
+    const filler = await this.pickFiller();
+    if (!filler) return false;
+    // The whole video, so an unscheduled channel runs as a continuous shuffle
+    // instead of five-minute pieces.
+    const length = (filler.duration_seconds ?? 300) * 1000;
+    filler.end_time = new Date(Math.min(untilMs, Date.now() + length + 2000));
+    const guard = setInterval(() => {
+      void shouldCut()
+        .then((cut) => { if (cut) this.currentProcess?.kill("SIGTERM"); })
+        .catch(() => undefined);
+    }, 15_000);
+    try {
+      await this.playItem(filler, true);
+    } finally {
+      clearInterval(guard);
+    }
+    return true;
+  }
+
   private async playItem(item: ScheduleItem, isFiller = false): Promise<void> {
     const src = this.sourceFor(item);
     if (!item.video_id || !src) {
-      // Broken/missing asset — slate through the item (capped so we re-check
-      // in case the asset becomes available mid-slot).
+      // No file to stream: a YouTube title (the website plays it from YouTube
+      // at the right moment) or a broken asset. TV apps watch this stream, so
+      // channels that fill gaps play filler through the slot rather than
+      // holding the "be right back" card. Cut away when the slot changes.
+      const endMs = new Date(item.end_time).getTime();
+      if (
+        (await fillsGaps(this.channelId).catch(() => true)) &&
+        (await this.playFiller(endMs, async () => (await this.currentScheduleItem())?.id !== item.id))
+      ) {
+        return;
+      }
+      // Otherwise slate through the item (capped so we re-check in case the
+      // asset becomes available mid-slot).
       await this.playSlate(
         Math.min(new Date(item.end_time).getTime(), Date.now() + 5 * 60_000)
       );
