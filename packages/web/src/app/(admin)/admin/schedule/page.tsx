@@ -64,6 +64,7 @@ export default function AdminSchedulePage() {
   const [fEnd, setFEnd] = useState("");
   const [fLoop, setFLoop] = useState(true);
   const [fShuffle, setFShuffle] = useState(false);
+  const [fReplace, setFReplace] = useState(false);
   const [fAdEvery, setFAdEvery] = useState("0");
   const [busyFill, setBusyFill] = useState(false);
 
@@ -82,6 +83,7 @@ export default function AdminSchedulePage() {
         loop: fLoop,
         shuffle: fShuffle,
         adBreakEveryMinutes: Number(fAdEvery),
+        replace: fReplace,
       });
       const d = r.data?.data ?? {};
       toast({
@@ -308,6 +310,9 @@ export default function AdminSchedulePage() {
             </label>
             <label className="flex cursor-pointer items-center gap-2 text-sm text-itv-text">
               <input type="checkbox" checked={fShuffle} onChange={(e) => setFShuffle(e.target.checked)} className="accent-[var(--itv-accent)]" /> Shuffle
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-itv-text" title="Take out programs in this window that haven't started yet (live shows stay), then fill it">
+              <input type="checkbox" checked={fReplace} onChange={(e) => setFReplace(e.target.checked)} className="accent-[var(--itv-accent)]" /> Replace what&apos;s there
             </label>
           </div>
         </div>
