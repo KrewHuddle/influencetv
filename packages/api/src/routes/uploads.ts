@@ -14,6 +14,9 @@ import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
 import {
   createMultipartUpload,
   completeMultipartUpload,
+  startSizedMultipart,
+  abortMultipartUpload,
+  MAX_VIDEO_BYTES,
 } from "../utils/s3";
 import type { AuthedRequest } from "../types";
 
@@ -23,7 +26,7 @@ const VIDEO_MIME = [
   "video/x-msvideo",
   "video/x-matroska",
 ];
-const MAX_BYTES = 50 * 1024 * 1024 * 1024; // 50GB
+const MAX_BYTES = MAX_VIDEO_BYTES; // 10 GB
 
 const uploadDirect = multer({
   storage: multerS3({
@@ -60,6 +63,73 @@ async function assertCanReplace(videoId: string, userId: string, role: string): 
 }
 const creatorRoles = requireRole("creator", "channel_manager", "super_admin");
 
+/**
+ * A video file is now in the uploads bucket at `key`: either swap it in for a
+ * YouTube title, or create the video, then queue the transcode.
+ */
+async function registerUpload(
+  key: string,
+  originalName: string,
+  fields: Record<string, string>,
+  user: { id: string; role: string }
+): Promise<{ videoId: string; status: string }> {
+  // Replacing a YouTube title with its original file: same video, new source.
+  const replaceId = fields.replaceVideoId;
+  if (replaceId) {
+    await assertCanReplace(replaceId, user.id, user.role);
+    await query(
+      `UPDATE videos SET s3_original_key = $2, replacing_since = NOW(), replace_error = NULL, updated_at = NOW()
+       WHERE id = $1`,
+      [replaceId, key]
+    );
+    await enqueueTranscode({ videoId: replaceId, s3OriginalKey: key, userId: user.id, replace: true });
+    return { videoId: replaceId, status: "replacing" };
+  }
+
+  // Optional metadata (bulk uploader sends the full set).
+  const VIDEO_TYPES = ["episode", "movie", "clip", "live_recording"];
+  const RATINGS = ["G", "PG", "PG-13", "TV-14", "TV-MA"];
+  const b = fields;
+  const type = VIDEO_TYPES.includes(b.type) ? b.type : "episode";
+  const rating = RATINGS.includes(b.rating) ? b.rating : "PG";
+  const description = b.description?.slice(0, 5000) || null;
+  const genre = b.genre?.slice(0, 100) || null;
+  const tags = b.tags
+    ? b.tags
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .slice(0, 20)
+    : null;
+  const isPremium = b.isPremium === "true";
+
+  const { rows } = await query<{ id: string }>(
+    `INSERT INTO videos
+       (creator_id, title, description, type, rating, genre, tags, is_premium,
+        status, s3_original_key)
+     VALUES ($1,$2,$3,$4::video_type,$5::content_rating,$6,$7,$8,'uploading',$9)
+     RETURNING id`,
+    [
+      user.id,
+      (b.title as string) || originalName,
+      description,
+      type,
+      rating,
+      genre,
+      tags,
+      isPremium,
+      key,
+    ]
+  );
+  const videoId = rows[0].id;
+  await enqueueTranscode({
+    videoId,
+    s3OriginalKey: key,
+    userId: user.id,
+  });
+  return { videoId, status: "uploading" };
+}
+
 // ─────────── POST /video (direct upload, ≤ multipart threshold) ───────────
 router.post(
   "/video",
@@ -68,64 +138,66 @@ router.post(
   uploadDirect.single("video"),
   asyncHandler(async (req: AuthedRequest, res) => {
     const file = req.file as (Express.Multer.File & { key: string }) | undefined;
-    if (!file) throw badRequest("No video file (mp4/mov/avi/mkv, ≤50GB)");
+    if (!file) throw badRequest("No video file (mp4/mov/avi/mkv, up to 10 GB)");
 
-    // Replacing a YouTube title with its original file: same video, new source.
-    const replaceId = (req.body as Record<string, string> | undefined)?.replaceVideoId;
-    if (replaceId) {
-      await assertCanReplace(replaceId, req.user!.id, req.user!.role);
-      await query(
-        `UPDATE videos SET s3_original_key = $2, replacing_since = NOW(), replace_error = NULL, updated_at = NOW()
-         WHERE id = $1`,
-        [replaceId, file.key]
-      );
-      await enqueueTranscode({ videoId: replaceId, s3OriginalKey: file.key, userId: req.user!.id, replace: true });
-      ok(res, { videoId: replaceId, status: "replacing" }, 201);
-      return;
+    const out = await registerUpload(file.key, file.originalname, (req.body ?? {}) as Record<string, string>, req.user!);
+    ok(res, out, 201);
+  })
+);
+
+// ─────────── Browser → Spaces multipart (big files, up to 10 GB) ───────────
+// 1. POST /multipart/start  → part URLs; the browser PUTs each part to Spaces.
+// 2. POST /multipart/complete → joins the parts and registers the video.
+// 3. POST /multipart/abort   → drops an unfinished upload.
+const ownsKey = (key: unknown, userId: string): key is string =>
+  typeof key === "string" && key.startsWith(`${userId}/`) && /^[0-9a-f-]+\/[0-9a-f-]{36}\.mp4$/i.test(key);
+
+router.post(
+  "/multipart/start",
+  authenticate,
+  creatorRoles,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const { contentType, size } = (req.body ?? {}) as { contentType?: string; size?: number };
+    if (!contentType || !VIDEO_MIME.includes(contentType)) throw badRequest("Unsupported video type (mp4, mov, avi, mkv)");
+    if (typeof size !== "number" || !Number.isFinite(size) || size <= 0) throw badRequest("File size required");
+    if (size > MAX_BYTES) throw badRequest("Videos can be up to 10 GB", "TOO_LARGE");
+    if (req.body?.replaceVideoId) await assertCanReplace(String(req.body.replaceVideoId), req.user!.id, req.user!.role);
+    const key = `${req.user!.id}/${crypto.randomUUID()}.mp4`;
+    const { uploadId, partSize, parts } = await startSizedMultipart(buckets.uploads, key, contentType, size);
+    ok(res, { key, uploadId, partSize, parts });
+  })
+);
+
+router.post(
+  "/multipart/complete",
+  authenticate,
+  creatorRoles,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const parts = b.parts as Array<{ ETag: string; PartNumber: number }> | undefined;
+    if (!ownsKey(b.key, req.user!.id)) throw forbidden("Not your upload");
+    if (typeof b.uploadId !== "string" || !Array.isArray(parts) || !parts.length) {
+      throw badRequest("uploadId and parts required");
     }
+    await completeMultipartUpload(buckets.uploads, b.key, b.uploadId, parts);
+    const fields: Record<string, string> = {};
+    for (const k of ["replaceVideoId", "title", "description", "genre", "tags", "type", "rating", "isPremium"]) {
+      if (typeof b[k] === "string") fields[k] = b[k] as string;
+    }
+    const out = await registerUpload(b.key, typeof b.filename === "string" ? b.filename : "video.mp4", fields, req.user!);
+    ok(res, out, 201);
+  })
+);
 
-    // Optional metadata (bulk uploader sends the full set).
-    const VIDEO_TYPES = ["episode", "movie", "clip", "live_recording"];
-    const RATINGS = ["G", "PG", "PG-13", "TV-14", "TV-MA"];
-    const b = (req.body ?? {}) as Record<string, string>;
-    const type = VIDEO_TYPES.includes(b.type) ? b.type : "episode";
-    const rating = RATINGS.includes(b.rating) ? b.rating : "PG";
-    const description = b.description?.slice(0, 5000) || null;
-    const genre = b.genre?.slice(0, 100) || null;
-    const tags = b.tags
-      ? b.tags
-          .split(",")
-          .map((t) => t.trim())
-          .filter(Boolean)
-          .slice(0, 20)
-      : null;
-    const isPremium = b.isPremium === "true";
-
-    const { rows } = await query<{ id: string }>(
-      `INSERT INTO videos
-         (creator_id, title, description, type, rating, genre, tags, is_premium,
-          status, s3_original_key)
-       VALUES ($1,$2,$3,$4::video_type,$5::content_rating,$6,$7,$8,'uploading',$9)
-       RETURNING id`,
-      [
-        req.user!.id,
-        (b.title as string) || file.originalname,
-        description,
-        type,
-        rating,
-        genre,
-        tags,
-        isPremium,
-        file.key,
-      ]
-    );
-    const videoId = rows[0].id;
-    await enqueueTranscode({
-      videoId,
-      s3OriginalKey: file.key,
-      userId: req.user!.id,
-    });
-    ok(res, { videoId, status: "uploading" }, 201);
+router.post(
+  "/multipart/abort",
+  authenticate,
+  creatorRoles,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const { key, uploadId } = (req.body ?? {}) as { key?: unknown; uploadId?: unknown };
+    if (!ownsKey(key, req.user!.id) || typeof uploadId !== "string") throw badRequest("Unknown upload");
+    await abortMultipartUpload(buckets.uploads, key, uploadId).catch(() => undefined);
+    ok(res, { aborted: true });
   })
 );
 

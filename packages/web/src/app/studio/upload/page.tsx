@@ -2,7 +2,7 @@
 import { useCallback, useRef, useState } from "react";
 import { AxiosError } from "axios";
 import { X, RotateCcw, CheckCircle2, FileVideo } from "lucide-react";
-import { api } from "@/lib/api";
+import { MAX_VIDEO_BYTES, uploadVideo } from "@/lib/videoUpload";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -15,7 +15,7 @@ const ACCEPTED_TYPES = [
   "video/x-matroska",
 ];
 const ACCEPT_ATTR = ACCEPTED_TYPES.join(",");
-const MAX_BYTES = 4 * 1024 * 1024 * 1024; // 4 GB
+const MAX_BYTES = MAX_VIDEO_BYTES; // 10 GB
 const CONCURRENCY = 2; // parallel uploads
 
 const VIDEO_TYPES = ["episode", "movie", "clip", "live_recording"] as const;
@@ -73,7 +73,7 @@ export default function UploadPage() {
         continue;
       }
       if (f.size > MAX_BYTES) {
-        rejected.push(`${f.name} — over 4 GB`);
+        rejected.push(`${f.name} — over 10 GB`);
         continue;
       }
       fresh.push({
@@ -95,32 +95,28 @@ export default function UploadPage() {
 
   const uploadOne = async (item: QueueItem): Promise<void> => {
     patch(item.id, { status: "uploading", progress: 0, error: undefined });
-    const form = new FormData();
-    form.append("video", item.file);
-    form.append("title", item.title || item.file.name);
-    if (item.description) form.append("description", item.description);
-    if (item.genre) form.append("genre", item.genre);
-    if (item.tags) form.append("tags", item.tags);
-    form.append("type", item.type);
-    form.append("rating", item.rating);
     try {
-      await api.post("/api/uploads/video", form, {
-        headers: { "Content-Type": "multipart/form-data" },
-        // Big files take minutes — the global 10s axios timeout would abort
-        // the upload mid-stream. No timeout; the server enforces limits.
-        timeout: 0,
-        onUploadProgress: (e) =>
-          patch(item.id, {
-            progress: Math.round((e.loaded / (e.total ?? 1)) * 100),
-          }),
-      });
+      await uploadVideo(
+        item.file,
+        {
+          title: item.title || item.file.name,
+          description: item.description || undefined,
+          genre: item.genre || undefined,
+          tags: item.tags || undefined,
+          type: item.type,
+          rating: item.rating,
+        },
+        (progress) => patch(item.id, { progress })
+      );
       patch(item.id, { status: "done", progress: 100 });
     } catch (err) {
       const detail =
         err instanceof AxiosError
           ? (err.response?.data as { error?: { message?: string } } | undefined)
               ?.error?.message
-          : undefined;
+          : err instanceof Error
+            ? err.message
+            : undefined;
       patch(item.id, {
         status: "failed",
         error: detail ?? "Upload failed — check your connection.",
@@ -197,7 +193,7 @@ export default function UploadPage() {
           }}
         />
         <span>
-          Drop or select videos (MP4/MOV/MKV/AVI · up to 4 GB each ·
+          Drop or select videos (MP4/MOV/MKV/AVI · up to 10 GB each ·
           multi-select supported)
         </span>
       </label>

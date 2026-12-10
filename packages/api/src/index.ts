@@ -6,6 +6,8 @@ import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import { allowedOrigins, env } from "./config/env";
+import { buckets } from "./config/storage";
+import { ensureUploadCors } from "./utils/s3";
 import { assertDbConnection, isDbConnected } from "./config/database";
 import { isRedisConnected } from "./config/redis";
 import { requestLogger } from "./middleware/requestLogger";
@@ -144,6 +146,14 @@ async function bootstrap(): Promise<void> {
   server.listen(env.PORT, () => {
     logger.info({ port: env.PORT, env: env.NODE_ENV }, "Apex API listening");
   });
+
+  // Big video uploads go from the browser straight to Spaces in parts.
+  if (env.NODE_ENV !== "test" && buckets.uploads) {
+    const origins = allowedOrigins.filter((o) => o.startsWith("http"));
+    ensureUploadCors(buckets.uploads, origins).catch((err) =>
+      logger.warn({ err }, "Could not set CORS on the uploads bucket; large uploads from the browser will fail")
+    );
+  }
 
   // Synthetic playout monitoring — runs here (API droplet) so it observes the
   // streaming droplet from outside. MONITOR_DISABLED=true to opt out.

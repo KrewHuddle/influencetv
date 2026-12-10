@@ -1,5 +1,9 @@
 import {
+  AbortMultipartUploadCommand,
   CreateMultipartUploadCommand,
+  GetBucketCorsCommand,
+  PutBucketCorsCommand,
+  type CORSRule,
   CompleteMultipartUploadCommand,
   UploadPartCommand,
   GetObjectCommand,
@@ -62,6 +66,74 @@ export async function createMultipartUpload(
     parts.push({ partNumber: n, url });
   }
   return { uploadId, parts };
+}
+
+/** Largest video a creator can upload. */
+export const MAX_VIDEO_BYTES = 10 * 1024 ** 3; // 10 GB
+const MIN_PART = 64 * 1024 ** 2; // 64 MB
+const PART_URL_TTL = 12 * 3600; // a 10 GB upload on a slow line can take hours
+
+/** Part size and count for a browser upload straight to Spaces. */
+export function planParts(size: number): { partSize: number; partCount: number } {
+  const partSize = Math.max(MIN_PART, Math.ceil(size / 9000));
+  return { partSize, partCount: Math.max(1, Math.ceil(size / partSize)) };
+}
+
+/** Start a multipart upload sized for `size` bytes and presign every part. */
+export async function startSizedMultipart(
+  bucket: string,
+  key: string,
+  contentType: string,
+  size: number
+): Promise<{ uploadId: string; partSize: number; parts: PresignedPart[] }> {
+  const { partSize, partCount } = planParts(size);
+  const created = await spacesClient.send(
+    new CreateMultipartUploadCommand({ Bucket: bucket, Key: key, ContentType: contentType })
+  );
+  const uploadId = created.UploadId!;
+  const parts = await Promise.all(
+    Array.from({ length: partCount }, async (_, i) => ({
+      partNumber: i + 1,
+      url: await getSignedUrl(
+        spacesClient,
+        new UploadPartCommand({ Bucket: bucket, Key: key, UploadId: uploadId, PartNumber: i + 1 }),
+        { expiresIn: PART_URL_TTL }
+      ),
+    }))
+  );
+  return { uploadId, partSize, parts };
+}
+
+export async function abortMultipartUpload(bucket: string, key: string, uploadId: string): Promise<void> {
+  await spacesClient.send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: key, UploadId: uploadId }));
+}
+
+/**
+ * Let browsers PUT upload parts straight to the uploads bucket from our
+ * sites and read each part's ETag. Adds the rule once; keeps any others.
+ */
+export async function ensureUploadCors(bucket: string, origins: string[]): Promise<void> {
+  let rules: CORSRule[] = [];
+  try {
+    rules = (await spacesClient.send(new GetBucketCorsCommand({ Bucket: bucket }))).CORSRules ?? [];
+  } catch {
+    rules = []; // no CORS set yet
+  }
+  const has = rules.some(
+    (r) =>
+      r.AllowedMethods?.includes("PUT") &&
+      r.ExposeHeaders?.some((h) => h.toLowerCase() === "etag") &&
+      origins.every((o) => r.AllowedOrigins?.includes(o))
+  );
+  if (has) return;
+  rules.push({
+    AllowedOrigins: origins,
+    AllowedMethods: ["PUT"],
+    AllowedHeaders: ["*"],
+    ExposeHeaders: ["ETag"],
+    MaxAgeSeconds: 3600,
+  });
+  await spacesClient.send(new PutBucketCorsCommand({ Bucket: bucket, CORSConfiguration: { CORSRules: rules } }));
 }
 
 export async function completeMultipartUpload(
