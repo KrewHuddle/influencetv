@@ -1,5 +1,5 @@
 import { Router, type Router as ExpressRouter } from "express";
-import { timingSafeEqual } from "crypto";
+import { randomBytes, timingSafeEqual } from "crypto";
 import { z } from "zod";
 import { query } from "../config/database";
 import { env } from "../config/env";
@@ -392,11 +392,30 @@ function sameSecret(given: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/**
+ * The password RevenueCat sends in its Authorization header. REVENUECAT_WEBHOOK_AUTH
+ * wins when set; otherwise the server makes one once and keeps it in
+ * network_settings, and a super admin copies it from Admin → Transit TV.
+ */
+async function revenueCatSecret(create: boolean): Promise<string | null> {
+  if (env.REVENUECAT_WEBHOOK_AUTH) return env.REVENUECAT_WEBHOOK_AUTH;
+  const found = await query<{ value: string }>("SELECT value FROM network_settings WHERE key = 'revenuecat_webhook_auth'");
+  if (found.rows[0]) return found.rows[0].value;
+  if (!create) return null;
+  const fresh = randomBytes(32).toString("base64url");
+  await query(
+    `INSERT INTO network_settings (key, value, updated_at) VALUES ('revenuecat_webhook_auth', $1, NOW())
+     ON CONFLICT (key) DO NOTHING`,
+    [fresh]
+  );
+  return revenueCatSecret(false);
+}
+
 // POST /api/transit/revenuecat — App Store and Google Play purchases.
 router.post(
   "/revenuecat",
   asyncHandler(async (req, res) => {
-    const expected = env.REVENUECAT_WEBHOOK_AUTH;
+    const expected = await revenueCatSecret(false);
     if (!expected) throw badRequest("In-app purchases are not set up yet", "RC_DISABLED");
     if (!sameSecret(req.headers.authorization ?? "", expected)) throw unauthorized();
     const event = (req.body as { event?: RevenueCatEvent })?.event;
@@ -508,6 +527,22 @@ admin.patch(
     );
     if (!rows[0]) throw notFound("Show not found");
     ok(res, rows[0]);
+  })
+);
+
+// GET /api/transit/admin/store-setup — what to paste into RevenueCat's webhook
+// settings. Super admins only; makes the webhook password the first time.
+admin.get(
+  "/store-setup",
+  requireRole("super_admin"),
+  asyncHandler(async (_req, res) => {
+    const authorization = await revenueCatSecret(true);
+    res.setHeader("Cache-Control", "no-store");
+    ok(res, {
+      webhookUrl: "https://app.influencetvnetwork.com/api/transit/revenuecat",
+      authorization,
+      fromEnv: !!env.REVENUECAT_WEBHOOK_AUTH,
+    });
   })
 );
 

@@ -62,7 +62,7 @@ const errMsg = (e: unknown) =>
   (e as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message ?? "Something went wrong";
 
 export default function AdminTransitPage() {
-  const [tab, setTab] = useState<"shows" | "money" | "coins">("shows");
+  const [tab, setTab] = useState<"shows" | "money" | "coins" | "setup">("shows");
   return (
     <div className="px-6 py-6">
       <h1 className="font-display text-2xl">Transit TV</h1>
@@ -72,17 +72,17 @@ export default function AdminTransitPage() {
         channel&apos;s Shows tab as usual.
       </p>
       <div className="mt-5 flex gap-2 border-b border-itv-border">
-        {(["shows", "money", "coins"] as const).map((t) => (
+        {(["shows", "money", "coins", "setup"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
             className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${tab === t ? "border-itv-text text-itv-text" : "border-transparent text-itv-muted hover:text-itv-text"}`}
           >
-            {t === "shows" ? "Shows in the app" : t === "money" ? "Money" : "Coins"}
+            {t === "shows" ? "Shows in the app" : t === "money" ? "Money" : t === "coins" ? "Coins" : "Store setup"}
           </button>
         ))}
       </div>
-      <div className="mt-5">{tab === "shows" ? <Shows /> : tab === "money" ? <Money /> : <Coins />}</div>
+      <div className="mt-5">{tab === "shows" ? <Shows /> : tab === "money" ? <Money /> : tab === "coins" ? <Coins /> : <StoreSetup />}</div>
     </div>
   );
 }
@@ -386,5 +386,71 @@ function Coins() {
         {!data?.length && <p className="mt-2 text-sm text-itv-muted">No coin activity yet.</p>}
       </section>
     </div>
+  );
+}
+
+interface StoreSetupData {
+  webhookUrl: string;
+  authorization: string;
+  fromEnv: boolean;
+}
+
+// What to paste into RevenueCat → Integrations → Webhooks. The password stays
+// hidden until a super admin asks for it, and is copied straight to the clipboard.
+function StoreSetup() {
+  const [data, setData] = useState<StoreSetupData | null>(null);
+  const [shown, setShown] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const load = async (): Promise<StoreSetupData | null> => {
+    if (data) return data;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const d = (await api.get("/api/transit/admin/store-setup")).data.data as StoreSetupData;
+      setData(d);
+      return d;
+    } catch (e) {
+      setMsg(errMsg(e));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copy = async (what: "url" | "auth") => {
+    const d = await load();
+    if (!d) return;
+    await navigator.clipboard.writeText(what === "url" ? d.webhookUrl : d.authorization);
+    setMsg(what === "url" ? "Webhook URL copied." : "Password copied. Paste it into RevenueCat's Authorization header field.");
+  };
+
+  return (
+    <section className="max-w-2xl rounded-lg border border-itv-border bg-itv-surface p-4">
+      <h2 className="text-sm font-semibold">RevenueCat webhook</h2>
+      <p className="mt-1 text-xs text-itv-muted">
+        In RevenueCat, open the Transit TV project → Integrations → Webhooks → Add webhook. Paste the URL below, and paste the
+        password into the Authorization header field. App Store and Google Play purchases then reach Transit TV.
+      </p>
+      <div className="mt-4 space-y-3">
+        <div>
+          <span className={lbl}>Webhook URL</span>
+          <div className="flex gap-2">
+            <input className={field} readOnly value="https://app.influencetvnetwork.com/api/transit/revenuecat" />
+            <Button size="sm" variant="subtle" onClick={() => copy("url")}>Copy</Button>
+          </div>
+        </div>
+        <div>
+          <span className={lbl}>Authorization header (password)</span>
+          <div className="flex gap-2">
+            <input className={field} readOnly type={shown ? "text" : "password"} value={data?.authorization ?? "••••••••••••••••"} />
+            <Button size="sm" variant="subtle" isLoading={busy} onClick={async () => { if (await load()) setShown((v) => !v); }}>{shown ? "Hide" : "Show"}</Button>
+            <Button size="sm" onClick={() => copy("auth")}>Copy</Button>
+          </div>
+          {data?.fromEnv && <p className="mt-1 text-xs text-itv-muted">This one comes from the server&apos;s settings file.</p>}
+        </div>
+        {msg && <p className="text-xs text-itv-muted">{msg}</p>}
+      </div>
+    </section>
   );
 }
