@@ -41,7 +41,8 @@ jobs:
           ssh root@${{ steps.t.outputs.host }} 'bash -s' <<'SCRIPT'
           set -e
           export DEBIAN_FRONTEND=noninteractive
-          while fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 5; done
+          cloud-init status --wait >/dev/null 2>&1 || true
+          while pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null || pgrep -f unattended-upgr >/dev/null; do sleep 5; done
           apt-get update -qq
           apt-get install -y -qq ffmpeg git curl ca-certificates >/dev/null
           if ! command -v node >/dev/null; then
