@@ -1,0 +1,15 @@
+import express from "express";
+import cookieParser from "cookie-parser";
+import transit from "./routes/transit";
+import auth from "./routes/auth";
+import users from "./routes/users";
+import { errorHandler } from "./middleware/errorHandler";
+const app = express();
+app.use(cookieParser());
+app.use(express.json());
+app.use("/art", express.static("/tmp/smoke/art"));
+app.use("/api/auth", auth);
+app.use("/api/users", users);
+app.use("/api/transit", transit);
+app.use(errorHandler);
+app.listen(3999, () => console.log("up"));
