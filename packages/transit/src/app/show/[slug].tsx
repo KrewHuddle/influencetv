@@ -4,11 +4,11 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Image } from "expo-image";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Paywall } from "@/components/Paywall";
-import { Button, Coin, Loading, Message, Scrim, Tag, text } from "@/components/ui";
+import { Button, Coin, Loading, Message, Poster, Scrim, Shelf, Tag, text } from "@/components/ui";
 import { api } from "@/lib/api";
 import { C, F, PAD, R } from "@/lib/theme";
 import type { Episode, ShowPage } from "@/lib/types";
-import { useProgress } from "@/store/progress";
+import { useMyList, useProgress } from "@/store/progress";
 
 /** A show: what it's about, where you are, and every episode as a numbered tile. */
 export default function Show() {
@@ -18,6 +18,9 @@ export default function Show() {
   const [page, setPage] = useState<ShowPage | null>(null);
   const [error, setError] = useState(false);
   const [locked, setLocked] = useState<Episode | null>(null);
+  const [all, setAll] = useState(false);
+  const saved2 = useMyList((s) => s.shows.some((x) => x.slug === slug));
+  const toggleList = useMyList((s) => s.toggle);
 
   const load = useCallback(async () => {
     try {
@@ -43,8 +46,9 @@ export default function Show() {
   const { show, episodes } = page;
   const resumeAt = saved ? episodes.find((e) => e.id === saved.episodeId) : null;
   const start = resumeAt ?? episodes[0];
-  const cols = 5;
-  const tile = Math.floor((width - PAD * 2 - 8 * (cols - 1)) / cols);
+  const cols = 3;
+  const tile = Math.floor((width - PAD * 2 - 10 * (cols - 1)) / cols);
+  const shown = all ? episodes : episodes.slice(0, 12);
   const open = (e: Episode) => (e.locked ? setLocked(e) : router.push({ pathname: "/play/[id]", params: { id: e.id } }));
 
   return (
@@ -71,39 +75,62 @@ export default function Show() {
               onPress={() => open(start)}
             />
           ) : null}
+          <Button
+            kind="quiet"
+            icon={saved2 ? "checkmark" : "add"}
+            label={saved2 ? "In My List" : "My List"}
+            onPress={() => toggleList({ slug: show.slug, title: show.title, image: show.poster_url ?? show.image_url })}
+          />
+          {show.tags?.length ? (
+            <View style={styles.tags}>
+              {show.tags.map((t) => (
+                <Pressable key={t} onPress={() => router.push({ pathname: "/browse", params: { tag: t } })} style={styles.tagChip} accessibilityRole="button">
+                  <Text style={styles.tagText}>{t}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
           {show.description ? <Text style={[text.body, { color: C.muted }]}>{show.description}</Text> : null}
 
           <Text style={[text.overline, { marginTop: 8 }]}>EPISODES</Text>
           <View style={styles.grid}>
-            {episodes.map((e) => {
+            {shown.map((e) => {
               const current = saved?.episodeId === e.id;
               return (
                 <Pressable
                   key={e.id}
                   onPress={() => open(e)}
-                  style={({ pressed }) => [
-                    styles.tile,
-                    { width: tile, height: tile },
-                    current && { borderColor: C.amber },
-                    pressed && { opacity: 0.75 },
-                  ]}
+                  style={({ pressed }) => [styles.card, { width: tile }, current && { borderColor: C.amber }, pressed && { opacity: 0.75 }]}
                   accessibilityRole="button"
                   accessibilityLabel={`Episode ${e.episode_index}${e.locked ? `, locked, ${e.coin_price} coins` : ""}`}
                 >
-                  <Text style={[styles.num, e.locked && { color: C.muted }]}>{e.episode_index}</Text>
-                  {e.locked ? (
-                    <View style={styles.corner}>
-                      <Ionicons name="lock-closed" size={11} color={C.muted} />
-                    </View>
-                  ) : current ? (
-                    <View style={styles.corner}>
-                      <Ionicons name="play" size={11} color={C.amber} />
-                    </View>
-                  ) : null}
+                  <View style={{ width: "100%", aspectRatio: 3 / 4, backgroundColor: C.bg }}>
+                    {e.thumbnail_url ? (
+                      <Image source={e.thumbnail_url} style={[StyleSheet.absoluteFill, e.locked && { opacity: 0.45 }]} contentFit="cover" />
+                    ) : null}
+                    {e.locked ? (
+                      <View style={styles.lock}>
+                        <Ionicons name="lock-closed" size={12} color={C.ink} />
+                      </View>
+                    ) : current ? (
+                      <View style={styles.lock}>
+                        <Ionicons name="play" size={12} color={C.amber} />
+                      </View>
+                    ) : null}
+                  </View>
+                  <View style={{ padding: 8 }}>
+                    <Text style={[styles.ep, current && { color: C.amber }]}>EP.{e.episode_index}</Text>
+                    <Text style={text.caption} numberOfLines={1}>
+                      {e.locked ? `${e.coin_price} coins` : e.duration_seconds ? `${Math.max(1, Math.round(e.duration_seconds / 60))} min` : " "}
+                    </Text>
+                  </View>
                 </Pressable>
               );
             })}
           </View>
+          {!all && episodes.length > 12 ? (
+            <Button kind="quiet" label={`View more (${episodes.length - 12} episodes)`} onPress={() => setAll(true)} />
+          ) : null}
           {show.free_episodes !== null ? (
             <View style={styles.note}>
               <Coin size={14} />
@@ -111,6 +138,20 @@ export default function Show() {
             </View>
           ) : null}
         </View>
+        <Shelf
+          title="More like this"
+          data={page.recommended ?? []}
+          keyOf={(r) => r.id}
+          render={(r) => (
+            <Poster
+              width={120}
+              title={r.title}
+              image={r.image_url}
+              category={r.category}
+              onPress={() => router.push({ pathname: "/show/[slug]", params: { slug: r.slug } })}
+            />
+          )}
+        />
       </ScrollView>
       {locked ? (
         <Paywall
@@ -133,9 +174,12 @@ export default function Show() {
 }
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  tile: { borderRadius: R.md, backgroundColor: C.raised, borderWidth: 1, borderColor: C.line, alignItems: "center", justifyContent: "center" },
-  num: { fontFamily: F.title, fontSize: 18, color: C.ink },
-  corner: { position: "absolute", top: 6, right: 6 },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  card: { borderRadius: R.md, backgroundColor: C.raised, borderWidth: 1, borderColor: C.line, overflow: "hidden" },
+  lock: { position: "absolute", top: 6, right: 6, width: 22, height: 22, borderRadius: 11, backgroundColor: C.scrim, alignItems: "center", justifyContent: "center" },
+  ep: { fontFamily: F.bold, fontSize: 14, color: C.ink },
+  tags: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  tagChip: { borderWidth: 1, borderColor: C.line, borderRadius: R.pill, paddingHorizontal: 12, paddingVertical: 5 },
+  tagText: { fontFamily: F.medium, fontSize: 13, color: C.muted },
   note: { flexDirection: "row", alignItems: "center", gap: 8 },
 });

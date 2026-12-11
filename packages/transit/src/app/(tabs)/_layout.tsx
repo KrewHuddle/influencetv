@@ -24,6 +24,14 @@ export default function TabsLayout() {
         options={{ title: "Discover", tabBarIcon: ({ color, focused }) => <Ionicons name={focused ? "compass" : "compass-outline"} size={22} color={color as string} /> }}
       />
       <Tabs.Screen
+        name="browse"
+        options={{ title: "Browse", tabBarIcon: ({ color, focused }) => <Ionicons name={focused ? "search" : "search-outline"} size={22} color={color as string} /> }}
+      />
+      <Tabs.Screen
+        name="mylist"
+        options={{ title: "My List", tabBarIcon: ({ color, focused }) => <Ionicons name={focused ? "bookmark" : "bookmark-outline"} size={22} color={color as string} /> }}
+      />
+      <Tabs.Screen
         name="me"
         options={{ title: "Me", tabBarIcon: ({ color, focused }) => <Ionicons name={focused ? "person" : "person-outline"} size={22} color={color as string} /> }}
       />

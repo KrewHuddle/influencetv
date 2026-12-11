@@ -19,12 +19,26 @@ export interface ShowCard {
   free_episodes: number | null;
   coin_price: number;
   featured_rank: number | null;
+  tags: string[];
+  hidden_gem: boolean;
   episode_count: number;
 }
 
 export interface Home {
+  carousel: ShowCard[];
   featured: ShowCard[];
+  mustSees: ShowCard[];
+  trending: ShowCard[];
+  newReleases: ShowCard[];
+  hiddenGems: ShowCard[];
   shelves: Array<{ id: Category; name: string; shows: ShowCard[] }>;
+}
+
+export interface BrowsePage {
+  shows: ShowCard[];
+  page: number;
+  pages: number;
+  total: number;
 }
 
 export interface Episode {
@@ -52,6 +66,7 @@ export interface FeedItem extends Episode {
 export interface ShowPage {
   show: ShowCard;
   episodes: Episode[];
+  recommended: ShowCard[];
 }
 
 export interface EpisodePage {
@@ -70,7 +85,7 @@ export interface CoinPack {
 export interface TransitConfig {
   categories: Array<{ id: Category; name: string }>;
   coinPacks: CoinPack[];
-  pass: Record<"weekly" | "monthly", { name: string; cents: number; storeProductId: string }>;
+  pass: Record<"weekly" | "monthly" | "yearly", { name: string; cents: number; storeProductId: string }>;
   adUnlocksPerDay: number;
   dailyBonusCoins: number;
   webCheckout: boolean;

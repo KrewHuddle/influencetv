@@ -113,7 +113,7 @@ export function Paywall({ visible, videoId, episodeIndex, showTitle, price, onCl
     }
   };
 
-  const getPass = async (plan: "weekly" | "monthly") => {
+  const getPass = async (plan: "weekly" | "monthly" | "yearly") => {
     if (!config) return;
     setBusy(plan);
     try {
@@ -178,9 +178,9 @@ export function Paywall({ visible, videoId, episodeIndex, showTitle, price, onCl
                   <Ionicons name="infinite" size={20} color={C.teal} />
                   <Text style={text.heading}>Transit Pass</Text>
                 </View>
-                <Text style={[text.muted, { marginTop: 4 }]}>Every episode of every show, no ads. Cancel anytime.</Text>
+                <Text style={[text.muted, { marginTop: 4 }]}>Every episode of every show, no ads. Renews automatically; cancel anytime.</Text>
                 <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
-                  {(["weekly", "monthly"] as const).map((plan) => (
+                  {(["weekly", "monthly", "yearly"] as const).map((plan) => (
                     <Pressable
                       key={plan}
                       onPress={() => void getPass(plan)}
@@ -188,9 +188,9 @@ export function Paywall({ visible, videoId, episodeIndex, showTitle, price, onCl
                       style={({ pressed }) => [styles.planBox, pressed && { opacity: 0.8 }]}
                       accessibilityRole="button"
                     >
-                      <Text style={styles.planName}>{plan === "weekly" ? "Weekly" : "Monthly"}</Text>
+                      <Text style={styles.planName}>{plan === "weekly" ? "Week" : plan === "monthly" ? "Month" : "Year"}</Text>
                       <Text style={styles.planPrice}>{prices[config.pass[plan].storeProductId] ?? dollars(config.pass[plan].cents)}</Text>
-                      <Text style={text.caption}>{plan === "weekly" ? "renews each week" : "renews each month"}</Text>
+                      <Text style={text.caption}>{plan === "yearly" ? "best value" : "renews"}</Text>
                     </Pressable>
                   ))}
                 </View>
@@ -241,9 +241,9 @@ const styles = StyleSheet.create({
   handle: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: C.line, marginBottom: 12 },
   head: { flexDirection: "row", alignItems: "flex-start", gap: 12, marginBottom: 16 },
   pass: { borderWidth: 1, borderColor: C.line, borderRadius: R.md, padding: PAD, marginTop: 4 },
-  planBox: { flex: 1, borderWidth: 1, borderColor: C.line, borderRadius: R.md, padding: 12, backgroundColor: C.bg },
+  planBox: { flex: 1, borderWidth: 1, borderColor: C.line, borderRadius: R.md, padding: 10, backgroundColor: C.bg },
   planName: { fontFamily: F.strong, fontSize: 14, color: C.ink },
-  planPrice: { fontFamily: F.title, fontSize: 20, color: C.amber, marginTop: 4 },
+  planPrice: { fontFamily: F.title, fontSize: 17, color: C.amber, marginTop: 4 },
   pack: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderColor: C.line, borderRadius: R.md, padding: 14, backgroundColor: C.bg },
   packCoins: { fontFamily: F.strong, fontSize: 16, color: C.ink },
   packPrice: { fontFamily: F.title, fontSize: 16, color: C.amber },

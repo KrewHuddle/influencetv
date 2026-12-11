@@ -11,8 +11,10 @@ accounts). Brand: deep navy `#0B1020`, electric amber `#FFB020`, teal
 | Screen | What it does |
 | --- | --- |
 | For You (`app/(tabs)/index.tsx`) | Vertical swipe feed: every show's Episode 1, then the free episodes. "Watch the series" opens the binge player. |
-| Discover (`app/(tabs)/discover.tsx`) | Featured hero, Continue watching, Featured, one shelf per category. |
-| Show (`app/show/[slug].tsx`) | Poster, description, Play/Continue, numbered episode grid with locks. |
+| Discover (`app/(tabs)/discover.tsx`) | Featured hero, Continue watching, Must-sees, Trending, New releases, Hidden gems, a shelf per category. |
+| Browse (`app/(tabs)/browse.tsx`) | Search, Most trending, category and tag chips, poster grid. |
+| My List (`app/(tabs)/mylist.tsx`) | Saved shows and history. |
+| Show (`app/show/[slug].tsx`) | Poster, tags, Play/Continue, My List, EP cards with thumbnails and locks, View more, More like this. |
 | Player (`app/play/[id].tsx`) | A show's episodes one per screen; each rolls into the next; a locked one opens the paywall. |
 | Paywall (`components/Paywall.tsx`) | Unlock with coins, watch a rewarded ad (5 a day), or get the Transit Pass. |
 | Coins & Pass (`app/wallet.tsx`) | Coin packs, Transit Pass, restore purchases. |
@@ -35,7 +37,7 @@ coin price and featured order. Prices and coin packs live in
    - Consumables: `transittv.coins.300`, `transittv.coins.600`,
      `transittv.coins.1200`, `transittv.coins.2500`
    - Auto-renewing subscriptions (one group): `transittv.pass.weekly`,
-     `transittv.pass.monthly`
+     `transittv.pass.monthly`, `transittv.pass.yearly`
 3. **RevenueCat.** Create a project with the iOS and Android apps, add the
    products, and put the two public SDK keys in `app.json` →
    `extra.revenueCatAppleKey` / `extra.revenueCatGoogleKey`. Add a webhook

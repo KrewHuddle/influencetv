@@ -45,7 +45,7 @@ export default function Discover() {
   if (!home) return <Loading />;
 
   const posterW = Math.min(150, Math.round((width - PAD * 2 - 24) / 2.6));
-  const hero = home.featured[0];
+  const hero = (home.carousel ?? home.featured)[0];
   const resume = continueWatching(shows);
 
   return (
@@ -82,21 +82,17 @@ export default function Discover() {
         )}
       />
 
-      <Shelf
-        title="Featured"
-        data={home.featured.slice(1)}
-        keyOf={(s) => s.id}
-        render={(s) => <ShowPoster show={s} width={posterW} />}
-      />
+      <Shelf title="Must-sees" data={home.mustSees.slice(1)} keyOf={(s) => s.id} render={(s) => <ShowPoster show={s} width={posterW} />} />
+      <Shelf title="Trending" data={home.trending} keyOf={(s) => s.id} render={(s) => <ShowPoster show={s} width={posterW} />} />
+      <Shelf title="New releases" data={home.newReleases} keyOf={(s) => s.id} render={(s) => <ShowPoster show={s} width={posterW} />} />
+      <Shelf title="Hidden gems" data={home.hiddenGems} keyOf={(s) => s.id} render={(s) => <ShowPoster show={s} width={posterW} />} />
 
       {home.shelves.map((shelf) => (
         <View key={shelf.id}>
           <Shelf title={shelf.name} data={shelf.shows} keyOf={(s) => s.id} render={(s) => <ShowPoster show={s} width={posterW} />} />
-          {shelf.shows.length >= 6 ? (
-            <Pressable onPress={() => router.push({ pathname: "/category/[id]", params: { id: shelf.id } })} style={styles.more}>
-              <Text style={styles.moreText}>See all {shelf.name.toLowerCase()} ›</Text>
-            </Pressable>
-          ) : null}
+          <Pressable onPress={() => router.push({ pathname: "/browse", params: { category: shelf.id } })} style={styles.more}>
+            <Text style={styles.moreText}>More {shelf.name.toLowerCase()} ›</Text>
+          </Pressable>
         </View>
       ))}
     </ScrollView>

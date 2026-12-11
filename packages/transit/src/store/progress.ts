@@ -43,3 +43,29 @@ export const useProgress = create<ProgressState>()(
 
 export const continueWatching = (shows: Record<string, ShowProgress>) =>
   Object.values(shows).sort((a, b) => b.updatedAt - a.updatedAt);
+
+// My List: shows saved to watch later, kept on this phone.
+export interface SavedShow {
+  slug: string;
+  title: string;
+  image: string | null;
+  at: number;
+}
+
+interface ListState {
+  shows: SavedShow[];
+  toggle: (s: Omit<SavedShow, "at">) => void;
+}
+
+export const useMyList = create<ListState>()(
+  persist(
+    (set) => ({
+      shows: [],
+      toggle: (s) =>
+        set((st) => ({
+          shows: st.shows.some((x) => x.slug === s.slug) ? st.shows.filter((x) => x.slug !== s.slug) : [{ ...s, at: Date.now() }, ...st.shows],
+        })),
+    }),
+    { name: "transit.mylist", storage: createJSONStorage(() => AsyncStorage) }
+  )
+);

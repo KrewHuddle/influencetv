@@ -72,6 +72,8 @@ export default function Play() {
       setPaywall(e);
       return;
     }
+    // Counts toward Trending.
+    void api.post("/api/transit/views", { videoId: e.id }).catch(() => undefined);
     if (show && e.episode_index) {
       saveProgress({
         showSlug: show.slug,

@@ -77,7 +77,7 @@ export default function WalletScreen() {
           <>
             <Text style={text.muted}>Every episode of every show, no ads. Renews automatically; cancel anytime in your {Platform.OS === "ios" ? "Apple ID" : Platform.OS === "android" ? "Google Play" : "account"} settings.</Text>
             {config
-              ? (["weekly", "monthly"] as const).map((plan) => (
+              ? (["weekly", "monthly", "yearly"] as const).map((plan) => (
                   <Pressable
                     key={plan}
                     disabled={!!busy || !purchasesAvailable()}
@@ -87,9 +87,9 @@ export default function WalletScreen() {
                     style={({ pressed }) => [styles.item, pressed && { opacity: 0.8 }]}
                     accessibilityRole="button"
                   >
-                    <Text style={styles.itemName}>{plan === "weekly" ? "Weekly" : "Monthly"}</Text>
+                    <Text style={styles.itemName}>{plan === "weekly" ? "Weekly" : plan === "monthly" ? "Monthly" : "Yearly · best value"}</Text>
                     <Text style={styles.itemPrice}>
-                      {busy === plan ? "…" : `${prices[config.pass[plan].storeProductId] ?? dollars(config.pass[plan].cents)} / ${plan === "weekly" ? "week" : "month"}`}
+                      {busy === plan ? "…" : `${prices[config.pass[plan].storeProductId] ?? dollars(config.pass[plan].cents)} / ${plan === "weekly" ? "week" : plan === "monthly" ? "month" : "year"}`}
                     </Text>
                   </Pressable>
                 ))
