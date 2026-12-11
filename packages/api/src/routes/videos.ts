@@ -1,6 +1,7 @@
 import { Router, type Router as ExpressRouter } from "express";
 import { query, transaction } from "../config/database";
-import { authenticate, authenticateOrKey } from "../middleware/auth";
+import { authenticate, authenticateOrKey, optionalAuth } from "../middleware/auth";
+import { lockedFor } from "../services/transit";
 import { artUpload, imageFromRequest, storeArt } from "../services/artStorage";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
@@ -178,7 +179,8 @@ async function episodeInfo(videoId: string) {
 
 router.get(
   "/:videoId",
-  asyncHandler(async (req, res) => {
+  optionalAuth,
+  asyncHandler(async (req: AuthedRequest, res) => {
     const { rows } = await query(
       `SELECT v.id, v.title, v.description, v.hls_url, v.thumbnail_url,
               v.duration_seconds, v.view_count, v.like_count, v.genre, v.type,
@@ -194,6 +196,14 @@ router.get(
     const video = rows[0];
     if (!video) throw notFound("Video not found");
     video.episode = await episodeInfo(req.params.videoId);
+    // A Transit TV episode past the show's free ones: no stream until unlocked.
+    const gate = (await lockedFor(req.user?.id ?? null, [video.id])).get(video.id);
+    video.locked = !!gate;
+    video.coin_price = gate?.coinPrice ?? null;
+    if (gate) {
+      video.hls_url = null;
+      video.youtube_video_id = null;
+    }
     // Fire-and-forget view count bump (never blocks the response).
     void query("UPDATE videos SET view_count = view_count + 1 WHERE id = $1", [
       req.params.videoId,

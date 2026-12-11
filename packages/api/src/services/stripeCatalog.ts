@@ -22,7 +22,7 @@ async function loadAll(): Promise<void> {
       currency: "usd",
       unit_amount: item.cents,
       lookup_key: item.lookupKey,
-      ...(item.monthly ? { recurring: { interval: "month" as const } } : {}),
+      ...(item.interval || item.monthly ? { recurring: { interval: item.interval ?? ("month" as const) } } : {}),
     });
     cache.set(item.lookupKey, price.id);
   }

@@ -83,7 +83,7 @@ export const WHITELABEL = {
 } as const;
 
 /** Every recurring or fixed price the site needs in Stripe, by lookup key. */
-export const CATALOG: Array<{ lookupKey: string; product: string; cents: number; monthly: boolean }> = [
+export const CATALOG: Array<{ lookupKey: string; product: string; cents: number; monthly: boolean; interval?: "week" | "month" }> = [
   { lookupKey: "channel_pro_monthly", product: "Influence TV Channel Pro", cents: 9900, monthly: true },
   { lookupKey: "channel_plus_monthly", product: "Influence TV Channel Plus", cents: 24900, monthly: true },
   { lookupKey: "sponsor_show_monthly", product: "Show Sponsorship", cents: 50000, monthly: true },
@@ -92,4 +92,46 @@ export const CATALOG: Array<{ lookupKey: string; product: string; cents: number;
   { lookupKey: "whitelabel_embed_monthly", product: "Influence TV Embed", cents: 29900, monthly: true },
   { lookupKey: "whitelabel_apps_monthly", product: "Influence TV Branded Apps", cents: 79900, monthly: true },
   { lookupKey: "whitelabel_apps_setup", product: "Influence TV Branded Apps Setup", cents: 250000, monthly: false },
+  { lookupKey: "transit_pass_weekly", product: "Transit Pass (weekly)", cents: 499, monthly: false, interval: "week" },
+  { lookupKey: "transit_pass_monthly", product: "Transit Pass (monthly)", cents: 1499, monthly: true },
 ];
+
+// ── Transit TV app ──────────────────────────────────────────────────────────
+// Coins unlock episodes past a show's free ones; the Transit Pass unlocks
+// everything with no ads. In the phone apps these are sold through Apple and
+// Google (their product ids below, set up the same in App Store Connect,
+// Google Play and RevenueCat); on the web through Stripe.
+export type TransitCategory = "drama" | "motivation" | "business" | "cooking" | "faith";
+export type TransitPassPlan = "weekly" | "monthly";
+
+export const TRANSIT = {
+  categories: [
+    { id: "drama", name: "Inspiring dramas" },
+    { id: "motivation", name: "Motivation" },
+    { id: "business", name: "Business in 5" },
+    { id: "cooking", name: "Quick kitchen" },
+    { id: "faith", name: "Daily faith" },
+  ] as Array<{ id: TransitCategory; name: string }>,
+  coinPacks: [
+    { id: "coins_300", coins: 300, bonus: 0, cents: 299, storeProductId: "transittv.coins.300" },
+    { id: "coins_600", coins: 600, bonus: 60, cents: 599, storeProductId: "transittv.coins.600" },
+    { id: "coins_1200", coins: 1200, bonus: 200, cents: 1199, storeProductId: "transittv.coins.1200" },
+    { id: "coins_2500", coins: 2500, bonus: 600, cents: 2499, storeProductId: "transittv.coins.2500" },
+  ],
+  pass: {
+    weekly: { name: "Transit Pass — weekly", cents: 499, lookupKey: "transit_pass_weekly", storeProductId: "transittv.pass.weekly" },
+    monthly: { name: "Transit Pass — monthly", cents: 1499, lookupKey: "transit_pass_monthly", storeProductId: "transittv.pass.monthly" },
+  } as Record<TransitPassPlan, { name: string; cents: number; lookupKey: string; storeProductId: string }>,
+  /** New dramas: this many free episodes and this price per episode after. */
+  defaultFreeEpisodes: 6,
+  defaultCoinPrice: 40,
+  /** Episodes a viewer can unlock by watching an ad, per day. */
+  adUnlocksPerDay: 5,
+  /** Coins for opening the app once a day while signed in. */
+  dailyBonusCoins: 10,
+} as const;
+
+export const coinPackById = (id: string) => TRANSIT.coinPacks.find((p) => p.id === id);
+export const coinPackByStoreId = (id: string) => TRANSIT.coinPacks.find((p) => p.storeProductId === id);
+export const passPlanByStoreId = (id: string): TransitPassPlan | null =>
+  (Object.entries(TRANSIT.pass) as Array<[TransitPassPlan, { storeProductId: string }]>).find(([, p]) => p.storeProductId === id)?.[0] ?? null;

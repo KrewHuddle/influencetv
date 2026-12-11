@@ -8,6 +8,9 @@ import { loadPlaylists, positionTitle } from "../services/playlists";
 import { positionAt, slotsBetween } from "../services/playlistClock";
 import { publicChannel } from "../services/channelStatus";
 import { SPOTLIGHT_SQL } from "../services/planLimits";
+import { optionalAuth } from "../middleware/auth";
+import { hideLocked } from "../services/transit";
+import type { AuthedRequest } from "../types";
 
 /** Playlist channels have no schedule rows: fill "on now" from their clock. */
 async function withPlaylistNow<T extends { id: string; mode?: string; current_show?: string | null }>(rows: T[]): Promise<T[]> {
@@ -136,7 +139,8 @@ router.get(
 // a show's episodes together and in order.
 router.get(
   "/slug/:slug/feed",
-  asyncHandler(async (req, res) => {
+  optionalAuth,
+  asyncHandler(async (req: AuthedRequest, res) => {
     const limit = Math.min(30, Math.max(1, Number(req.query.limit) || 12));
     const offset = Math.max(0, Number(req.query.offset) || 0);
     const ch = await query<{ id: string; name: string; slug: string; description: string | null }>(
@@ -163,7 +167,8 @@ router.get(
     );
     ok(res, {
       channel: ch.rows[0],
-      items: rows.slice(0, limit),
+      // Transit TV episodes past a show's free ones play only once unlocked.
+      items: await hideLocked(req.user?.id ?? null, rows.slice(0, limit) as Array<{ id: string; hls_url: string | null }>),
       nextOffset: rows.length > limit ? offset + limit : null,
     });
   })

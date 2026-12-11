@@ -53,6 +53,12 @@ const envSchema = z.object({
   STRIPE_PREMIUM_PRICE_ID: z.string().optional(),
   STRIPE_ULTRA_PRICE_ID: z.string().optional(),
 
+  // Transit TV app. RevenueCat sends App Store / Google Play purchases to
+  // /api/transit/revenuecat with this value as its Authorization header.
+  REVENUECAT_WEBHOOK_AUTH: z.string().optional(),
+  // Where web checkouts for coins and the Transit Pass come back to.
+  TRANSIT_SITE_URL: z.string().default("https://gettransittv.com"),
+
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   GOOGLE_REDIRECT_URI: z

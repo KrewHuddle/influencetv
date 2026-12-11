@@ -18,6 +18,7 @@ import { sendEmail, welcomeEmail } from "../config/email";
 import { estimateStripeFee, PLATFORM_FEE } from "../config/stripe";
 import { getIo, rooms } from "../sockets";
 import { markAdInvoice } from "../services/adBilling";
+import { handleTransitCheckout, syncStripePass } from "../services/transitBilling";
 
 const router: ExpressRouter = Router();
 
@@ -98,6 +99,8 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
       const session = event.data.object as Stripe.Checkout.Session;
       // Channel plans and Advertise-page orders.
       if (await handleBillingCheckout(session)) break;
+      // Transit TV coins and the Transit Pass.
+      if (await handleTransitCheckout(session)) break;
       if (session.mode !== "subscription" || !session.subscription) break;
       const sub = await stripe.subscriptions.retrieve(session.subscription as string);
       // Patron checkouts carry creatorId/tierId/fanId; plan checkouts carry userId/plan.
@@ -144,6 +147,8 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
         await recordPatronEarning(sub, invoice);
         break;
       }
+      // A Transit Pass renewed; the invoice is still logged for the viewer below.
+      if (sub.metadata.kind === "transit_pass") await syncStripePass(sub);
       const userId = sub.metadata.userId;
       if (userId) {
         await query(
@@ -190,6 +195,10 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
 
     case "customer.subscription.updated": {
       const sub = event.data.object as Stripe.Subscription;
+      if (sub.metadata.kind === "transit_pass") {
+        await syncStripePass(sub);
+        break;
+      }
       if (sub.metadata.kind === "channel_embed") {
         await syncEmbed(sub);
         break;
@@ -214,6 +223,11 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
 
     case "customer.subscription.deleted": {
       const sub = event.data.object as Stripe.Subscription;
+      // Before the viewer-plan branch below, which would reset the viewer's plan.
+      if (sub.metadata.kind === "transit_pass") {
+        await syncStripePass(sub, true);
+        break;
+      }
       if (sub.metadata.kind === "channel_embed") {
         await syncEmbed(sub, true);
         break;
