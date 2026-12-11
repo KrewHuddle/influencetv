@@ -1,0 +1,16 @@
+name: Submit Android build to Play internal testing
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_id:
+        type: string
+        required: true
+
+jobs:
+  submit_android:
+    type: submit
+    params:
+      platform: android
+      build_id: ${{ inputs.build_id }}
+      profile: production
