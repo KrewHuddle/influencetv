@@ -422,8 +422,14 @@ export class PlayoutEngine {
 
     for (const sel of selections) {
       if (!this.isRunning || Date.now() >= endMs) break;
-      if (!sel.s3OriginalKey) continue;
-      const p = await this.downloadVOD(sel.creativeVideoId, sel.s3OriginalKey);
+      // Ads air from the permanent playout copy; the raw upload is only kept 24h.
+      const src = sel.s3MezzanineKey
+        ? { key: sel.s3MezzanineKey, bucket: buckets.assets }
+        : sel.s3OriginalKey
+          ? { key: sel.s3OriginalKey, bucket: buckets.uploads }
+          : null;
+      if (!src) continue;
+      const p = await this.downloadVOD(sel.creativeVideoId, src.key, src.bucket);
       await this.streamFile(p, 0, endMs, item.id);
     }
   }
