@@ -230,7 +230,7 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
     const thumbnailUrl = cdnUrl(thumbKey); // assets served via same CDN prefix
     await query(
       `UPDATE videos SET status='ready', hls_url=$1, s3_hls_key=$2,
-         thumbnail_url = CASE WHEN $8 THEN COALESCE(thumbnail_url, $3) ELSE $3 END,
+         thumbnail_url = CASE WHEN $8 OR thumbnail_custom THEN COALESCE(thumbnail_url, $3) ELSE $3 END,
          duration_seconds=$4, s3_mezzanine_key=$5,
          is_vertical=$7, rejection_reason=NULL,
          published_at=COALESCE(published_at, NOW())
