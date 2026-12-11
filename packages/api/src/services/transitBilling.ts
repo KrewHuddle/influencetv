@@ -40,7 +40,7 @@ export async function handleTransitCheckout(session: Stripe.Checkout.Session): P
 export async function syncStripePass(sub: Stripe.Subscription, deleted = false): Promise<void> {
   const userId = sub.metadata.userId;
   const plan = sub.metadata.plan as TransitPassPlan | undefined;
-  if (!userId || (plan !== "weekly" && plan !== "monthly")) return;
+  if (!userId || (plan !== "weekly" && plan !== "monthly" && plan !== "yearly")) return;
   if (deleted || !LIVE_STRIPE.has(sub.status)) {
     await endPass("stripe", sub.id, deleted ? "canceled" : sub.status);
     return;

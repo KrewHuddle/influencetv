@@ -41,7 +41,7 @@ const IN_APP = `s.transit_category IS NOT NULL AND s.status = 'published'
   AND EXISTS (SELECT 1 FROM videos v WHERE v.show_id = s.id AND v.status = 'ready')`;
 
 const SHOW_CARD = `s.id, s.slug, s.title, s.description, s.transit_category AS category, s.poster_url, s.banner_url,
-  s.free_episodes, s.coin_price, s.featured_rank, s.updated_at,
+  s.free_episodes, s.coin_price, s.featured_rank, s.tags, s.hidden_gem, s.updated_at,
   (SELECT COUNT(*)::int FROM videos v WHERE v.show_id = s.id AND v.status = 'ready') AS episode_count,
   COALESCE(s.poster_url, (SELECT v.thumbnail_url FROM videos v LEFT JOIN show_seasons se ON se.id = v.season_id
      WHERE v.show_id = s.id AND v.status = 'ready' ORDER BY ${EPISODE_ORDER} LIMIT 1)) AS image_url`;
@@ -61,20 +61,102 @@ router.get(
   })
 );
 
-// GET /api/transit/home — the featured row and one shelf per category.
+// Views in the last 7 days, for Trending.
+const TRENDING = `COALESCE((SELECT SUM(tv.views) FROM transit_show_views tv
+  WHERE tv.show_id = s.id AND tv.day > CURRENT_DATE - 7), 0)::int`;
+// When the newest episode came out, for New.
+const LATEST = `(SELECT MAX(COALESCE(v.published_at, v.created_at)) FROM videos v WHERE v.show_id = s.id AND v.status = 'ready')`;
+
+// GET /api/transit/home — the carousel, then Must-sees, Trending, New,
+// Hidden Gems, and one shelf per category.
 router.get(
   "/home",
   asyncHandler(async (_req, res) => {
-    const { rows } = await query<{ category: string; featured_rank: number | null }>(
-      `SELECT ${SHOW_CARD} FROM shows s WHERE ${IN_APP}
-        ORDER BY s.featured_rank NULLS LAST, s.updated_at DESC LIMIT 300`
+    const { rows } = await query<{ category: string; featured_rank: number | null; hidden_gem: boolean; trending: number; latest: string }>(
+      `SELECT ${SHOW_CARD}, ${TRENDING} AS trending, ${LATEST} AS latest FROM shows s WHERE ${IN_APP}
+        ORDER BY s.featured_rank NULLS LAST, s.updated_at DESC LIMIT 400`
     );
+    const featured = rows.filter((r) => r.featured_rank !== null);
+    const byTrend = [...rows].filter((r) => r.trending > 0).sort((a, b) => b.trending - a.trending);
+    const byNew = [...rows].sort((a, b) => +new Date(b.latest) - +new Date(a.latest));
     ok(res, {
-      featured: rows.filter((r) => r.featured_rank !== null).slice(0, 10),
+      carousel: featured.slice(0, 5),
+      // Kept for older app builds: the carousel and Must-sees together.
+      featured: featured.slice(0, 10),
+      mustSees: featured.slice(0, 20),
+      trending: (byTrend.length ? byTrend : byNew).slice(0, 20),
+      newReleases: byNew.slice(0, 20),
+      hiddenGems: rows.filter((r) => r.hidden_gem).slice(0, 20),
       shelves: TRANSIT.categories
         .map((c) => ({ ...c, shows: rows.filter((r) => r.category === c.id).slice(0, 20) }))
-        .filter((s) => s.shows.length),
+        .filter((sh) => sh.shows.length),
     });
+  })
+);
+
+// GET /api/transit/tags — every tag in use, most-used first (Browse chips).
+router.get(
+  "/tags",
+  asyncHandler(async (_req, res) => {
+    const { rows } = await query(
+      `SELECT t AS tag, COUNT(*)::int AS shows FROM shows s, unnest(s.tags) t
+        WHERE ${IN_APP} GROUP BY t ORDER BY shows DESC, t LIMIT 100`
+    );
+    ok(res, { categories: TRANSIT.categories, tags: rows });
+  })
+);
+
+// GET /api/transit/browse?category=&tag=&sort=popular|new&page= — the poster grid.
+router.get(
+  "/browse",
+  asyncHandler(async (req, res) => {
+    const per = 24;
+    const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
+    const category = typeof req.query.category === "string" && TRANSIT.categories.some((c) => c.id === req.query.category) ? req.query.category : null;
+    const tag = typeof req.query.tag === "string" && req.query.tag.trim() ? req.query.tag.trim().slice(0, 40) : null;
+    const sort = req.query.sort === "new" ? `${LATEST} DESC NULLS LAST` : `${TRENDING} DESC, s.featured_rank NULLS LAST, s.updated_at DESC`;
+    const where = `${IN_APP} AND ($1::text IS NULL OR s.transit_category = $1)
+      AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM unnest(s.tags) t WHERE lower(t) = lower($2)))`;
+    const [list, count] = await Promise.all([
+      query(`SELECT ${SHOW_CARD} FROM shows s WHERE ${where} ORDER BY ${sort} LIMIT ${per} OFFSET $3`, [category, tag, (page - 1) * per]),
+      query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM shows s WHERE ${where}`, [category, tag]),
+    ]);
+    ok(res, { shows: list.rows, page, pages: Math.max(1, Math.ceil(count.rows[0].n / per)), total: count.rows[0].n, category, tag });
+  })
+);
+
+// GET /api/transit/search?q= — shows by title, description or tag.
+router.get(
+  "/search",
+  asyncHandler(async (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 80) : "";
+    if (!q) {
+      const { rows } = await query(`SELECT ${SHOW_CARD} FROM shows s WHERE ${IN_APP} ORDER BY ${TRENDING} DESC, s.updated_at DESC LIMIT 10`);
+      return ok(res, { q, shows: [], trending: rows });
+    }
+    const { rows } = await query(
+      `SELECT ${SHOW_CARD} FROM shows s WHERE ${IN_APP}
+          AND (s.title ILIKE '%' || $1 || '%' OR s.description ILIKE '%' || $1 || '%'
+               OR EXISTS (SELECT 1 FROM unnest(s.tags) t WHERE t ILIKE '%' || $1 || '%'))
+        ORDER BY (s.title ILIKE $1 || '%') DESC, ${TRENDING} DESC LIMIT 40`,
+      [q.replace(/[%_\\]/g, "")]
+    );
+    ok(res, { q, shows: rows, trending: [] });
+  })
+);
+
+// POST /api/transit/views { videoId } — an episode started (counts toward Trending).
+router.post(
+  "/views",
+  validateBody(z.object({ videoId: z.string().uuid() }).strict()),
+  asyncHandler(async (req, res) => {
+    await query(
+      `INSERT INTO transit_show_views (show_id, day, views)
+       SELECT v.show_id, CURRENT_DATE, 1 FROM videos v WHERE v.id = $1 AND v.show_id IS NOT NULL
+       ON CONFLICT (show_id, day) DO UPDATE SET views = transit_show_views.views + 1`,
+      [(req.body as { videoId: string }).videoId]
+    );
+    ok(res, { counted: true });
   })
 );
 
@@ -142,7 +224,15 @@ router.get(
         ORDER BY ${EPISODE_ORDER}`,
       [show.rows[0].id]
     );
-    ok(res, { show: show.rows[0], episodes: await hideLocked(req.user?.id ?? null, eps.rows) });
+    // More like this: same category or a shared tag, most watched first.
+    const rec = await query(
+      `SELECT ${SHOW_CARD} FROM shows s, shows me
+        WHERE me.id = $1 AND s.id <> me.id AND ${IN_APP}
+          AND (s.transit_category = me.transit_category OR s.tags && me.tags)
+        ORDER BY (s.tags && me.tags) DESC, ${TRENDING} DESC LIMIT 10`,
+      [show.rows[0].id]
+    );
+    ok(res, { show: show.rows[0], episodes: await hideLocked(req.user?.id ?? null, eps.rows), recommended: rec.rows });
   })
 );
 
@@ -364,7 +454,7 @@ admin.get(
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const { rows } = await query(
       `SELECT s.id, s.title, s.slug, s.status, s.poster_url, s.transit_category, s.free_episodes, s.coin_price,
-              s.featured_rank, c.name AS channel_name,
+              s.featured_rank, s.tags, s.hidden_gem, c.name AS channel_name,
               (SELECT COUNT(*)::int FROM videos v WHERE v.show_id = s.id AND v.status = 'ready') AS episode_count,
               (SELECT COUNT(*)::int FROM videos v WHERE v.show_id = s.id AND v.status = 'ready' AND v.is_vertical IS NOT TRUE) AS not_vertical
          FROM shows s JOIN channels c ON c.id = s.channel_id
@@ -387,11 +477,16 @@ admin.patch(
       freeEpisodes: z.number().int().min(0).max(500).nullable().optional(),
       coinPrice: z.number().int().min(1).max(1000).optional(),
       featuredRank: z.number().int().min(1).max(999).nullable().optional(),
+      tags: z.array(z.string().trim().min(1).max(30)).max(12).optional(),
+      hiddenGem: z.boolean().optional(),
     }).strict()
   ),
   asyncHandler(async (req, res) => {
     if (!isUuid(req.params.id)) throw notFound("Show not found");
-    const b = req.body as { category?: string | null; freeEpisodes?: number | null; coinPrice?: number; featuredRank?: number | null };
+    const b = req.body as {
+      category?: string | null; freeEpisodes?: number | null; coinPrice?: number; featuredRank?: number | null;
+      tags?: string[]; hiddenGem?: boolean;
+    };
     const sets: string[] = [];
     const vals: unknown[] = [req.params.id];
     const set = (col: string, v: unknown) => {
@@ -402,10 +497,13 @@ admin.patch(
     if (b.freeEpisodes !== undefined) set("free_episodes", b.freeEpisodes);
     if (b.coinPrice !== undefined) set("coin_price", b.coinPrice);
     if (b.featuredRank !== undefined) set("featured_rank", b.featuredRank);
+    // Tags read as typed ("Second Chances"); the same tag twice is kept once.
+    if (b.tags !== undefined) set("tags", [...new Map(b.tags.map((t) => [t.toLowerCase(), t.replace(/\s+/g, " ")])).values()]);
+    if (b.hiddenGem !== undefined) set("hidden_gem", b.hiddenGem);
     if (!sets.length) throw badRequest("Nothing to update");
     const { rows } = await query(
       `UPDATE shows SET ${sets.join(", ")}, updated_at = NOW() WHERE id = $1
-       RETURNING id, title, slug, transit_category, free_episodes, coin_price, featured_rank`,
+       RETURNING id, title, slug, transit_category, free_episodes, coin_price, featured_rank, tags, hidden_gem`,
       vals
     );
     if (!rows[0]) throw notFound("Show not found");

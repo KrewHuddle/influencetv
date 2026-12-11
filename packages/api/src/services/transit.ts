@@ -239,7 +239,7 @@ export async function unlockWithAd(userId: string, videoId: string): Promise<Unl
 
 export interface PassInput {
   userId: string;
-  plan: "weekly" | "monthly";
+  plan: "weekly" | "monthly" | "yearly";
   source: "stripe" | "apple" | "google" | "admin";
   externalId: string;
   status: string;

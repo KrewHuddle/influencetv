@@ -83,7 +83,7 @@ export const WHITELABEL = {
 } as const;
 
 /** Every recurring or fixed price the site needs in Stripe, by lookup key. */
-export const CATALOG: Array<{ lookupKey: string; product: string; cents: number; monthly: boolean; interval?: "week" | "month" }> = [
+export const CATALOG: Array<{ lookupKey: string; product: string; cents: number; monthly: boolean; interval?: "week" | "month" | "year" }> = [
   { lookupKey: "channel_pro_monthly", product: "Influence TV Channel Pro", cents: 9900, monthly: true },
   { lookupKey: "channel_plus_monthly", product: "Influence TV Channel Plus", cents: 24900, monthly: true },
   { lookupKey: "sponsor_show_monthly", product: "Show Sponsorship", cents: 50000, monthly: true },
@@ -94,6 +94,7 @@ export const CATALOG: Array<{ lookupKey: string; product: string; cents: number;
   { lookupKey: "whitelabel_apps_setup", product: "Influence TV Branded Apps Setup", cents: 250000, monthly: false },
   { lookupKey: "transit_pass_weekly", product: "Transit Pass (weekly)", cents: 499, monthly: false, interval: "week" },
   { lookupKey: "transit_pass_monthly", product: "Transit Pass (monthly)", cents: 1499, monthly: true },
+  { lookupKey: "transit_pass_yearly", product: "Transit Pass (yearly)", cents: 7999, monthly: false, interval: "year" },
 ];
 
 // ── Transit TV app ──────────────────────────────────────────────────────────
@@ -102,7 +103,7 @@ export const CATALOG: Array<{ lookupKey: string; product: string; cents: number;
 // Google (their product ids below, set up the same in App Store Connect,
 // Google Play and RevenueCat); on the web through Stripe.
 export type TransitCategory = "drama" | "motivation" | "business" | "cooking" | "faith";
-export type TransitPassPlan = "weekly" | "monthly";
+export type TransitPassPlan = "weekly" | "monthly" | "yearly";
 
 export const TRANSIT = {
   categories: [
@@ -121,6 +122,7 @@ export const TRANSIT = {
   pass: {
     weekly: { name: "Transit Pass — weekly", cents: 499, lookupKey: "transit_pass_weekly", storeProductId: "transittv.pass.weekly" },
     monthly: { name: "Transit Pass — monthly", cents: 1499, lookupKey: "transit_pass_monthly", storeProductId: "transittv.pass.monthly" },
+    yearly: { name: "Transit Pass — yearly", cents: 7999, lookupKey: "transit_pass_yearly", storeProductId: "transittv.pass.yearly" },
   } as Record<TransitPassPlan, { name: string; cents: number; lookupKey: string; storeProductId: string }>,
   /** New dramas: this many free episodes and this price per episode after. */
   defaultFreeEpisodes: 6,

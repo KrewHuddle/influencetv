@@ -21,6 +21,8 @@ interface ShowRow {
   free_episodes: number | null;
   coin_price: number;
   featured_rank: number | null;
+  tags: string[];
+  hidden_gem: boolean;
   channel_name: string;
   episode_count: number;
   not_vertical: number;
@@ -160,6 +162,8 @@ function ShowEditor({ show, data, onSaved }: { show: ShowRow; data: ShowsData; o
   const [free, setFree] = useState(String(show.free_episodes ?? data.defaults.freeEpisodes));
   const [price, setPrice] = useState(String(show.coin_price));
   const [rank, setRank] = useState(show.featured_rank ? String(show.featured_rank) : "");
+  const [tags, setTags] = useState(show.tags.join(", "));
+  const [gem, setGem] = useState(show.hidden_gem);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
 
@@ -172,6 +176,8 @@ function ShowEditor({ show, data, onSaved }: { show: ShowRow; data: ShowsData; o
         freeEpisodes: paid ? Math.max(0, Number(free) || 0) : null,
         coinPrice: Math.min(1000, Math.max(1, Number(price) || data.defaults.coinPrice)),
         featuredRank: rank.trim() ? Math.max(1, Number(rank) || 1) : null,
+        tags: tags.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 12),
+        hiddenGem: gem,
       });
       setSaved(true);
       onSaved();
@@ -202,6 +208,7 @@ function ShowEditor({ show, data, onSaved }: { show: ShowRow; data: ShowsData; o
           {show.status === "draft" && <Badge>Draft: not visible</Badge>}
           {show.not_vertical > 0 && <Badge>{show.not_vertical} not vertical</Badge>}
           {show.featured_rank ? <Badge>Featured #{show.featured_rank}</Badge> : null}
+          {show.hidden_gem ? <Badge>Hidden Gem</Badge> : null}
         </div>
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-5">
@@ -233,6 +240,19 @@ function ShowEditor({ show, data, onSaved }: { show: ShowRow; data: ShowsData; o
           <input className={field} type="number" min={1} max={999} placeholder="Not featured" value={rank} onChange={(e) => setRank(e.target.value)} />
         </label>
       </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+        <label className="block">
+          <span className={lbl}>Tags (comma separated, shown as Browse chips)</span>
+          <input className={field} value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Marriage, Second Chances, Faith Journey" />
+        </label>
+        <label className="flex items-center gap-2 pb-2 text-sm">
+          <input type="checkbox" checked={gem} onChange={(e) => setGem(e.target.checked)} />
+          Hidden Gem
+        </label>
+      </div>
+      <p className="mt-1 text-xs text-itv-muted">
+        Featured spot 1–5 is the home carousel; every featured show is in Must-sees. Trending and New fill themselves.
+      </p>
       <div className="mt-3 flex items-center gap-2">
         <Button size="sm" isLoading={busy} onClick={save}>Save</Button>
         <Button size="sm" variant="ghost" onClick={remove}>Remove from app</Button>
