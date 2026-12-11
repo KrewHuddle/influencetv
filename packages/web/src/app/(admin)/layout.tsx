@@ -16,6 +16,7 @@ const SECTIONS = [
     label: "Content",
     items: [
       { href: "/admin/content", label: "Content Library" },
+      { href: "/admin/transit", label: "Transit TV" },
       { href: "/admin/products", label: "Products" },
       { href: "/admin/dmca", label: "DMCA" },
     ],

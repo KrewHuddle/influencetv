@@ -95,6 +95,12 @@ export async function authenticate(
   }
 }
 
+/** Signed in if a bearer token is sent; otherwise carries on as a signed-out viewer. */
+export function optionalAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
+  if (!req.headers.authorization?.startsWith("Bearer ")) return next();
+  void authenticate(req, res, next);
+}
+
 /** Invalidate the cached user record (call after profile/role/plan changes). */
 export async function clearUserCache(userId: string): Promise<void> {
   await redisClient.del(`user:${userId}`);

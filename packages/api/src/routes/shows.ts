@@ -1,7 +1,8 @@
 import { Router, type Router as ExpressRouter } from "express";
 import { z } from "zod";
 import { query, transaction } from "../config/database";
-import { authenticate } from "../middleware/auth";
+import { authenticate, optionalAuth } from "../middleware/auth";
+import { hideLocked } from "../services/transit";
 import {
   filterToChannelLibrary,
   getChannelAccess,
@@ -354,7 +355,8 @@ router.get(
 // GET /api/shows/:slug — the show page: seasons and their episodes.
 router.get(
   "/:slug",
-  asyncHandler(async (req, res) => {
+  optionalAuth,
+  asyncHandler(async (req: AuthedRequest, res) => {
     const { rows } = await query(
       `SELECT ${SHOW_COLUMNS}, c.name AS channel_name, c.slug AS channel_slug, c.artwork_url AS channel_artwork_url
          FROM shows s JOIN channels c ON c.id = s.channel_id
@@ -363,6 +365,11 @@ router.get(
     );
     if (!rows[0]) throw notFound("Show not found");
     const tree = await showTree(rows[0].id, false);
+    // Transit TV episodes past the free ones keep their art but not their stream.
+    const uid = req.user?.id ?? null;
+    const seasons = await Promise.all(tree.seasons.map(async (s) => ({ ...s, episodes: await hideLocked(uid, s.episodes) })));
+    tree.seasons = seasons;
+    tree.episodes = await hideLocked(uid, tree.episodes);
     ok(res, {
       ...rows[0],
       ...tree,

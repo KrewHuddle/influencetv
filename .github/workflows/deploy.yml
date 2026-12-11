@@ -63,3 +63,14 @@ jobs:
             # Flash-sale worker runs here (transcode moved to the streaming droplet,
             # gated off via RUN_TRANSCODE_IN_MAIN_WORKER=false in .env).
             pm2 restart apex-worker || pm2 start bash --name apex-worker --cwd /root/apex -- -c "pnpm --filter @apex/api worker"
+            # Transit TV website (gettransittv.com), served on :3002 and talking to
+            # the API on this machine.
+            export API_ORIGIN=http://127.0.0.1:3000
+            pnpm --filter @apex/transit-web build
+            pm2 restart apex-transit --update-env || pm2 start "pnpm --filter @apex/transit-web start" --name apex-transit
+            # Its nginx site goes in once the gettransittv.com certificate exists.
+            if [ -d /etc/letsencrypt/live/gettransittv.com ]; then
+              cp infrastructure/nginx/gettransittv.conf /etc/nginx/sites-available/gettransittv.conf
+              ln -sf /etc/nginx/sites-available/gettransittv.conf /etc/nginx/sites-enabled/gettransittv.conf
+              if nginx -t; then systemctl reload nginx; else rm -f /etc/nginx/sites-enabled/gettransittv.conf; fi
+            fi
