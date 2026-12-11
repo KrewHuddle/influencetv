@@ -37,7 +37,7 @@ export async function storePrices(coinIds: string[], passIds: string[]): Promise
     Purchases.getProducts(coinIds, PRODUCT_CATEGORY.NON_SUBSCRIPTION).catch(() => [] as PurchasesStoreProduct[]),
     Purchases.getProducts(passIds, PRODUCT_CATEGORY.SUBSCRIPTION).catch(() => [] as PurchasesStoreProduct[]),
   ]);
-  return Object.fromEntries([...coins, ...subs].map((p) => [p.identifier, p.priceString]));
+  return Object.fromEntries([...coins, ...subs].map((p) => [p.identifier.split(":")[0], p.priceString]));
 }
 
 export class PurchaseCancelled extends Error {}

@@ -135,5 +135,8 @@ export const TRANSIT = {
 
 export const coinPackById = (id: string) => TRANSIT.coinPacks.find((p) => p.id === id);
 export const coinPackByStoreId = (id: string) => TRANSIT.coinPacks.find((p) => p.storeProductId === id);
-export const passPlanByStoreId = (id: string): TransitPassPlan | null =>
-  (Object.entries(TRANSIT.pass) as Array<[TransitPassPlan, { storeProductId: string }]>).find(([, p]) => p.storeProductId === id)?.[0] ?? null;
+/** Google Play reports subscriptions as "productId:basePlanId"; Apple sends the bare id. */
+export const passPlanByStoreId = (id: string): TransitPassPlan | null => {
+  const bare = id.split(":")[0];
+  return (Object.entries(TRANSIT.pass) as Array<[TransitPassPlan, { storeProductId: string }]>).find(([, p]) => p.storeProductId === bare)?.[0] ?? null;
+};
