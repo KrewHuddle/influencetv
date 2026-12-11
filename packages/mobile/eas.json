@@ -19,6 +19,12 @@
       "android": {
         "buildType": "app-bundle"
       }
+    },
+    "simulator": {
+      "ios": {
+        "simulator": true
+      },
+      "distribution": "internal"
     }
   },
   "submit": {
