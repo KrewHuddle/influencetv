@@ -1,0 +1,68 @@
+name: Transcode Boost
+
+# Temporary extra server for converting a big batch of uploads. Runs on pushes
+# to the transcode-boost branch: streaming/boost-target holds "start <ip>" or
+# "stop <ip>". The extra server joins the same transcode queue as the
+# streaming server, so jobs are shared out between them.
+on:
+  push:
+    branches: [transcode-boost]
+
+jobs:
+  boost:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read target
+        id: t
+        run: |
+          read -r action host < streaming/boost-target
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+      - name: SSH key
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/id && chmod 600 ~/.ssh/id
+          printf 'Host *\n  IdentityFile ~/.ssh/id\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n  LogLevel ERROR\n  ServerAliveInterval 30\n' > ~/.ssh/config
+      - name: Wait for the server
+        run: |
+          for i in $(seq 1 40); do ssh -o ConnectTimeout=5 root@${{ steps.t.outputs.host }} true && exit 0; sleep 10; done; exit 1
+      - name: Start
+        if: steps.t.outputs.action == 'start'
+        env:
+          STREAMING: ${{ secrets.DO_STREAMING_DROPLET_IP }}
+        run: |
+          # Same settings as the streaming server's worker (never printed).
+          ssh root@"$STREAMING" 'cat /root/apex/.env' > /tmp/apex.env
+          test -s /tmp/apex.env
+          ssh root@${{ steps.t.outputs.host }} 'mkdir -p /root/apex-env && cat > /root/apex-env/.env && chmod 600 /root/apex-env/.env' < /tmp/apex.env
+          rm -f /tmp/apex.env
+          ssh root@${{ steps.t.outputs.host }} 'bash -s' <<'SCRIPT'
+          set -e
+          export DEBIAN_FRONTEND=noninteractive
+          while fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 5; done
+          apt-get update -qq
+          apt-get install -y -qq ffmpeg git curl ca-certificates >/dev/null
+          if ! command -v node >/dev/null; then
+            curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null
+            apt-get install -y -qq nodejs >/dev/null
+          fi
+          npm i -g pnpm@9.7.0 pm2 >/dev/null 2>&1
+          [ -d /root/apex ] || git clone -q https://github.com/KrewHuddle/influencetv.git /root/apex
+          cd /root/apex && git pull -q origin main
+          cp /root/apex-env/.env /root/apex/.env
+          pnpm install --frozen-lockfile >/dev/null
+          pnpm --filter @apex/shared build >/dev/null
+          pnpm --filter @apex/api build >/dev/null
+          pm2 delete apex-transcode >/dev/null 2>&1 || true
+          TRANSCODE_CONCURRENCY=3 pm2 start bash --name apex-transcode --cwd /root/apex -- -c "pnpm --filter @apex/api worker:transcode"
+          sleep 25
+          pm2 ls
+          pm2 logs apex-transcode --lines 15 --nostream 2>&1 | grep -iv "password\|secret\|key=" || true
+          SCRIPT
+      - name: Stop
+        if: steps.t.outputs.action == 'stop'
+        run: |
+          # Graceful: the worker finishes the videos it has started, then exits.
+          ssh root@${{ steps.t.outputs.host }} 'pm2 sendSignal SIGTERM apex-transcode; for i in $(seq 1 360); do pgrep -x ffmpeg >/dev/null || break; sleep 10; done; pm2 delete apex-transcode; echo stopped'
