@@ -6,6 +6,8 @@ export interface AdSelection {
   creativeVideoId: string;
   hlsUrl: string | null;
   s3OriginalKey: string | null;
+  /** Permanent playout copy (assets bucket); the raw upload expires after 24h. */
+  s3MezzanineKey: string | null;
   durationSeconds: number;
   cpmCents: number;
 }
@@ -31,9 +33,10 @@ class AdDecisionEngine {
       duration_seconds: number | null;
       hls_url: string | null;
       s3_original_key: string | null;
+      s3_mezzanine_key: string | null;
     }>(
       `SELECT c.id, c.advertiser_name, c.video_id, c.cpm_cents,
-              v.duration_seconds, v.hls_url, v.s3_original_key
+              v.duration_seconds, v.hls_url, v.s3_original_key, v.s3_mezzanine_key
        FROM ad_campaigns c
        JOIN videos v ON v.id = c.video_id AND v.status = 'ready'
        WHERE c.is_active
@@ -61,6 +64,7 @@ class AdDecisionEngine {
         creativeVideoId: r.video_id,
         hlsUrl: r.hls_url,
         s3OriginalKey: r.s3_original_key,
+        s3MezzanineKey: r.s3_mezzanine_key,
         durationSeconds: dur,
         cpmCents: r.cpm_cents,
       });
