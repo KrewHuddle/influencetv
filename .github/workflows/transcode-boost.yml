@@ -42,12 +42,11 @@ jobs:
           set -e
           export DEBIAN_FRONTEND=noninteractive
           cloud-init status --wait >/dev/null 2>&1 || true
-          while pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null || pgrep -f unattended-upgr >/dev/null; do sleep 5; done
-          apt-get update -qq
-          apt-get install -y -qq ffmpeg git curl ca-certificates >/dev/null
+          apt-get -o DPkg::Lock::Timeout=900 update -qq
+          apt-get -o DPkg::Lock::Timeout=900 install -y -qq ffmpeg git curl ca-certificates >/dev/null
           if ! command -v node >/dev/null; then
             curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null
-            apt-get install -y -qq nodejs >/dev/null
+            apt-get -o DPkg::Lock::Timeout=900 install -y -qq nodejs >/dev/null
           fi
           npm i -g pnpm@9.7.0 pm2 >/dev/null 2>&1
           [ -d /root/apex ] || git clone -q https://github.com/KrewHuddle/influencetv.git /root/apex
