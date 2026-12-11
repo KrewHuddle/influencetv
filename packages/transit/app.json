@@ -24,7 +24,8 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 1
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -63,7 +64,10 @@
       "revenueCatAppleKey": "",
       "revenueCatGoogleKey": "",
       "admobRewardedIos": "",
-      "admobRewardedAndroid": ""
+      "admobRewardedAndroid": "",
+      "eas": {
+        "projectId": "e3022202-6eef-48a2-a985-ac0e76a01d32"
+      }
     }
   }
 }
