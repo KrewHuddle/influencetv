@@ -5,6 +5,7 @@ import { query } from "../config/database";
 import { redisClient } from "../config/redis";
 import type { AuthUser, AuthedRequest, JwtAccessPayload } from "../types";
 import { forbidden, unauthorized } from "./errorHandler";
+import { userForKey } from "../services/accessKeys";
 import type { SubscriptionPlan, UserRole } from "@apex/shared";
 
 interface UserRow {
@@ -33,6 +34,24 @@ async function loadUser(userId: string): Promise<UserRow | null> {
 
   await redisClient.set(cacheKey, JSON.stringify(rows[0]), "EX", USER_CACHE_TTL);
   return rows[0];
+}
+
+/**
+ * Like `authenticate`, but also takes a personal access key ("itv_…") as the
+ * bearer token, so a script on the owner's computer can upload videos. Used
+ * only on the upload routes.
+ */
+export async function authenticateOrKey(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
+  const token = req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7) : "";
+  if (!token.startsWith("itv_")) return authenticate(req, res, next);
+  try {
+    const user = await userForKey(token);
+    if (!user) throw unauthorized("Invalid access key");
+    req.user = user;
+    next();
+  } catch (err) {
+    next(err);
+  }
 }
 
 export async function authenticate(

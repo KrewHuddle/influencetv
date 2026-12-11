@@ -6,7 +6,7 @@ import { spacesClient, buckets } from "../config/storage";
 import { query } from "../config/database";
 import { redisClient } from "../config/redis";
 import { enqueueTranscode } from "../config/queue";
-import { authenticate } from "../middleware/auth";
+import { authenticate, authenticateOrKey } from "../middleware/auth";
 import { requireRole } from "../middleware/requireRole";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
@@ -155,7 +155,7 @@ const ownsKey = (key: unknown, userId: string): key is string =>
 
 router.post(
   "/multipart/start",
-  authenticate,
+  authenticateOrKey,
   creatorRoles,
   asyncHandler(async (req: AuthedRequest, res) => {
     const { contentType, size } = (req.body ?? {}) as { contentType?: string; size?: number };
@@ -171,7 +171,7 @@ router.post(
 
 router.post(
   "/multipart/complete",
-  authenticate,
+  authenticateOrKey,
   creatorRoles,
   asyncHandler(async (req: AuthedRequest, res) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
@@ -192,7 +192,7 @@ router.post(
 
 router.post(
   "/multipart/abort",
-  authenticate,
+  authenticateOrKey,
   creatorRoles,
   asyncHandler(async (req: AuthedRequest, res) => {
     const { key, uploadId } = (req.body ?? {}) as { key?: unknown; uploadId?: unknown };
@@ -267,10 +267,25 @@ router.post(
   })
 );
 
+// ─────────── GET /mine — titles and sizes of my uploads (skip re-uploads) ───────────
+router.get(
+  "/mine",
+  authenticateOrKey,
+  creatorRoles,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const { rows } = await query<{ id: string; title: string | null; status: string; duration_seconds: number | null }>(
+      `SELECT id, title, status, duration_seconds FROM videos
+       WHERE creator_id = $1 ORDER BY created_at DESC LIMIT 5000`,
+      [req.user!.id]
+    );
+    ok(res, { videos: rows });
+  })
+);
+
 // ─────────── GET /status/:videoId (owner or admin) ───────────
 router.get(
   "/status/:videoId",
-  authenticate,
+  authenticateOrKey,
   asyncHandler(async (req: AuthedRequest, res) => {
     const { rows } = await query<{
       status: string;

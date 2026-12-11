@@ -8,9 +8,7 @@
  * with the tools in services/aiTools.ts. A key acts as the person who made it.
  * JSON-RPC 2.0; every request gets a plain JSON response (no event stream).
  */
-import { createHash } from "node:crypto";
 import { Router, type Request, type Response, type Router as ExpressRouter } from "express";
-import { query } from "../config/database";
 import { AI_TOOLS, runAiTool } from "../services/aiTools";
 import type { AuthUser } from "../types";
 
@@ -22,22 +20,8 @@ const INSTRUCTIONS =
   "Start with platform_status or list_channels. Give every time as ISO 8601 with a UTC offset, in the person's own time zone. " +
   "Before removing slots or changing more than one day, say what you are about to do and get a yes.";
 
-export const hashKey = (key: string) => createHash("sha256").update(key).digest("hex");
-
-async function userForKey(key: string | undefined): Promise<AuthUser | null> {
-  if (!key || !key.startsWith("itv_") || key.length > 200) return null;
-  const { rows } = await query<{ key_id: string; id: string; email: string; role: AuthUser["role"]; subscription_plan: AuthUser["plan"]; stripe_account_id: string | null }>(
-    `SELECT k.id AS key_id, u.id, u.email, u.role, u.subscription_plan, u.stripe_account_id
-     FROM ai_access_keys k JOIN users u ON u.id = k.user_id
-     WHERE k.key_hash = $1 AND k.revoked_at IS NULL AND u.is_active
-       AND (u.suspended_until IS NULL OR u.suspended_until < NOW())`,
-    [hashKey(key)]
-  );
-  const u = rows[0];
-  if (!u) return null;
-  void query("UPDATE ai_access_keys SET last_used_at = NOW() WHERE id = $1", [u.key_id]).catch(() => undefined);
-  return { id: u.id, email: u.email, role: u.role, plan: u.subscription_plan, stripeAccountId: u.stripe_account_id };
-}
+import { hashKey, userForKey } from "../services/accessKeys";
+export { hashKey };
 
 interface Rpc { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> }
 const result = (id: Rpc["id"], r: unknown) => ({ jsonrpc: "2.0", id, result: r });
