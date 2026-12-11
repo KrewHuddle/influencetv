@@ -1,6 +1,7 @@
 import { Router, type Router as ExpressRouter } from "express";
 import { query, transaction } from "../config/database";
-import { authenticate } from "../middleware/auth";
+import { authenticate, authenticateOrKey } from "../middleware/auth";
+import { artUpload, imageFromRequest, storeArt } from "../services/artStorage";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
 import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
@@ -28,6 +29,25 @@ async function isScheduledOrPlaying(videoId: string): Promise<boolean> {
   );
   return (r.rowCount ?? 0) > 0;
 }
+
+// POST /api/videos/:videoId/thumbnail (owner or admin) — a custom thumbnail:
+// a JPG/PNG/WebP up to 10 MB (multipart field "image") or { url }. It stays
+// put when the video is (re)processed.
+router.post(
+  "/:videoId/thumbnail",
+  authenticateOrKey,
+  artUpload.single("image"),
+  asyncHandler(async (req: AuthedRequest, res) => {
+    await loadOwned(req.params.videoId, req);
+    const { bytes, type } = await imageFromRequest(req);
+    const url = await storeArt(`thumbnails/custom/${req.params.videoId}`, bytes, type);
+    await query(
+      "UPDATE videos SET thumbnail_url = $1, thumbnail_custom = TRUE, updated_at = NOW() WHERE id = $2",
+      [url, req.params.videoId]
+    );
+    ok(res, { thumbnailUrl: url }, 201);
+  })
+);
 
 // PATCH /api/videos/:videoId (owner or admin)
 router.patch(

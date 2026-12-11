@@ -25,6 +25,25 @@ export function LibraryTab({ channelId }: { channelId: string }) {
   const { toast } = useToast();
   const [importOpen, setImportOpen] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
+  const [thumbBusy, setThumbBusy] = useState<string | null>(null);
+  const changeThumbnail = async (v: LibraryVideo, file: File) => {
+    if (file.size > 10 * 1024 * 1024) {
+      toast({ title: "That image is too big", description: "Thumbnails can be up to 10 MB.", variant: "error" });
+      return;
+    }
+    setThumbBusy(v.id);
+    try {
+      const form = new FormData();
+      form.append("image", file);
+      await api.post(`/api/videos/${v.id}/thumbnail`, form, { headers: { "Content-Type": "multipart/form-data" } });
+      toast({ title: "Thumbnail updated" });
+      void mutate();
+    } catch (err) {
+      toast({ title: "Couldn\u2019t change the thumbnail", description: apiError(err, "Use a JPG, PNG or WebP up to 10 MB."), variant: "error" });
+    } finally {
+      setThumbBusy(null);
+    }
+  };
   const [youtubeAll, setYoutubeAll] = useState<LibraryVideo[]>([]);
   const { data, isLoading, mutate } = useSWR<{ items: LibraryVideo[]; total: number }>(
     `/api/portal/channels/${channelId}/library?limit=100`,
@@ -113,12 +132,29 @@ export function LibraryTab({ channelId }: { channelId: string }) {
               key={v.id}
               className="flex items-center gap-3 border-b border-itv-border px-4 py-3 last:border-b-0"
             >
-              <div className="h-12 w-20 shrink-0 overflow-hidden bg-itv-surface2">
+              <label
+                className="group relative h-12 w-20 shrink-0 cursor-pointer overflow-hidden bg-itv-surface2"
+                title="Change thumbnail"
+              >
                 {v.thumbnail_url ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={v.thumbnail_url} alt="" className="h-full w-full object-cover" />
                 ) : null}
-              </div>
+                <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-[10px] font-bold opacity-0 transition-opacity group-hover:opacity-100">
+                  {thumbBusy === v.id ? "Uploading…" : "Change"}
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  aria-label={`Change thumbnail for ${v.title ?? "this video"}`}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (file) void changeThumbnail(v, file);
+                  }}
+                />
+              </label>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{v.title ?? "Untitled"}</p>
                 <p className="text-[12px] text-itv-muted">
