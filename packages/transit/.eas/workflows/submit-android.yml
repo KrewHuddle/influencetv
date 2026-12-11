@@ -1,16 +1,12 @@
-name: Submit Android build to Play internal testing
+name: Submit first Android build to Play internal testing
 
 on:
-  workflow_dispatch:
-    inputs:
-      build_id:
-        type: string
-        required: true
+  workflow_dispatch: {}
 
 jobs:
   submit_android:
     type: submit
     params:
       platform: android
-      build_id: ${{ inputs.build_id }}
+      build_id: 873c4623-6081-4f55-90d2-6828a81e6114
       profile: production
