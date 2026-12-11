@@ -68,10 +68,11 @@ export default function Watch() {
   return (
     <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ paddingBottom: 40 }}>
       <Stack.Screen options={{ title: "" }} />
-      {video.hls_url ? (
-        <HlsPlayer url={video.hls_url} title={video.title} image={video.thumbnail_url} startAt={startAt} onProgress={onProgress} onEnd={onEnd} style={styles.player} />
-      ) : video.youtube_video_id ? (
+      {/* On demand, YouTube titles play from YouTube (views count there); channels air the file. */}
+      {video.youtube_video_id ? (
         <YouTubePlayer videoId={video.youtube_video_id} startAt={startAt} onProgress={onProgress} onEnd={onEnd} style={styles.player} />
+      ) : video.hls_url ? (
+        <HlsPlayer url={video.hls_url} title={video.title} image={video.thumbnail_url} startAt={startAt} onProgress={onProgress} onEnd={onEnd} style={styles.player} />
       ) : (
         <View style={[styles.player, styles.center]}>
           {video.thumbnail_url ? <Image source={video.thumbnail_url} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}

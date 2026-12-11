@@ -90,7 +90,8 @@ export default function TVWatchPage() {
   return (
     <>
       <TVPlayer
-        youtubeVideoId={v.youtube_video_id}
+        // TVs play our own file when there is one (smoother than YouTube's player).
+        youtubeVideoId={v.hls_url ? null : v.youtube_video_id}
         hlsUrl={v.hls_url}
         mode="vod"
         title={v.title}

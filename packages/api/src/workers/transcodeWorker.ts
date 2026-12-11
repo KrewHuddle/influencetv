@@ -240,10 +240,10 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
       [hlsUrl, `${videoId}/hls/`, thumbnailUrl, duration, mezzKey, videoId, isVertical, Boolean(replace)]
     );
     if (replace) {
-      // From now on it plays from the file everywhere.
+      // Channels now air the file; on demand it keeps playing from YouTube.
       await query(
         `UPDATE videos SET replaced_youtube_id = COALESCE(youtube_video_id, replaced_youtube_id),
-           youtube_video_id = NULL, replacing_since = NULL, replace_error = NULL,
+           replacing_since = NULL, replace_error = NULL,
            type = CASE WHEN type = 'youtube_embed' THEN 'episode'::video_type ELSE type END
          WHERE id = $1`,
         [videoId]
@@ -268,11 +268,11 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
     if (rows[0]) {
       await sendEmail(
         rows[0].email,
-        replace ? "Your file replaced the YouTube version" : "Your video is ready",
+        replace ? "Your original file is ready" : "Your video is ready",
         replace
-          ? `<p>“${rows[0].title}” now plays from your file on every screen, including the TVs and the phone apps.</p>`
+          ? `<p>“${rows[0].title}” now airs from your file on channels, including the TV apps. On demand it still plays from YouTube.</p>`
           : `<p>“${rows[0].title}” finished processing and is ready to schedule.</p>`,
-        replace ? `“${rows[0].title}” now plays from your file.` : `“${rows[0].title}” is ready to schedule.`
+        replace ? `“${rows[0].title}” now airs from your file on channels.` : `“${rows[0].title}” is ready to schedule.`
       );
     }
   } finally {

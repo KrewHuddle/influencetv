@@ -54,7 +54,7 @@ export function LibraryTab({ channelId }: { channelId: string }) {
         all.push(...d.items);
         if (all.length >= d.total || !d.items.length) break;
       }
-      if (!cancelled) setYoutubeAll(all.filter((v) => v.youtube_video_id && !v.replacing_since));
+      if (!cancelled) setYoutubeAll(all.filter((v) => v.youtube_video_id && !v.has_file && !v.replacing_since));
     })();
     return () => {
       cancelled = true;
@@ -83,7 +83,7 @@ export function LibraryTab({ channelId }: { channelId: string }) {
             Add from YouTube
           </Button>
           <Button variant="subtle" size="sm" onClick={() => setSwapOpen(true)}>
-            Swap YouTube for my files
+            Add original files
           </Button>
           <Link href="/studio/upload" className={buttonClasses("primary", "sm")}>
             Upload video
@@ -127,8 +127,10 @@ export function LibraryTab({ channelId }: { channelId: string }) {
                       ? `${v.show_title}${v.season_number ? ` S${v.season_number}` : ""}${v.episode_number ? ` E${v.episode_number}` : ""}`
                       : null,
                     formatLength(v.duration_seconds),
-                    v.youtube_video_id
-                      ? `YouTube${v.youtube_channel_title ? ` · ${v.youtube_channel_title}` : ""}`
+                    v.youtube_video_id && v.has_file
+                      ? "Your file on channels · YouTube on demand"
+                      : v.youtube_video_id
+                      ? `YouTube only${v.youtube_channel_title ? ` · ${v.youtube_channel_title}` : ""} · can\u2019t air on the main channel`
                       : v.replaced_youtube_id
                         ? "Your file (was YouTube)"
                         : v.uploaded_by && `by ${v.uploaded_by}`,
@@ -138,18 +140,18 @@ export function LibraryTab({ channelId }: { channelId: string }) {
                 </p>
                 {v.replacing_since ? (
                   <p className="mt-1 text-[12px] text-itv-warn">
-                    Swapping in your file… YouTube keeps playing until it&rsquo;s ready.
+                    Processing your file… YouTube keeps playing until it&rsquo;s ready.
                   </p>
                 ) : null}
                 {v.replace_error ? (
-                  <p className="mt-1 text-[12px] text-itv-live">File swap failed: {v.replace_error}</p>
+                  <p className="mt-1 text-[12px] text-itv-live">Your file couldn&rsquo;t be added: {v.replace_error}</p>
                 ) : null}
                 {v.status === "rejected" && v.rejection_reason ? (
                   <p className="mt-1 text-[12px] text-itv-live">Reason: {v.rejection_reason}</p>
                 ) : null}
               </div>
               <Badge tone={s.tone}>{s.label}</Badge>
-              {v.youtube_video_id ? (
+              {v.youtube_video_id && !v.has_file ? (
                 <button
                   type="button"
                   onClick={() => void removeYouTube(v)}
