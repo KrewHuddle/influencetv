@@ -68,7 +68,24 @@ jobs:
             export API_ORIGIN=http://127.0.0.1:3000
             pnpm --filter @apex/transit-web build
             pm2 restart apex-transit --update-env || pm2 start "pnpm --filter @apex/transit-web start" --name apex-transit
-            # Its nginx site goes in once the gettransittv.com certificate exists.
+            # gettransittv.com certificate: once the domain points at this server,
+            # serve it over plain HTTP, ask Let's Encrypt for a certificate, then
+            # switch to the HTTPS site below. Retries on every deploy until it works.
+            if [ ! -d /etc/letsencrypt/live/gettransittv.com ] && command -v certbot >/dev/null; then
+              HERE_IP=$(getent ahostsv4 app.influencetvnetwork.com | awk 'NR==1{print $1}')
+              TT_IP=$(getent ahostsv4 gettransittv.com | awk 'NR==1{print $1}')
+              if [ -n "$TT_IP" ] && [ "$TT_IP" = "$HERE_IP" ]; then
+                mkdir -p /var/www/certbot
+                cp infrastructure/nginx/gettransittv-http.conf /etc/nginx/sites-available/gettransittv.conf
+                ln -sf /etc/nginx/sites-available/gettransittv.conf /etc/nginx/sites-enabled/gettransittv.conf
+                if nginx -t; then systemctl reload nginx; else rm -f /etc/nginx/sites-enabled/gettransittv.conf; fi
+                certbot certonly --webroot -w /var/www/certbot -d gettransittv.com -d www.gettransittv.com \
+                  --non-interactive --keep-until-expiring || echo "gettransittv.com: certificate not issued yet"
+              else
+                echo "gettransittv.com does not point at this server yet (${TT_IP:-none})"
+              fi
+            fi
+            # The HTTPS site goes in once the gettransittv.com certificate exists.
             if [ -d /etc/letsencrypt/live/gettransittv.com ]; then
               cp infrastructure/nginx/gettransittv.conf /etc/nginx/sites-available/gettransittv.conf
               ln -sf /etc/nginx/sites-available/gettransittv.conf /etc/nginx/sites-enabled/gettransittv.conf
