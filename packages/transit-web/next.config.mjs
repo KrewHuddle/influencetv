@@ -11,7 +11,6 @@ const nextConfig = {
     return [
       { source: "/privacy", destination: "https://influencetvnetwork.com/privacy", permanent: false },
       { source: "/terms", destination: "https://influencetvnetwork.com/terms", permanent: false },
-      { source: "/delete-account", destination: "https://influencetvnetwork.com/delete-account", permanent: false },
     ];
   },
   async rewrites() {
