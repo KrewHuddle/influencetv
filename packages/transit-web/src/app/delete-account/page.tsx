@@ -40,13 +40,14 @@ export default function DeleteAccountPage() {
       <h2 className="mt-10 text-xl font-bold">What is deleted</h2>
       <ul className="mt-4 list-disc space-y-2 pl-5 text-tt-muted">
         <li>Your sign-in, name, email address, profile picture and password, right away.</li>
-        <li>Your coin balance, unlocked episodes, My List and watch history.</li>
+        <li>Your coin balance and unlocked episodes.</li>
+        <li>My List and Continue Watching are kept only on your phone; deleting the app removes them.</li>
         <li>Your sessions on every device, so you are signed out everywhere.</li>
       </ul>
 
       <h2 className="mt-10 text-xl font-bold">What is kept, and for how long</h2>
       <ul className="mt-4 list-disc space-y-2 pl-5 text-tt-muted">
-        <li>Records of purchases and payments, for as long as tax and accounting law requires (usually up to 7 years).</li>
+        <li>Records of purchases and payments (coin and Transit Pass purchases), for as long as tax and accounting law requires (usually up to 7 years).</li>
         <li>Unused coins are not refunded. An active Transit Pass bought in the app keeps renewing until you cancel it in your Apple ID or Google Play subscriptions.</li>
       </ul>
     </div>

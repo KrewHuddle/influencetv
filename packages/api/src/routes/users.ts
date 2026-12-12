@@ -228,6 +228,11 @@ router.delete(
     await transaction(async (c) => {
       await c.query("DELETE FROM sessions WHERE user_id = $1", [userId]);
       await c.query("UPDATE push_tokens SET user_id = NULL WHERE user_id = $1", [userId]);
+      // Transit TV: the coin balance and unlocked episodes go; the coin ledger and
+      // passes stay as purchase records under the closed account.
+      await c.query("DELETE FROM episode_unlocks WHERE user_id = $1", [userId]);
+      await c.query("DELETE FROM ad_rewards WHERE user_id = $1", [userId]);
+      await c.query("DELETE FROM coin_wallets WHERE user_id = $1", [userId]);
       await c.query(
         `UPDATE users SET is_active = false,
            email = 'deleted+' || id || '@deleted.invalid', email_verified = false,
