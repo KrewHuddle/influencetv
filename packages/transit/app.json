@@ -61,8 +61,8 @@
     },
     "owner": "trburns7",
     "extra": {
-      "revenueCatAppleKey": "",
-      "revenueCatGoogleKey": "",
+      "revenueCatAppleKey": "appl_LSBbnnPcdlEnjucpuZqQmIIhzDA",
+      "revenueCatGoogleKey": "goog_wlOQtsOHFJqAzvgddjvhTcavFpu",
       "admobRewardedIos": "",
       "admobRewardedAndroid": "",
       "eas": {
