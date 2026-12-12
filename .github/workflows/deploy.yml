@@ -59,7 +59,13 @@ jobs:
               if nginx -t; then systemctl reload nginx; else cp /root/itvn-hls.conf.bak /etc/nginx/snippets/itvn-hls.conf; fi
             fi
             pm2 restart apex-api || pm2 start packages/api/dist/index.js --name apex-api
-            pm2 restart apex-web || pm2 start "pnpm --filter @apex/web start" --name apex-web
+            # Exactly one web process. A stray copy left holding :3001 kept serving
+            # an old build while pm2's copies crash-looped, so free the port first.
+            pm2 delete apex-web >/dev/null 2>&1 || true
+            for pid in $(ss -ltnpH 'sport = :3001' 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do kill "$pid" 2>/dev/null || true; done
+            sleep 2
+            pm2 start "pnpm --filter @apex/web start" --name apex-web
+            pm2 save >/dev/null 2>&1 || true
             # Flash-sale worker runs here (transcode moved to the streaming droplet,
             # gated off via RUN_TRANSCODE_IN_MAIN_WORKER=false in .env).
             pm2 restart apex-worker || pm2 start bash --name apex-worker --cwd /root/apex -- -c "pnpm --filter @apex/api worker"
