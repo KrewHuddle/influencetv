@@ -36,9 +36,18 @@ export default function PrivacyPage() {
         <p>Some videos play through YouTube&rsquo;s embedded player, and we use YouTube API Services to list them. When you watch those videos, YouTube and Google collect information directly, under the <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google Privacy Policy</a>. By using those features you also agree to the <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube Terms of Service</a>.</p>
       </section>
       <section>
+        <h2>Transit TV app</h2>
+        <p>Transit TV (gettransittv.com and the Transit TV phone apps) uses this same account and this policy. In addition to the above:</p>
+        <ul>
+          <li><strong>Coins and the Transit Pass</strong> bought in the app are paid through Apple or Google, which handle your payment details. We receive a record of the purchase (product, date, store transaction ID) through our purchase provider, RevenueCat, so your coins and pass follow you to every device.</li>
+          <li><strong>Ads:</strong> the app can show short ads, including ads you choose to watch to unlock an episode. These are served by Google AdMob, which may use your device&rsquo;s advertising identifier and approximate location to choose and measure ads, under the <a href="https://policies.google.com/technologies/ads" target="_blank" rel="noreferrer">Google advertising policy</a>. You can reset or limit that identifier in your phone&rsquo;s settings. On iPhone we ask before allowing tracking.</li>
+          <li>We keep your coin balance, unlocked episodes and watch progress with your account.</li>
+        </ul>
+      </section>
+      <section>
         <h2>Who we share it with</h2>
         <ul>
-          <li><strong>Service providers</strong> that work for us: hosting and storage, video delivery, email delivery, and payment processing.</li>
+          <li><strong>Service providers</strong> that work for us: hosting and storage, video delivery, email delivery, payment and in-app purchase processing (including Apple, Google and RevenueCat), and ad serving (Google AdMob, in the Transit TV app).</li>
           <li><strong>Channels and advertisers</strong> receive audience numbers in totals, not information that identifies you.</li>
           <li><strong>Authorities</strong>, when the law requires it or to protect people and the service.</li>
           <li>A buyer or successor if the service is sold or merged, under this policy.</li>

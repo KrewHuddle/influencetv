@@ -5,7 +5,7 @@ export const LEGAL = {
   service: "Influence TV Network",
   operator: "Influence TV Network",
   contactEmail: "support@influencetvnetwork.com",
-  updated: "December 7, 2026",
+  updated: "December 12, 2026",
 };
 
 export function LegalPage({ title, intro, children }: { title: string; intro: string; children: React.ReactNode }) {

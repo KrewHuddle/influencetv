@@ -8,6 +8,7 @@ const QA: Array<[string, string]> = [
   ["What does the Transit Pass include?", "Every episode of every show with no ads, for as long as the pass is active. Episodes you unlocked with coins stay yours after it ends."],
   ["How do I cancel the Transit Pass?", "Bought on the web: from your Influence TV account. Bought in the app: in your Apple ID or Google Play subscriptions."],
   ["Can I use my Influence TV account?", "Yes. It's the same account."],
+  ["How do I delete my account?", "In the app, open Me and tap Delete my account. On the web, go to gettransittv.com/delete-account. Your sign-in and profile are removed right away."],
 ];
 
 export default function SupportPage() {
@@ -23,7 +24,7 @@ export default function SupportPage() {
         ))}
       </dl>
       <p className="mt-10 text-sm text-tt-muted">
-        Still stuck? Email <a href="mailto:support@gettransittv.com" className="font-semibold text-tt-amber">support@gettransittv.com</a>.
+        Still stuck? Email <a href="mailto:support@influencetvnetwork.com" className="font-semibold text-tt-amber">support@influencetvnetwork.com</a>.
       </p>
     </div>
   );
