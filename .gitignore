@@ -38,3 +38,4 @@ packages/firetv/android/app/src/main/assets/index.android.bundle
 !debug.keystore
 *.jks
 dump.rdb
+.expo/
