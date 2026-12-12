@@ -66,6 +66,9 @@ export interface FeedItem extends Episode {
 export interface ShowPage {
   show: ShowCard;
   episodes: Episode[];
+  /** The Influence TV channel the show comes from. */
+  channel: { name: string; slug: string; logo_url: string | null } | null;
+  moreFromChannel: ShowCard[];
   recommended: ShowCard[];
 }
 

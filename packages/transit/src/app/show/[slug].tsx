@@ -60,6 +60,14 @@ export default function Show() {
           <View style={{ padding: PAD }}>
             <Tag category={show.category} />
             <Text style={[text.hero, { marginTop: 8 }]}>{show.title}</Text>
+            {page.channel ? (
+              <View style={styles.from}>
+                {page.channel.logo_url ? <Image source={page.channel.logo_url} style={styles.fromLogo} contentFit="cover" /> : null}
+                <Text style={text.caption}>
+                  From <Text style={{ color: C.ink, fontFamily: F.strong }}>{page.channel.name}</Text>
+                </Text>
+              </View>
+            ) : null}
             <Text style={[text.caption, { marginTop: 6 }]}>
               {episodes.length} episodes
               {show.free_episodes !== null ? ` · first ${show.free_episodes} free, then ${show.coin_price} coins each` : " · all free"}
@@ -138,6 +146,22 @@ export default function Show() {
             </View>
           ) : null}
         </View>
+        {page.channel && (page.moreFromChannel ?? []).length ? (
+          <Shelf
+            title={`More from ${page.channel.name}`}
+            data={page.moreFromChannel}
+            keyOf={(r) => r.id}
+            render={(r) => (
+              <Poster
+                width={120}
+                title={r.title}
+                image={r.image_url}
+                category={r.category}
+                onPress={() => router.push({ pathname: "/show/[slug]", params: { slug: r.slug } })}
+              />
+            )}
+          />
+        ) : null}
         <Shelf
           title="More like this"
           data={page.recommended ?? []}
@@ -174,6 +198,8 @@ export default function Show() {
 }
 
 const styles = StyleSheet.create({
+  from: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
+  fromLogo: { width: 18, height: 18, borderRadius: 9 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   card: { borderRadius: R.md, backgroundColor: C.raised, borderWidth: 1, borderColor: C.line, overflow: "hidden" },
   lock: { position: "absolute", top: 6, right: 6, width: 22, height: 22, borderRadius: 11, backgroundColor: C.scrim, alignItems: "center", justifyContent: "center" },

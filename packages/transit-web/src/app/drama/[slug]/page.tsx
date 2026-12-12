@@ -26,7 +26,7 @@ export async function generateMetadata({ params }: { params: { slug: string } })
 export default async function DramaPage({ params }: { params: { slug: string } }) {
   const d = await get<ShowPage>(`/api/transit/shows/${params.slug}`);
   if (!d) notFound();
-  const { show, episodes, recommended } = d;
+  const { show, episodes, recommended, channel, moreFromChannel } = d;
   const img = show.poster_url ?? show.image_url;
 
   return (
@@ -49,6 +49,13 @@ export default async function DramaPage({ params }: { params: { slug: string } }
           <div>
             <CategoryTag category={show.category} />
             <h1 className="mt-3 font-display text-3xl font-extrabold leading-tight sm:text-4xl">{show.title}</h1>
+            {channel ? (
+              <p className="mt-1 flex items-center gap-2 text-sm text-tt-muted">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {channel.logo_url ? <img src={channel.logo_url} alt="" className="h-5 w-5 rounded-full object-cover" /> : null}
+                <span>From <span className="font-semibold text-tt-ink">{channel.name}</span></span>
+              </p>
+            ) : null}
             <p className="mt-2 text-sm text-tt-muted">
               {show.episode_count} episodes · {show.free_episodes === null ? "all free" : `first ${show.free_episodes} free`}
             </p>
@@ -83,6 +90,7 @@ export default async function DramaPage({ params }: { params: { slug: string } }
           <EpisodeList slug={show.slug} episodes={episodes} />
         </section>
       </div>
+      {channel && (moreFromChannel ?? []).length ? <Row title={`More from ${channel.name}`} shows={moreFromChannel} /> : null}
       <Row title="More like this" shows={recommended} />
     </>
   );

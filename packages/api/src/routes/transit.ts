@@ -225,14 +225,32 @@ router.get(
       [show.rows[0].id]
     );
     // More like this: same category or a shared tag, most watched first.
-    const rec = await query(
+    const rec = await query<{ id: string }>(
       `SELECT ${SHOW_CARD} FROM shows s, shows me
         WHERE me.id = $1 AND s.id <> me.id AND ${IN_APP}
           AND (s.transit_category = me.transit_category OR s.tags && me.tags)
         ORDER BY (s.tags && me.tags) DESC, ${TRENDING} DESC LIMIT 10`,
       [show.rows[0].id]
     );
-    ok(res, { show: show.rows[0], episodes: await hideLocked(req.user?.id ?? null, eps.rows), recommended: rec.rows });
+    // The channel it comes from, and that channel's other shows in the app.
+    const channel = await query<{ id: string; name: string; slug: string; logo_url: string | null }>(
+      `SELECT c.id, c.name, c.slug, c.artwork_url AS logo_url FROM shows me JOIN channels c ON c.id = me.channel_id WHERE me.id = $1`,
+      [show.rows[0].id]
+    );
+    const fromChannel = await query<{ id: string }>(
+      `SELECT ${SHOW_CARD} FROM shows s, shows me
+        WHERE me.id = $1 AND s.channel_id = me.channel_id AND s.id <> me.id AND ${IN_APP}
+        ORDER BY s.featured_rank NULLS LAST, ${TRENDING} DESC LIMIT 10`,
+      [show.rows[0].id]
+    );
+    const fromIds = new Set(fromChannel.rows.map((r) => r.id));
+    ok(res, {
+      show: show.rows[0],
+      episodes: await hideLocked(req.user?.id ?? null, eps.rows),
+      channel: channel.rows[0] ? { name: channel.rows[0].name, slug: channel.rows[0].slug, logo_url: channel.rows[0].logo_url } : null,
+      moreFromChannel: fromChannel.rows,
+      recommended: rec.rows.filter((r) => !fromIds.has(r.id)),
+    });
   })
 );
 
