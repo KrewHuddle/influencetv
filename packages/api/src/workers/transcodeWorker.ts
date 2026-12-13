@@ -8,7 +8,7 @@ import { pushNewEpisodes } from "../services/push";
 import { query } from "../config/database";
 import { buckets, cdnUrl } from "../config/storage";
 import { downloadToFile, uploadFile, readFileBytes } from "../utils/s3";
-import { isImageNSFW } from "../services/moderation";
+import { isFrameExplicit } from "../services/moderation";
 import { sendEmail } from "../config/email";
 import { getIo, rooms } from "../sockets";
 import { logger } from "../config/logger";
@@ -193,25 +193,26 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
       "-i", original, "-vframes", "1", "-q:v", "3", thumb,
     ]);
 
-    // 5. NSFW moderation on the thumbnail (nsfwjs, local — replaces Rekognition).
-    const bytes = await readFileBytes(thumb);
-    if (await isImageNSFW(bytes)) {
-      if (replace) {
-        // Keep the YouTube version; flag the file instead.
-        await query(
-          "UPDATE videos SET replacing_since = NULL, replace_error = 'The file was flagged by content review' WHERE id=$1",
-          [videoId]
-        );
-        await rm(dir, { recursive: true, force: true });
-        return;
+    // 5. Content check on three frames (nsfwjs, local). Only explicit frames
+    // count, and it takes two of three to flag a video. A flagged video still
+    // finishes processing but stays hidden until an admin approves it, so a
+    // false alarm costs a click instead of a re-upload.
+    let flagged = 0;
+    for (const at of [0.1, 0.4, 0.7]) {
+      const frame = join(dir, `check-${at}.jpg`);
+      try {
+        await run("ffmpeg", [
+          "-ss", String(Math.max(1, Math.floor(duration * at))),
+          "-i", original, "-vframes", "1", "-q:v", "3", frame,
+        ]);
+        if (await isFrameExplicit(await readFileBytes(frame))) flagged++;
+      } catch {
+        /* a frame we can't grab or read doesn't count either way */
       }
-      await query(
-        "UPDATE videos SET status='rejected', rejection_reason='content-policy' WHERE id=$1",
-        [videoId]
-      );
-      await rm(dir, { recursive: true, force: true });
-      return;
     }
+    // Content sent in through "Get on Influence TV" waits for the network too.
+    const held = await query<{ held_for_review: boolean }>("SELECT held_for_review FROM videos WHERE id = $1", [videoId]);
+    const needsReview = flagged >= 2 || Boolean(held.rows[0]?.held_for_review);
 
     // 6. Upload HLS tree + thumbnail.
     await uploadDir(dir, `${videoId}/hls`);
@@ -229,15 +230,18 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
     const hlsUrl = cdnUrl(`${videoId}/hls/master.m3u8`);
     const thumbnailUrl = cdnUrl(thumbKey); // assets served via same CDN prefix
     await query(
-      `UPDATE videos SET status='ready', hls_url=$1, s3_hls_key=$2,
+      `UPDATE videos SET status = CASE WHEN $9 THEN 'rejected'::video_status ELSE 'ready'::video_status END,
+         hls_url=$1, s3_hls_key=$2,
          thumbnail_url = CASE WHEN $8 OR thumbnail_custom THEN COALESCE(thumbnail_url, $3) ELSE $3 END,
          duration_seconds=$4, s3_mezzanine_key=$5,
-         is_vertical=$7, rejection_reason=NULL,
+         is_vertical=$7,
+         rejection_reason = CASE WHEN held_for_review AND $9 THEN 'needs review: submitted content'
+                                 WHEN $9 THEN 'needs review: flagged by the automatic content check' ELSE NULL END,
          published_at=COALESCE(published_at, NOW())
        WHERE id=$6`,
       // A replaced YouTube title keeps its YouTube thumbnail (usually the
       // designed one).
-      [hlsUrl, `${videoId}/hls/`, thumbnailUrl, duration, mezzKey, videoId, isVertical, Boolean(replace)]
+      [hlsUrl, `${videoId}/hls/`, thumbnailUrl, duration, mezzKey, videoId, isVertical, Boolean(replace), needsReview && !replace]
     );
     if (replace) {
       // Channels now air the file; on demand it keeps playing from YouTube.
@@ -253,7 +257,7 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
 
     // Already filed in a show (uploaded straight into it): tell the phones.
     const inShow = await query<{ show_id: string | null }>("SELECT show_id FROM videos WHERE id = $1", [videoId]);
-    if (inShow.rows[0]?.show_id) await pushNewEpisodes(inShow.rows[0].show_id, [videoId]);
+    if (inShow.rows[0]?.show_id && !(needsReview && !replace)) await pushNewEpisodes(inShow.rows[0].show_id, [videoId]);
 
     // 8. Notify.
     try {
@@ -266,6 +270,15 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
       [videoId]
     );
     if (rows[0]) {
+      if (needsReview && !replace) {
+        await sendEmail(
+          rows[0].email,
+          "Your video is being reviewed",
+          `<p>“${rows[0].title}” finished processing. Our automatic check asked a person to look at it before it goes public, which usually takes a day.</p>`,
+          `“${rows[0].title}” is being reviewed before it goes public.`
+        );
+        return;
+      }
       await sendEmail(
         rows[0].email,
         replace ? "Your original file is ready" : "Your video is ready",

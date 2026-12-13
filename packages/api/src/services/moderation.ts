@@ -12,6 +12,26 @@ function getModel(): Promise<nsfwjs.NSFWJS> {
 const NSFW_CLASSES = new Set(["Porn", "Hentai", "Sexy"]);
 const NSFW_THRESHOLD = 0.6;
 
+// Video frames: only explicit content counts. "Sexy" fires on ordinary
+// close-ups of people talking (couples, interviews), so it is ignored here.
+const EXPLICIT_CLASSES = new Set(["Porn", "Hentai"]);
+const EXPLICIT_THRESHOLD = 0.7;
+
+/** Return true if a video frame looks explicit (nudity / porn). */
+export async function isFrameExplicit(bytes: Buffer): Promise<boolean> {
+  const model = await getModel();
+  const image = tf.node.decodeImage(bytes, 3) as tf.Tensor3D;
+  try {
+    const predictions = await model.classify(image);
+    const score = predictions
+      .filter((p) => EXPLICIT_CLASSES.has(p.className))
+      .reduce((sum, p) => sum + p.probability, 0);
+    return score >= EXPLICIT_THRESHOLD;
+  } finally {
+    image.dispose();
+  }
+}
+
 /**
  * Return true if the image is likely NSFW. Drop-in replacement for the old
  * AWS Rekognition moderation check — runs locally via nsfwjs + tfjs-node.

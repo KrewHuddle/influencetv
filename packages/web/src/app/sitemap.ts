@@ -6,7 +6,7 @@ const SITE = "https://influencetvnetwork.com";
 // Rebuilt at most once an hour.
 export const revalidate = 3600;
 
-const PAGES = ["", "/live", "/browse", "/transit", "/news", "/shop", "/community", "/training", "/plans", "/partners", "/advertise", "/terms", "/privacy"];
+const PAGES = ["", "/live", "/browse", "/transit", "/news", "/shop", "/community", "/training", "/plans", "/partners", "/get-on-influence", "/submit", "/advertise", "/terms", "/privacy"];
 
 async function list<T>(path: string): Promise<T[]> {
   try {

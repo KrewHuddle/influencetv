@@ -17,6 +17,7 @@ const SECONDARY = [
   { href: "/training", label: "Learn" },
   { href: "/shop", label: "Shop" },
   { href: "/community", label: "Community" },
+  { href: "/get-on-influence", label: "Get on Influence" },
 ] as const;
 
 /** Network logo: the IN mark beside the wordmark. */

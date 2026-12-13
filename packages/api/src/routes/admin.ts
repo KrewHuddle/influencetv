@@ -602,7 +602,9 @@ router.get(
     const status = req.query.status as string | undefined;
     const params: unknown[] = [];
     let where = "";
-    if (status) { params.push(status); where = `WHERE v.status=$1::video_status`; }
+    // "review" = finished videos the automatic content check is holding back.
+    if (status === "review") where = `WHERE v.status='rejected' AND v.rejection_reason LIKE 'needs review%'`;
+    else if (status) { params.push(status); where = `WHERE v.status=$1::video_status`; }
     params.push(p.limit, p.offset);
     const items = await query(
       `SELECT v.id, v.title, v.status, v.type, v.rating, v.view_count, v.created_at,
@@ -615,7 +617,7 @@ router.get(
     );
     const count = await query<{ n: string }>(
       `SELECT COUNT(*)::int AS n FROM videos v ${where}`,
-      status ? [status] : []
+      status && status !== "review" ? [status] : []
     );
     ok(res, paginate(items.rows, Number(count.rows[0].n), p));
   })

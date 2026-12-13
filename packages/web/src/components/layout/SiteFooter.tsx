@@ -24,6 +24,8 @@ const COLUMNS: Array<{ title: string; links: Array<{ href: string; label: string
       { href: "/login", label: "Sign in" },
       { href: "/register", label: "Create account" },
       { href: "/advertise", label: "Advertise" },
+      { href: "/get-on-influence", label: "Submit your content" },
+      { href: "/partners/start", label: "Start a channel" },
       { href: "/partners", label: "Partners" },
       { href: "/activate", label: "Activate a TV" },
     ],
