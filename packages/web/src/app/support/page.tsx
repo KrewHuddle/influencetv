@@ -18,7 +18,7 @@ export default function SupportPage() {
           <li><strong>I forgot my password.</strong> Use <Link href="/forgot-password">Reset password</Link>.</li>
           <li><strong>I&rsquo;m not getting notifications.</strong> In the phone app go to Account → Notifications, then check your phone&rsquo;s settings allow them for Influence TV.</li>
           <li><strong>Something I bought hasn&rsquo;t arrived.</strong> Email us with your order email and we&rsquo;ll chase it.</li>
-          <li><strong>I want to start a channel.</strong> See <Link href="/partners">Partners</Link>.</li>
+          <li><strong>I want my content on Influence TV.</strong> See <Link href="/get-on-influence">Get on Influence TV</Link>: send in a film, show or series, or start your own channel.</li>
           <li><strong>Delete my account.</strong> <Link href="/delete-account">Delete your account</Link>.</li>
         </ul>
       </section>
