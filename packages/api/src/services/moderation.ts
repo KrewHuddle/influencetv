@@ -12,9 +12,11 @@ function getModel(): Promise<nsfwjs.NSFWJS> {
 const NSFW_CLASSES = new Set(["Porn", "Hentai", "Sexy"]);
 const NSFW_THRESHOLD = 0.6;
 
-// Video frames: only explicit content counts. "Sexy" fires on ordinary
-// close-ups of people talking (couples, interviews), so it is ignored here.
-const EXPLICIT_CLASSES = new Set(["Porn", "Hentai"]);
+// Video frames: only explicit photographic content counts. "Sexy" fires on
+// ordinary close-ups of people talking, and "Hentai" fires on edited frames
+// with caption bars and graphics (it scored 0.9 on a fully clothed podcast
+// short), so both are ignored here.
+const EXPLICIT_CLASSES = new Set(["Porn"]);
 const EXPLICIT_THRESHOLD = 0.7;
 
 /** Return true if a video frame looks explicit (nudity / porn). */
