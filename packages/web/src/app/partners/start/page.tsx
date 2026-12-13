@@ -16,7 +16,7 @@ const STEPS = [
   "Your first video (upload or import from YouTube)",
   "A plan: Partner is free",
   "Payouts, so we can pay your share of ad money (optional to start)",
-  "The channel partner agreement",
+  "The carriage agreement and content standards",
   "Send it in: our team reviews it, then it goes live",
 ];
 

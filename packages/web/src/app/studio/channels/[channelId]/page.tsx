@@ -187,7 +187,7 @@ export default function ChannelPortalPage() {
 const REASON: Record<string, string> = {
   non_payment: "the channel's plan hasn't been paid",
   content: "content on the channel breaks the network's content rules",
-  terms: "the channel partner agreement was broken",
+  terms: "the carriage agreement or content standards were broken",
   other: "an issue the network team needs to sort out with you",
 };
 

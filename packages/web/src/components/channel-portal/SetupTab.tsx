@@ -7,6 +7,7 @@ import { apiPost, swrFetcher } from "@/lib/api";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
+import { CarriageAcceptance, type CarriageSignature } from "@/components/agreements/CarriageAcceptance";
 
 type StepKey = "profile" | "plan" | "payouts" | "agreement" | "content" | "review";
 interface Setup {
@@ -27,7 +28,7 @@ const TITLE: Record<StepKey, string> = {
   profile: "Channel profile",
   plan: "Choose a plan",
   payouts: "Connect payouts",
-  agreement: "Channel partner agreement",
+  agreement: "Carriage agreement",
   content: "Add your first video",
   review: "Network review",
 };
@@ -53,7 +54,7 @@ export function SetupTab({
   });
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [agreed, setAgreed] = useState(false);
+  const [sig, setSig] = useState<CarriageSignature | null>(null);
   const [returned, setReturned] = useState<string | null>(null);
 
   useEffect(() => {
@@ -143,27 +144,21 @@ export function SetupTab({
         return (
           <>
             <p>
-              The terms for content, billing, ad money, payouts and suspension.{" "}
-              <Link href="/partners/agreement" target="_blank" className="text-itv-accent">
-                Read the agreement
-              </Link>
+              Non-exclusive carriage: you keep your rights. Sign the{" "}
+              <Link href="/carriage-agreement" target="_blank" className="text-itv-accent">Carriage Agreement</Link> and{" "}
+              <Link href="/content-standards" target="_blank" className="text-itv-accent">Content Standards</Link>.
             </p>
             {!done && canManage ? (
               <div className="mt-3">
-                <label className="flex items-start gap-2 text-[13px]">
-                  <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-1" />
-                  I&rsquo;ve read the Channel Partner Agreement (version {setup.agreementVersion}) and accept it for this channel.
-                </label>
+                <CarriageAcceptance compact onChange={setSig} />
                 <Button
                   size="sm"
                   className="mt-3"
-                  disabled={!agreed}
+                  disabled={!sig}
                   isLoading={busy === "agree"}
-                  onClick={() =>
-                    act("agree", `/api/portal/channels/${channelId}/setup/agreement`, { version: setup.agreementVersion })
-                  }
+                  onClick={() => sig && act("agree", `/api/portal/channels/${channelId}/setup/agreement`, sig)}
                 >
-                  Accept agreement
+                  Sign agreement
                 </Button>
               </div>
             ) : null}

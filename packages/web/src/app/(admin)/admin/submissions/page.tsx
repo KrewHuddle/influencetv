@@ -24,6 +24,8 @@ interface Submission {
   created_at: string;
   youtube_ids: string[];
   revenue_share_percent: number;
+  signer_name: string | null;
+  agreement_version: string;
   email: string;
   display_name: string | null;
   videos: SubVideo[];
@@ -75,7 +77,7 @@ export default function AdminSubmissionsPage() {
     <div className="px-6 py-6">
       <h1 className="mb-1 font-display text-2xl">Content Submissions</h1>
       <p className="mb-4 text-sm text-itv-muted">
-        Films, shows and series people sent in through Get on Influence TV. Nothing is public until you approve it. Senders keep 40% of the ad money.
+        Films, shows and series people sent in through Get on Influence TV. Nothing is public until you approve it. Senders signed the non-exclusive Carriage Agreement and Content Standards and keep 40% of the ad money. Check each one against the standards before approving.
       </p>
       <div className="mb-4 flex gap-2">
         {TABS.map((t) => (
@@ -106,6 +108,9 @@ export default function AdminSubmissionsPage() {
               <Badge>{s.status}</Badge>
             </div>
             {s.description ? <p className="mt-2 text-sm text-itv-muted">{s.description}</p> : null}
+            <p className="mt-1 text-xs text-itv-faint">
+              {s.signer_name ? `Signed by ${s.signer_name}` : "Accepted"} · Carriage Agreement &amp; Content Standards v{s.agreement_version} · {s.revenue_share_percent}% ad share
+            </p>
 
             <ul className="mt-3 space-y-1.5">
               {s.videos.map((v) => (

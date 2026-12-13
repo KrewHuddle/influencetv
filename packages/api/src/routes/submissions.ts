@@ -12,6 +12,7 @@ import { env } from "../config/env";
 import { parseYouTubeLink, YouTubeLinkError } from "../services/youtubeLinks";
 import { resolveForImport } from "../services/youtube";
 import type { AuthedRequest } from "../types";
+import { CARRIAGE_VERSION, readSignature, recordAcceptance } from "../services/agreements";
 
 /**
  * Content submissions: anyone with an account sends in a film, show or series
@@ -20,7 +21,7 @@ import type { AuthedRequest } from "../types";
  */
 const router: ExpressRouter = Router();
 
-export const SUBMISSION_AGREEMENT_VERSION = "2026-12-13";
+export const SUBMISSION_AGREEMENT_VERSION = CARRIAGE_VERSION;
 const HOLD_REASON = "needs review: submitted content";
 const MAX_ITEMS = 25;
 
@@ -59,6 +60,8 @@ const submitSchema = z.object({
   youtubeLinks: z.array(z.string().trim().min(5).max(300)).max(MAX_ITEMS).default([]),
   agreementVersion: z.string(),
   agree: z.literal(true),
+  signerName: z.string().trim().min(2).max(150),
+  organization: z.string().trim().max(200).optional(),
 }).strict();
 
 // POST /api/submissions — send it in for review.
@@ -68,9 +71,7 @@ router.post(
   asyncHandler(async (req: AuthedRequest, res) => {
     const b = req.body as z.infer<typeof submitSchema>;
     const u = await account(req.user!.id);
-    if (b.agreementVersion !== SUBMISSION_AGREEMENT_VERSION) {
-      throw badRequest("Please read the latest terms and agree again", "STALE_AGREEMENT");
-    }
+    const sig = readSignature({ version: b.agreementVersion, signerName: b.signerName, organization: b.organization });
     const youtubeIds: string[] = [];
     for (const link of b.youtubeLinks) {
       try {
@@ -101,10 +102,11 @@ router.post(
     }
     const { rows } = await query<{ id: string }>(
       `INSERT INTO content_submissions
-         (user_id, kind, title, description, credit, video_ids, youtube_ids, agreement_version)
-       VALUES ($1,$2,$3,$4,$5,$6::uuid[],$7,$8) RETURNING id`,
-      [req.user!.id, b.kind, b.title, b.description || null, b.credit || null, videoIds, youtubeIds, SUBMISSION_AGREEMENT_VERSION]
+         (user_id, kind, title, description, credit, video_ids, youtube_ids, agreement_version, signer_name)
+       VALUES ($1,$2,$3,$4,$5,$6::uuid[],$7,$8,$9) RETURNING id`,
+      [req.user!.id, b.kind, b.title, b.description || null, b.credit || null, videoIds, youtubeIds, SUBMISSION_AGREEMENT_VERSION, sig.signerName]
     );
+    await recordAcceptance(req, req.user!.id, sig, { submissionId: rows[0].id });
 
     const items = videoIds.length + youtubeIds.length;
     await sendEmail(
@@ -155,7 +157,7 @@ router.get(
       : "pending";
     const { rows } = await query(
       `SELECT s.id, s.kind, s.title, s.description, s.credit, s.status, s.review_note, s.created_at,
-              s.youtube_ids, s.revenue_share_percent,
+              s.youtube_ids, s.revenue_share_percent, s.signer_name, s.agreement_version,
               u.email, u.display_name,
               COALESCE((SELECT json_agg(json_build_object(
                   'id', v.id, 'title', v.title, 'status', v.status, 'duration', v.duration_seconds,
