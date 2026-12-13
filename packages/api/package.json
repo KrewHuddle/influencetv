@@ -9,6 +9,7 @@
     "dev": "nodemon --watch src --ext ts --exec tsx src/index.ts",
     "worker": "tsx src/workers/index.ts",
     "worker:transcode": "tsx src/workers/transcode.ts",
+    "worker:factory": "tsx src/workers/factoryAcquisitionWorker.ts",
     "playout": "tsx src/playout.ts",
     "webcam-relay": "tsx src/webcamRelay.ts",
     "lint": "tsc --noEmit",

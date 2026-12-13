@@ -4,6 +4,7 @@ import { backfillYouTubeOrientation } from "../services/youtube";
 import { startTranscodeWorker } from "./transcodeWorker";
 import { startFlashSaleWorker } from "./flashSaleWorker";
 import { startHaggleWorkers } from "./haggleWorker";
+import { startFactoryAcquisitionWorker } from "./factoryAcquisitionWorker";
 import { startWorkerMetricsServer } from "./metricsServer";
 import { logger } from "../config/logger";
 import { enforceNonPayment } from "../services/channelStatus";
@@ -25,6 +26,8 @@ async function main(): Promise<void> {
   const workers: Worker[] = [startFlashSaleWorker(), ...startHaggleWorkers()];
   const transcodeHere = process.env.RUN_TRANSCODE_IN_MAIN_WORKER !== "false";
   if (transcodeHere) workers.push(startTranscodeWorker());
+  // Media Factory downloads: opt-in, since they use disk and bandwidth.
+  if (process.env.FACTORY_WORKER === "true") workers.push(startFactoryAcquisitionWorker());
 
   startWorkerMetricsServer();
   logger.info({ transcodeHere }, "Apex workers running");

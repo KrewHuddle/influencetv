@@ -108,3 +108,39 @@ export async function scheduleHagglePaymentRetry(
     { delay: Math.max(0, delayMs), jobId: `retry:${auctionId}`, removeOnComplete: true }
   );
 }
+
+// ─── Media Factory acquisition (downloads) ───
+export const FACTORY_ACQUISITION_QUEUE = "factory-acquisition";
+
+export interface FactoryAcquisitionJob {
+  acquisitionJobId: string;
+}
+
+export const factoryAcquisitionQueue = new Queue<FactoryAcquisitionJob, void, string>(
+  FACTORY_ACQUISITION_QUEUE,
+  {
+    connection: bullConnection,
+    defaultJobOptions: {
+      attempts: 3,
+      backoff: { type: "exponential", delay: 30_000 },
+      removeOnComplete: 500,
+      removeOnFail: 1000,
+    },
+  }
+);
+
+/** Queue (or schedule) a download. `attempt` keeps retried jobs distinct in BullMQ. */
+export async function enqueueAcquisition(
+  acquisitionJobId: string,
+  opts: { delayMs?: number; priority?: number; attempt?: number } = {}
+): Promise<void> {
+  await factoryAcquisitionQueue.add(
+    "acquire",
+    { acquisitionJobId },
+    {
+      jobId: `${acquisitionJobId}-${opts.attempt ?? 0}`,
+      delay: Math.max(0, opts.delayMs ?? 0),
+      priority: opts.priority,
+    }
+  );
+}
