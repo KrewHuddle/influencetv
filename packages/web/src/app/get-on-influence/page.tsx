@@ -56,6 +56,27 @@ export default function GetOnInfluencePage() {
           ))}
         </div>
 
+        <div className="mt-8 border border-itv-border p-6">
+          <p className="text-[15px] font-black">How onboarding works</p>
+          <ol className="mt-3 grid gap-3 text-[14px] text-itv-muted sm:grid-cols-4">
+            {[
+              "Create a free account and confirm your email",
+              "Add your content (or set up your channel)",
+              "Sign the non-exclusive Carriage Agreement and our Content Standards",
+              "Our team reviews it, then it goes live",
+            ].map((t, i) => (
+              <li key={t} className="flex gap-2">
+                <span className="font-mono font-black text-itv-accent">{i + 1}</span>
+                {t}
+              </li>
+            ))}
+          </ol>
+          <p className="mt-4 text-[13px] text-itv-faint">
+            Read them any time: <Link href="/carriage-agreement" className="text-itv-accent">Carriage Agreement</Link> ·{" "}
+            <Link href="/content-standards" className="text-itv-accent">Morality &amp; Content Standards</Link>
+          </p>
+        </div>
+
         <p className="mt-8 text-[13px] text-itv-faint">
           Want your own branded apps instead? <Link href="/partners#whitelabel" className="text-itv-accent">See white-label</Link>.
           Questions? <Link href="/support" className="text-itv-accent">Contact us</Link>.

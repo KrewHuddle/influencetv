@@ -27,6 +27,7 @@ const COLUMNS: Array<{ title: string; links: Array<{ href: string; label: string
       { href: "/get-on-influence", label: "Submit your content" },
       { href: "/partners/start", label: "Start a channel" },
       { href: "/partners", label: "Partners" },
+      { href: "/content-standards", label: "Content standards" },
       { href: "/activate", label: "Activate a TV" },
     ],
   },

@@ -7,7 +7,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
 import { MAX_VIDEO_BYTES, uploadVideo } from "@/lib/videoUpload";
-import { SUBMISSION_TERMS_VERSION } from "@/lib/submissionTerms";
+import { CarriageAcceptance, type CarriageSignature } from "@/components/agreements/CarriageAcceptance";
 
 const field = "w-full rounded-md border border-itv-border bg-itv-bg px-3 py-2.5 text-[15px]";
 const lbl = "mb-1.5 block text-xs font-medium uppercase tracking-wide text-itv-muted";
@@ -51,7 +51,8 @@ export default function SubmitContentPage() {
   const [credit, setCredit] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [links, setLinks] = useState("");
-  const [agree, setAgree] = useState(false);
+  const [sig, setSig] = useState<CarriageSignature | null>(null);
+  const [formKey, setFormKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +94,10 @@ export default function SubmitContentPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!sig) {
+      setError("Sign the carriage agreement and content standards first.");
+      return;
+    }
     if (!files.length && !linkList.length) {
       setError("Add at least one video file or YouTube link.");
       return;
@@ -123,15 +128,18 @@ export default function SubmitContentPage() {
         ...(credit.trim() ? { credit: credit.trim() } : {}),
         videoIds,
         youtubeLinks: linkList,
-        agreementVersion: SUBMISSION_TERMS_VERSION,
+        agreementVersion: sig!.version,
         agree: true,
+        signerName: sig!.signerName,
+        ...(sig!.organization ? { organization: sig!.organization } : {}),
       });
       setDone(true);
       setFiles([]);
       setLinks("");
       setTitle("");
       setDescription("");
-      setAgree(false);
+      setSig(null);
+      setFormKey((k) => k + 1);
       void mutate();
     } catch (err) {
       setError(apiMessage(err, "That didn’t work. Please try again."));
@@ -254,18 +262,11 @@ export default function SubmitContentPage() {
                 />
               </label>
 
-              <label className="flex items-start gap-3 text-[14px]">
-                <input type="checkbox" className="mt-1" checked={agree} onChange={(e) => setAgree(e.target.checked)} required />
-                <span>
-                  I own this content or have permission for everything in it, and I agree to the{" "}
-                  <Link href="/submit/terms" target="_blank" className="text-itv-accent">Content Submission Terms</Link>{" "}
-                  (Influence TV can stream it with ads; I keep the rights and 40% of the ad money).
-                </span>
-              </label>
+              <CarriageAcceptance key={formKey} onChange={setSig} />
 
               {error ? <p className="text-[13px] text-itv-live">{error}</p> : null}
               {progress ? <p className="text-[13px] text-itv-muted">{progress} Keep this page open.</p> : null}
-              <Button type="submit" isLoading={busy} disabled={!agree || title.trim().length < 2 || prepared !== "yes"}>
+              <Button type="submit" isLoading={busy} disabled={!sig || title.trim().length < 2 || prepared !== "yes"}>
                 Send it in for review
               </Button>
               <p className="text-[12px] text-itv-faint">Signed in as {user.email}. Nothing is public until our team approves it.</p>

@@ -1,11 +1,12 @@
+import { CARRIAGE_VERSION as AGREEMENT_VERSION } from "./agreements";
 import { query, transaction } from "../config/database";
 import { env } from "../config/env";
 import { badRequest } from "../middleware/errorHandler";
 import { channelSubmittedAdminEmail, sendEmail } from "../config/email";
 import { addOrInviteToChannel, afterTeamChange, type TeamChange } from "./channelTeam";
 
-/** Current channel partner agreement. Bump when its text changes. */
-export const AGREEMENT_VERSION = "2026-12";
+/** Channels sign the Non-Exclusive Carriage Agreement + Content Standards. */
+export { CARRIAGE_VERSION as AGREEMENT_VERSION } from "./agreements";
 
 export const slugify = (s: string) =>
   s
