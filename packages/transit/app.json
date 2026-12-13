@@ -50,8 +50,8 @@
       [
         "react-native-google-mobile-ads",
         {
-          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
-          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+          "androidAppId": "ca-app-pub-8283929441443746~1902178834",
+          "iosAppId": "ca-app-pub-8283929441443746~7948391635",
           "userTrackingUsageDescription": "We use this to show you ads that are more relevant. Saying no doesn't change what you can watch."
         }
       ]
@@ -63,8 +63,8 @@
     "extra": {
       "revenueCatAppleKey": "appl_LSBbnnPcdlEnjucpuZqQmIIhzDA",
       "revenueCatGoogleKey": "goog_wlOQtsOHFJqAzvgddjvhTcavFpu",
-      "admobRewardedIos": "",
-      "admobRewardedAndroid": "",
+      "admobRewardedIos": "ca-app-pub-8283929441443746/8798438871",
+      "admobRewardedAndroid": "ca-app-pub-8283929441443746/9654169632",
       "eas": {
         "projectId": "e3022202-6eef-48a2-a985-ac0e76a01d32"
       }
