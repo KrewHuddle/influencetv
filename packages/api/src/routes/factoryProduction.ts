@@ -24,7 +24,7 @@ import { ffmpegCaps, whisperConfig, whisperUnavailableReason, type Scene, type S
 import { EdlError, clipsSchema, normalizeClips } from "../services/factory/edl";
 import {
   AiUnavailableError, aiBudgetCents, aiConfig, aiPlan, aiSpendThisMonthCents, buildPlanPrompt, cutPoints,
-  hashInput, heuristicPlan, sanitizePlan, type EpisodePlan,
+  HEURISTIC_PLANNER_VERSION, hashInput, heuristicPlan, sanitizePlan, type EpisodePlan,
 } from "../services/factory/storyPlan";
 
 const router: ExpressRouter = Router();
@@ -182,7 +182,7 @@ router.post("/analyses/:id/plan", requireFactoryRole(...EDITORS),
       return rows[0];
     };
     const heuristic = (fallbackReason: string | null) =>
-      save({ provider: "heuristic", model: null, hash: hashInput(JSON.stringify(points), String(target)), plan: heuristicPlan(points, duration, target), fallbackReason });
+      save({ provider: "heuristic", model: null, hash: hashInput(`heuristic-v${HEURISTIC_PLANNER_VERSION}`, JSON.stringify(points), String(target)), plan: heuristicPlan(points, duration, target), fallbackReason });
 
     if (provider === "heuristic") return ok(res, await heuristic(null), 201);
     if (!segments.length) {

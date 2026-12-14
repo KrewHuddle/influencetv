@@ -48,6 +48,15 @@ export function cutPoints(scenes: Scene[], silences: Silence[], duration: number
 
 const KIND_WEIGHT: Record<CutPoint["kind"], number> = { both: 0, silence: 0.15, scene: 0.3, edge: 0 };
 
+/**
+ * Bump whenever `heuristicPlan()` can produce a different plan for the same
+ * input (cut points + target). It is part of the heuristic plan's cache key in
+ * `routes/factoryProduction.ts`: without it, a saved plan from an older
+ * algorithm is returned for ever, since the input itself never changes.
+ * History: 1 = original greedy split; 2 = hard ceiling of target + 5% (#113).
+ */
+export const HEURISTIC_PLANNER_VERSION = 2;
+
 /** An episode may run this much over the target (5%) before it is split instead. */
 export const EPISODE_TOLERANCE = 0.05;
 /** The longest episode a plan may contain for `target`. */

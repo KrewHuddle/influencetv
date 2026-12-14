@@ -10,7 +10,7 @@ import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { EdlError, cuesForClips, normalizeClips, toSrt, toVtt } from "../services/factory/edl";
-import { buildPlanPrompt, cutPoints, episodeCeiling, heuristicPlan, sanitizePlan, type EpisodePlan } from "../services/factory/storyPlan";
+import { HEURISTIC_PLANNER_VERSION, buildPlanPrompt, cutPoints, episodeCeiling, hashInput, heuristicPlan, sanitizePlan, type EpisodePlan } from "../services/factory/storyPlan";
 import { buildRenderPlan, type BrandingSnapshot } from "../services/factory/render";
 
 describe("EDL normalization", () => {
@@ -98,6 +98,16 @@ describe("episode planning", () => {
   });
   it("keeps a short source as one episode", () => {
     expect(heuristicPlan(cutPoints([], [], 90), 90, 120).episodes).toHaveLength(1);
+  });
+  it("changes the heuristic cache key when the planner version changes", () => {
+    // The route hashes the version in front of the input: a saved plan from an
+    // older algorithm must not be served for the same cut points and target.
+    const input = JSON.stringify(cutPoints([{ idx: 0, start: 0, end: 30, cutScore: 10 }, { idx: 1, start: 30, end: 60, cutScore: 10 }], [], 60));
+    const key = (v: number) => hashInput(`heuristic-v${v}`, input, "260");
+    expect(HEURISTIC_PLANNER_VERSION).toBeGreaterThanOrEqual(2);
+    expect(key(HEURISTIC_PLANNER_VERSION)).not.toBe(key(HEURISTIC_PLANNER_VERSION - 1));
+    expect(key(HEURISTIC_PLANNER_VERSION)).toBe(key(HEURISTIC_PLANNER_VERSION));
+    expect(key(HEURISTIC_PLANNER_VERSION)).not.toBe(hashInput(input, "260"));
   });
   it("sanitizes AI boundaries: snaps, orders, removes overlap and junk", () => {
     const ai: EpisodePlan = {
