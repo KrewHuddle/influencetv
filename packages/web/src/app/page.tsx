@@ -378,6 +378,30 @@ export default function HomePage() {
         </section>
       ) : null}
 
+      {/* creators: get your content on the network */}
+      <section className={`${WRAP} pt-16 sm:pt-20`}>
+        <div className="grid gap-6 border border-itv-border bg-itv-surface p-7 sm:p-10 md:grid-cols-[1fr_auto] md:items-center">
+          <div>
+            <p className="itv-eyebrow">Creators &amp; producers</p>
+            <h2 className="mt-1.5 font-display text-[clamp(2rem,4vw,3rem)] font-bold leading-[0.95]">
+              Your story belongs on TV.
+            </h2>
+            <p className="mt-3 max-w-xl text-[16px] leading-relaxed text-itv-muted">
+              Send in your film, show or series, or start your own channel. On the website, Fire TV, Roku and phones,
+              and you keep 40% of the ad money.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Link href="/submit" className="bg-itv-accent px-6 py-3.5 text-[16px] font-bold text-itv-on-accent hover:bg-itv-accent-strong">
+              Submit your content
+            </Link>
+            <Link href="/partners/start" className="border border-itv-border px-6 py-3.5 text-[16px] font-semibold hover:border-itv-muted">
+              Start a channel
+            </Link>
+          </div>
+        </div>
+      </section>
+
       {/* closing call */}
       <section className={`${WRAP} pt-16 sm:pt-20`}>
         <div className="flex flex-wrap items-end justify-between gap-6 border-t border-itv-border pt-8">

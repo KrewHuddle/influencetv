@@ -21,6 +21,7 @@ import { channelMonitor } from "./services/ChannelMonitor";
 import authRoutes from "./routes/auth";
 import userRoutes from "./routes/users";
 import streamRoutes from "./routes/streams";
+import submissionRoutes from "./routes/submissions";
 import scheduleRoutes from "./routes/schedule";
 import uploadRoutes from "./routes/uploads";
 import subscriptionRoutes from "./routes/subscriptions";
@@ -110,6 +111,7 @@ async function bootstrap(): Promise<void> {
   app.use("/api/users", userRoutes);
   app.use("/api/streams", streamRoutes);
   app.use("/api/uploads", uploadRoutes);
+  app.use("/api/submissions", submissionRoutes);
   app.use("/api/subscriptions", subscriptionRoutes);
   app.use("/api/creators", creatorRoutes);
   app.use("/api/shop", shopRoutes);

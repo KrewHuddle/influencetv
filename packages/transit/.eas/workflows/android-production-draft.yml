@@ -1,0 +1,12 @@
+name: Android build to Play production (draft, not sent for review)
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  submit_android:
+    type: submit
+    params:
+      platform: android
+      build_id: 0336a2cd-8d56-474d-a336-6e605c7dd54c
+      profile: play-production-draft

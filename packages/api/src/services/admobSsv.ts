@@ -66,7 +66,8 @@ export async function verifyAdmobCallback(rawQuery: string): Promise<AdReward | 
   if (!pem || !verifyWithPem(parts.content, parts.signature, pem)) return null;
   const q = new URLSearchParams(parts.content);
   const transactionId = q.get("transaction_id");
-  const userId = q.get("user_id");
-  if (!transactionId || !userId) return null;
-  return { transactionId, userId, customData: q.get("custom_data"), adUnit: q.get("ad_unit") };
+  if (!transactionId) return null;
+  // AdMob's "Verify url" test is signed but may carry no user id. It is genuine,
+  // so it returns a reward with an empty user id, which earns nothing.
+  return { transactionId, userId: q.get("user_id") ?? "", customData: q.get("custom_data"), adUnit: q.get("ad_unit") };
 }

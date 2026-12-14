@@ -107,8 +107,8 @@ async function registerUpload(
   const { rows } = await query<{ id: string }>(
     `INSERT INTO videos
        (creator_id, title, description, type, rating, genre, tags, is_premium,
-        status, s3_original_key)
-     VALUES ($1,$2,$3,$4::video_type,$5::content_rating,$6,$7,$8,'uploading',$9)
+        status, s3_original_key, held_for_review)
+     VALUES ($1,$2,$3,$4::video_type,$5::content_rating,$6,$7,$8,'uploading',$9,$10)
      RETURNING id`,
     [
       user.id,
@@ -120,6 +120,8 @@ async function registerUpload(
       tags,
       isPremium,
       key,
+      // Sent in through "Submit your content": private until approved.
+      b.hold === "true",
     ]
   );
   const videoId = rows[0].id;
@@ -182,7 +184,7 @@ router.post(
     }
     await completeMultipartUpload(buckets.uploads, b.key, b.uploadId, parts);
     const fields: Record<string, string> = {};
-    for (const k of ["replaceVideoId", "title", "description", "genre", "tags", "type", "rating", "isPremium"]) {
+    for (const k of ["replaceVideoId", "title", "description", "genre", "tags", "type", "rating", "isPremium", "hold"]) {
       if (typeof b[k] === "string") fields[k] = b[k] as string;
     }
     const out = await registerUpload(b.key, typeof b.filename === "string" ? b.filename : "video.mp4", fields, req.user!);

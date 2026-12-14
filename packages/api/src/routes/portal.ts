@@ -28,6 +28,7 @@ import { redisClient } from "../config/redis";
 import type { ChannelPlan } from "../config/pricing";
 import { requireFeature } from "../services/planLimits";
 import { AGREEMENT_VERSION, createChannelWithOwner, notifyAdminsSubmitted, setupState } from "../services/channelOnboarding";
+import { readSignature, recordAcceptance } from "../services/agreements";
 import { setupUrl } from "../services/onboardingReminders";
 import { channelStartedEmail, sendEmail } from "../config/email";
 
@@ -182,20 +183,19 @@ router.post(
   })
 );
 
-// POST /api/portal/channels/:channelId/setup/agreement  { version }
+// POST /api/portal/channels/:channelId/setup/agreement  { version, signerName, organization? }
 router.post(
   "/channels/:channelId/setup/agreement",
   ownerOnly,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
-    if ((req.body?.version as string) !== AGREEMENT_VERSION) {
-      throw badRequest("Please read the latest agreement and accept again", "STALE_AGREEMENT");
-    }
+    const sig = readSignature(req.body);
+    await recordAcceptance(req, req.user!.id, sig, { channelId: req.params.channelId });
     await query(
       `UPDATE channels SET agreement_version = $2, agreement_accepted_at = NOW(), agreement_accepted_by = $3
         WHERE id = $1`,
       [req.params.channelId, AGREEMENT_VERSION, req.user!.id]
     );
-    await audit(req, "channel.agreement", req.params.channelId, { version: AGREEMENT_VERSION });
+    await audit(req, "channel.agreement", req.params.channelId, { version: AGREEMENT_VERSION, signer: sig.signerName });
     ok(res, await setupState(req.params.channelId));
   })
 );

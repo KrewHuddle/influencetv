@@ -15,9 +15,10 @@ interface AdminVideo {
   is_vertical?: boolean | null;
   /** Processing has produced something to play (or it is a YouTube title). */
   playable?: boolean;
+  rejection_reason?: string | null;
 }
 
-const TABS = ["all", "processing", "ready", "rejected"];
+const TABS = ["all", "review", "processing", "ready", "rejected"];
 
 export default function AdminContentPage() {
   const [tab, setTab] = useState("all");
@@ -37,6 +38,7 @@ export default function AdminContentPage() {
     v.status === "uploading" ? "Waiting to process"
     : v.status === "processing" ? "Processing"
     : v.status === "failed" ? "Processing failed"
+    : v.status === "rejected" && v.rejection_reason?.startsWith("needs review") ? "Needs review"
     : v.status === "rejected" ? (v.playable ? "Hidden" : "Hidden until processed")
     : v.playable ? "Ready" : "Not processed yet";
 
@@ -66,6 +68,9 @@ export default function AdminContentPage() {
                 {v.duration_seconds ? ` · ${Math.round(v.duration_seconds / 60)} min` : ""}
                 {v.is_vertical ? " · phone-sized" : ""}
               </p>
+              {v.status === "rejected" && v.rejection_reason ? (
+                <p className="text-xs text-itv-faint">{v.rejection_reason}</p>
+              ) : null}
             </div>
             <div className="flex items-center gap-2">
               <Badge>{label(v)}</Badge>

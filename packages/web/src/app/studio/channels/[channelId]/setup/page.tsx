@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { CarriageAcceptance, type CarriageSignature } from "@/components/agreements/CarriageAcceptance";
 import { useParams } from "next/navigation";
 import useSWR from "swr";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
@@ -30,7 +31,7 @@ const TITLE: Record<StepKey, string> = {
   content: "Your first video",
   plan: "Choose a plan",
   payouts: "Get paid",
-  agreement: "Partner agreement",
+  agreement: "Carriage agreement",
   review: "Send it in",
 };
 
@@ -301,26 +302,25 @@ function PayoutsStep({ channelId, done, hasAccount, canManage, busy, act }: {
 function AgreementStep({ channelId, version, done, canManage, busy, act, onNext }: {
   channelId: string; version: string; done: boolean; canManage: boolean; busy: string | null; act: Act; onNext: () => void;
 }) {
-  const [agreed, setAgreed] = useState(false);
+  const [sig, setSig] = useState<CarriageSignature | null>(null);
   return (
     <div className="space-y-4">
       <p className="text-itv-muted">
-        The terms for your content, billing, ad money, payouts and suspension.{" "}
-        <Link href="/partners/agreement" target="_blank" className="text-itv-accent">Read the Channel Partner Agreement</Link>
+        Your channel is carried on a non-exclusive basis: you keep your rights and can show your content anywhere else.
+        Every channel signs the carriage agreement and the content standards before going public.
       </p>
       {done ? (
-        <p className="text-itv-success">Accepted (version {version}).</p>
+        <p className="text-itv-success">Signed (version {version}).</p>
       ) : canManage ? (
         <>
-          <label className="flex items-start gap-2 text-[13px]">
-            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-1" />
-            I&rsquo;ve read the Channel Partner Agreement (version {version}) and accept it for this channel.
-          </label>
-          <Button size="sm" disabled={!agreed} isLoading={busy === "agree"} onClick={() => void act("agree", () => apiPost(`/api/portal/channels/${channelId}/setup/agreement`, { version }), onNext)}>
-            Accept agreement
+          <CarriageAcceptance onChange={setSig} />
+          <Button size="sm" disabled={!sig} isLoading={busy === "agree"} onClick={() => sig && void act("agree", () => apiPost(`/api/portal/channels/${channelId}/setup/agreement`, sig), onNext)}>
+            Sign and continue
           </Button>
         </>
-      ) : null}
+      ) : (
+        <p className="text-[13px] text-itv-muted">The channel owner signs this step.</p>
+      )}
     </div>
   );
 }
