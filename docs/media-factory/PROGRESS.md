@@ -6,7 +6,7 @@ Architecture, roadmap and migration plan: [ARCHITECTURE.md](./ARCHITECTURE.md).
 |---|---|---|
 | 1 | Dashboard, discovery, Internet Archive / NASA / Wikimedia adapters, media library, download manager, copyright registry, original storage, job queue | **Built and tested locally — not yet deployed** |
 | 2 | Analysis (scene detection, transcripts, AI episode plans), micro-series, versioned EDLs, FFmpeg render with branding and captions, production approval | **Built and tested locally — not yet deployed** |
-| 3 | Publish approved episodes as `videos`, programming / scheduling, Transit TV hand-off | Not started |
+| 3 | Publish approved episodes as `videos`, programming / scheduling, Transit TV hand-off | **Built and tested locally — not yet deployed** (screen management deferred) |
 | 4 | Source expansion (LoC, NARA, NASA SVS, Blender), manual purchased-media import | Not started |
 | 5 | Automation (scheduled discovery, budgets enforcement, batch pipelines) | Not started |
 
@@ -255,3 +255,98 @@ Every write is audit-logged (`audit_log.action = factory.*`).
 1. Install whisper.cpp + a model on the worker host (`ggml-base.en.bin` worked well here; ~148 MB). Set `ANTHROPIC_API_KEY` on the API host (Console keys may now start with `sk-ant-usr-`; both formats work).
 2. Add the new env vars to `.env.example` and the deploy config; run migration 047 on staging.
 3. Pilot: produce one full micro-series from an approved title and review it with the production manager.
+
+---
+
+## Phase 3 report
+
+Acceptance: *an administrator can generate a complete Transit TV programming schedule from approved micro-episodes and distribute it to the appropriate playback system.* Met on the local stack: approved episodes were published through the real transcode pipeline, a schedule was generated from them for a linear channel, and the playout engine picked the generated item and fetched its mezzanine file. Not yet deployed.
+
+### How distribution works
+
+There are two playback systems, and both are existing ones; Phase 3 feeds them rather than adding a new player.
+
+1. **Transit TV app / On Demand.** Publishing an approved episode creates a normal `videos` row (type `episode`) under a show, copies the approved render into the uploads bucket and queues the existing transcode. The transcode worker makes the HLS ladder, runs moderation, writes the mezzanine and thumbnail and sets the video `ready`. Collections with the `transit_app` destination publish the show with a `transit_category`, so it appears in the Transit TV app.
+2. **Linear Transit TV channels.** The scheduler writes rows into the existing `schedule` table of a `mode = 'live'` channel. `PlayoutEngine` airs them as it airs any schedule: episodes and network IDs play from the mezzanine, `is_ad_break` rows go to `AdDecisionEngine.selectAdsForBreak`, and gaps get filler or slate. The channel's viewers get a `schedule-updated` socket event.
+
+### Completed functionality
+
+- **Publishing** (`services/factory/publish.ts`): per episode or per series. Checks in order: episode approved, render present, series in an active collection, rights (`assertPublishable` for platform `transit_tv` and the territory, default `US`), rating within the collection's maximum. Idempotent (same render → same video), refuses a second publish while one is in flight, reuses the row after a failed or rejected transcode. A BullMQ `factory-publish` job copies the render and queues the transcode; failures mark the video `failed` with the reason, and a recovery sweep re-queues publishes stuck for 10 minutes.
+- **Programming collections**: editable table, the 11 collections from the spec seeded (5-Minute Western, Classic Comedy Express, Mystery in Minutes, History in 180 Seconds, Cartoon Express, Faith in Minutes, American Stories, Black History in Minutes, Science Express, Movie Express, Influence QuickPlay). Each has a runtime, maximum rating, ad rules (allowed, seconds per break), destinations (Transit app, linear), optional channel, branding template and status.
+- **Transit production preset**: branding template "Influence Transit TV" (1920×1080, burned captions at font 26 with an opaque box, 2 s intro, 3 s outro). Renders now use the series' template, else its collection's template, else the default. Caption size and box are applied with libass `force_style`.
+- **Programming clocks**: editable segment lists (network ID, program, ad break, transition; 1–20 segments, up to 4 h), optional ident and transition videos (must be ready), one default, optional transportation provider for per-provider clocks. Seeded default matches the spec: 0:00–0:05 ID, 0:05–4:25 program (story hook + entertainment), 4:25–4:55 ad break, 4:55–5:00 transition.
+- **Dayparts** (`programming_blocks`): per linear channel; collections in rotation order, days of week, start/end time (equal = all day, overnight allowed), clock, priority for overlaps, minimum hours before an episode repeats. Channels have a time zone (validated against the IANA list).
+- **Scheduler** (`services/factory/programming.ts`, pure and unit-tested): walks the window in the channel's time zone, honours dayparts and DST, packs clock passes back to back, rotates collections one pass at a time, airs episodes in series order, prevents repeats (history from the last 30 days plus the run itself), caps ad breaks by collection rules (no ads without a program), skips ident/transition when no clip is set, leaves existing manual rows alone and reports anything it could not fill. Rights are re-checked at generation time, so a revoked permission keeps an already-published episode off the air.
+- **Preview, commit, undo**: dry run returns the items, totals and warnings. Commit replaces earlier generated rows in the window that have not started (manual rows stay), records a `schedule_runs` row and links each `schedule` row to it. Undo removes a run's future rows; what already aired stays as history. One generation per channel at a time (row lock); the table's no-overlap constraint is the final guard. Windows up to 14 days; nothing is written into the past.
+- **Admin UI**: Programming page (collections, clocks with a visual timeline, dayparts and channel time zone), Transit Schedule page (preview with totals, fill %, warnings, item list in the channel's time zone; send to playout; run history with undo), and a Publish panel on each series page (collection picker, rating, publish all or one, live transcode status).
+- **Audit**: every write records an `audit_log` row (`factory.collection.*`, `factory.clock.*`, `factory.block.*`, `factory.series.collection`, `factory.episode.publish`, `factory.schedule.generate`, `factory.schedule.undo`).
+
+### Roles
+
+- `programming_director`: collections, clocks, dayparts, channel time zone, generate/undo schedules.
+- `production_manager` or `programming_director`: publish episodes, file series into collections.
+- Anyone with factory access: read.
+
+### Files
+
+- `packages/api/src/db/migrations/048_factory_programming.sql`
+- `packages/api/src/services/factory/programming.ts`, `publish.ts`
+- `packages/api/src/routes/factoryProgramming.ts` (mounted at `/api/factory`)
+- `packages/api/src/config/queue.ts` (publish queue), `workers/factoryProductionWorker.ts` (publish worker, recovery)
+- `packages/api/src/services/factory/render.ts`, `routes/factoryProduction.ts` (caption style, collection branding)
+- `packages/api/src/config/env.ts`, `config/storage.ts` (`DO_SPACES_FORCE_PATH_STYLE`)
+- `packages/api/src/__tests__/factoryProgramming.test.ts`
+- `packages/web/src/app/(admin)/admin/factory/programming/page.tsx`, `schedule/page.tsx`
+- `packages/web/src/components/factory/PublishPanel.tsx`; `lib/factory.ts`, admin layout, series page
+
+### Migration
+
+`048_factory_programming.sql`: `videos.factory_episode_id` (unique), `branding_templates.caption_font_size` / `caption_box` + Transit template, `programming_collections` (+ 11 seeds), `micro_series.collection_id` / `show_id`, `programming_clocks` (+ default), `channels.timezone`, `programming_blocks`, `schedule_runs`, `schedule.factory_run_id`. Additive only.
+
+### API endpoints (under `/api/factory`, JWT + factory access)
+
+| Method | Path | Role |
+|---|---|---|
+| GET / POST / PATCH | `/collections`, `/collections/:id` | read / programming_director |
+| PUT | `/series/:id/collection` | production_manager, programming_director |
+| GET / POST / PATCH / DELETE | `/clocks`, `/clocks/:id` | read / programming_director |
+| GET / PATCH | `/programming/channels`, `/programming/channels/:id` (time zone) | read / programming_director |
+| GET / POST / PATCH / DELETE | `/blocks`, `/blocks/:id` | read / programming_director |
+| POST | `/episodes/:id/publish`, `/series/:id/publish` | production_manager, programming_director |
+| GET | `/series/:id/publication` | read |
+| POST | `/schedule/generate` `{channelId, from, to, dryRun, territory}` | programming_director |
+| GET | `/schedule/runs`, `/schedule/channel/:id` | read |
+| POST | `/schedule/runs/:id/undo` | programming_director |
+
+### Environment variables (new)
+
+- `FACTORY_DEFAULT_TERRITORY` (default `US`): territory for rights checks when a request gives none.
+- `DO_SPACES_FORCE_PATH_STYLE` (`true`/`false`, default false): only for S3-compatible test servers (MinIO, `rclone serve s3`). Spaces uses virtual-host style.
+- Publishing needs `DO_SPACES_UPLOADS_BUCKET` set; without it publish returns 503 `PUBLISH_UNAVAILABLE`.
+
+### Testing results (local scratch stack)
+
+- Unit: scheduler suite 15/15 (segment validation, New York/Tokyo clocks, overnight and priority dayparts, DST edge, back-to-back packing, looping, window bounds, repeat prevention, ad rules, no ident/no ads, manual rows, rotation, block hours, short gaps without false warnings, bad input). API and web `tsc --noEmit` clean.
+- Storage: S3 tested against a local `rclone serve s3` (path style) standing in for Spaces; the real transcode worker ran against it.
+- Publish gates, live: viewer → 403; no collection → `NO_COLLECTION`; unapproved → `EPISODE_NOT_APPROVED`; rating above collection → `RATING_ABOVE_COLLECTION`; rights revoked (ad-supported off) → 422 `RIGHTS_BLOCKED` with the reason; second publish in flight → `PUBLISH_IN_PROGRESS`; repeat after ready → idempotent `created:false`.
+- Publish pipeline, live: with S3 down the job retried and marked the video `failed` with the error; after restart, publish again reused the row, copied the render, and the transcode produced 720p/480p/360p HLS (h264/aac, valid master playlist), mezzanine, thumbnail, moderation pass, `ready`, duration 55 s. Show created (`published`, tag = collection slug). Series publish published the remaining approved episode (33 s).
+- Scheduling, live on the `Influence TV` linear channel: no dayparts → `NO_BLOCKS`; daypart on an on-demand channel → `NOT_LINEAR`; viewer → 403. A 2 h commit wrote 152 rows (129 episodes, 23 ad breaks, 55 s gap), no overlaps, a manual row in the window untouched. Regenerating replaced all 152; undo removed them and a second undo returned `ALREADY_UNDONE`. With rights revoked the dry run left the series out with the reason. A clock with a real ident video produced ID → episodes → ad break passes. Clock delete while in use → `IN_USE`; default clock not deletable; duplicate slug → `DUPLICATE`; missing ident video → `VIDEO_NOT_FOUND`. Audit rows written for each action.
+- Playout hand-off: the existing public guide endpoint returned the generated rows; `PlayoutEngine.currentScheduleItem()` returned the generated episode and resolved its mezzanine (`assets` bucket), which downloaded (8.2 MB). The ffmpeg output to a live HLS channel was not run here.
+- UI: Programming, Transit Schedule and the Publish panel loaded with live data in the browser; preview showed totals and items in the channel's time zone. A misleading "nothing eligible" warning for short gaps (before a manual show or at the window end) was found this way and fixed.
+- Security: semgrep on all changed files: no high-severity findings; path-join warnings only (ids are server-made UUIDs; the publish worker now rejects non-UUID ids). gitleaks: no secrets in the changes (one pre-existing false positive in `AdDecisionEngine.ts`, a SQL column list).
+
+### Known limitations
+
+- **Screen management (spec §20) is deferred** to Phase 4 (`screen_devices`, `screen_groups`, playback events). Distribution today is to the Transit TV app and linear channels.
+- Every published factory episode of 60–300 s also joins the Transit TV channel's automatic playlist (existing behaviour of `autoPlaylists.ts`).
+- Caption files are not attached to the published video; burned-in captions are the delivery for Transit. Burn-in was not visually verified here (local FFmpeg lacks libass).
+- Ad breaks rely on the existing ad engine; with no matching campaigns the break plays filler.
+- The live HLS output of a channel airing a generated schedule was not run on this machine.
+- No route-level Jest tests for the new endpoints; they were exercised live against the scratch stack instead.
+
+### Remaining work before Phase 4
+
+1. Run migration 048 on staging; set `DO_SPACES_UPLOADS_BUCKET` (and optionally `FACTORY_DEFAULT_TERRITORY`) on the API and worker hosts.
+2. Upload a network ID and transition clip, set them on the default clock, and grant `programming_director` to the scheduling staff.
+3. Pilot: publish one series into a collection, generate 24 h on a staging linear channel and watch it air through playout, including an ad break with a live campaign.
+

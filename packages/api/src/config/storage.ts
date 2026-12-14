@@ -9,7 +9,7 @@ export const spacesClient = new S3Client({
     accessKeyId: env.DO_SPACES_KEY ?? "",
     secretAccessKey: env.DO_SPACES_SECRET ?? "",
   },
-  forcePathStyle: false,
+  forcePathStyle: env.DO_SPACES_FORCE_PATH_STYLE === "true",
 });
 
 export const buckets = {

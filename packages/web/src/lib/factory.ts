@@ -44,6 +44,10 @@ export interface FactoryPermissions {
   canEdit: boolean;
   /** Production: episode review, series approval, branding templates. */
   canApprove: boolean;
+  /** Programming: collections, clocks, dayparts, schedules. */
+  canProgram: boolean;
+  /** Publish approved episodes and file series into collections. */
+  canPublish: boolean;
 }
 
 export function useFactoryMe(): FactoryPermissions {
@@ -64,6 +68,8 @@ export function useFactoryMe(): FactoryPermissions {
     canResearch: has("copyright_reviewer") || has("acquisition_manager"),
     canEdit: has("video_editor") || has("production_manager"),
     canApprove: has("production_manager"),
+    canProgram: has("programming_director"),
+    canPublish: has("production_manager") || has("programming_director"),
   };
 }
 
@@ -599,3 +605,163 @@ export function useStableUrl(key: string | null | undefined, url: string | null 
   }
   return ref.current!.url;
 }
+
+// ─── programming (Phase 3) ───
+export const RATINGS = ["G", "PG", "PG-13", "TV-14", "TV-MA"] as const;
+export const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+export const SEGMENT_KINDS = ["ident", "program", "ad_break", "transition"] as const;
+export type SegmentKind = (typeof SEGMENT_KINDS)[number];
+export const SEGMENT_LABELS: Record<SegmentKind, string> = {
+  ident: "Network ID",
+  program: "Program",
+  ad_break: "Ad break",
+  transition: "Transition",
+};
+
+export interface Collection {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  logo_url: string | null;
+  artwork_url: string | null;
+  branding_template_id: string | null;
+  branding_name: string | null;
+  default_runtime_seconds: number;
+  max_rating: string;
+  ads_allowed: boolean;
+  max_ad_seconds: number;
+  destinations: string[];
+  transit_category: string | null;
+  channel_id: string | null;
+  channel_name: string | null;
+  status: "active" | "archived";
+  series_count: number;
+  published_episodes: number;
+}
+
+export interface ClockSegment {
+  kind: SegmentKind;
+  seconds: number;
+  label?: string;
+}
+
+export interface ProgrammingClock {
+  id: string;
+  name: string;
+  description: string | null;
+  provider: string | null;
+  segments: ClockSegment[];
+  ident_video_id: string | null;
+  ident_title: string | null;
+  ident_seconds: number | null;
+  transition_video_id: string | null;
+  transition_title: string | null;
+  transition_seconds: number | null;
+  is_default: boolean;
+  block_count: number;
+}
+
+export interface LinearChannel {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+  timezone: string;
+  hls_output_url: string | null;
+  blocks: number;
+  scheduled_until: string | null;
+}
+
+export interface ProgrammingBlock {
+  id: string;
+  channel_id: string;
+  channel_name: string;
+  name: string;
+  clock_id: string;
+  clock_name: string;
+  collection_ids: string[];
+  collection_names: string[] | null;
+  days_of_week: number[];
+  start_time: string;
+  end_time: string;
+  priority: number;
+  min_repeat_hours: number;
+  active: boolean;
+}
+
+export interface Publication {
+  series: {
+    id: string;
+    title: string;
+    collection_id: string | null;
+    collection_name: string | null;
+    destinations: string[] | null;
+    max_rating: string | null;
+    show_id: string | null;
+    show_status: string | null;
+  };
+  episodes: Array<{
+    id: string;
+    episode_number: number;
+    title: string;
+    status: string;
+    video_id: string | null;
+    video_status: string | null;
+    rating: string | null;
+    duration_seconds: number | null;
+    hls_url: string | null;
+    rejection_reason: string | null;
+    published_at: string | null;
+  }>;
+}
+
+export interface ScheduleItem {
+  kind: "video" | "ad_break";
+  segment: SegmentKind;
+  title: string;
+  videoId: string | null;
+  episodeId: string | null;
+  collectionId: string | null;
+  blockId: string;
+  start: string;
+  end: string;
+}
+
+export interface GenerateResult {
+  dryRun: boolean;
+  runId: string | null;
+  replaced: number;
+  window: { from: string; to: string };
+  stats: { episodes: number; adBreaks: number; programSeconds: number; adSeconds: number; identSeconds: number; gapSeconds: number };
+  warnings: string[];
+  items: ScheduleItem[];
+  totalItems: number;
+  truncated: boolean;
+}
+
+export interface ScheduleRun {
+  id: string;
+  channel_id: string;
+  channel_name: string;
+  window_start: string;
+  window_end: string;
+  items: number;
+  episodes: number;
+  ad_breaks: number;
+  gap_seconds: number;
+  warnings: string[];
+  status: "committed" | "undone";
+  created_at: string;
+  created_by_name: string | null;
+  rows_remaining: number;
+}
+
+export const VIDEO_STATUS_TONES: Record<string, Tone> = {
+  uploading: "accent",
+  processing: "accent",
+  ready: "success",
+  failed: "live",
+  rejected: "live",
+};
+export const videoStatusTone = (s: string | null | undefined): Tone => (s ? VIDEO_STATUS_TONES[s] ?? "neutral" : "neutral");

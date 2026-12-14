@@ -174,3 +174,14 @@ export async function enqueueAnalysis(analysisId: string): Promise<void> {
 export async function enqueueRender(renderJobId: string, attempt = 0): Promise<void> {
   await factoryRenderQueue.add("render", { renderJobId }, { jobId: `${renderJobId}-${attempt}` });
 }
+
+// ─── Media Factory Phase 3: publishing approved episodes as videos ───
+export const FACTORY_PUBLISH_QUEUE = "factory-publish";
+export interface FactoryPublishJob { videoId: string; renderJobId: string; userId: string }
+export const factoryPublishQueue = new Queue<FactoryPublishJob, void, string>(
+  FACTORY_PUBLISH_QUEUE, { connection: bullConnection, defaultJobOptions: productionJobOptions }
+);
+/** One job per video and render; `attempt` keeps a retry distinct. */
+export async function enqueuePublish(job: FactoryPublishJob, attempt = 0): Promise<void> {
+  await factoryPublishQueue.add("publish", job, { jobId: `${job.videoId}-${job.renderJobId}-${attempt}` });
+}
