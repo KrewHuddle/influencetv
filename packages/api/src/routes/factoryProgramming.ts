@@ -500,7 +500,7 @@ async function loadInputs(c: PoolClient, channelId: string, territory: string): 
   for (const r of ep.rows) {
     if (!rightsOk.get(r.asset_id)) continue;
     const list = candidates.get(r.collection_id) ?? [];
-    list.push({ videoId: r.video_id, episodeId: r.episode_id, seriesId: r.series_id, title: r.title, durationSeconds: Math.round(Number(r.duration_seconds)) });
+    list.push({ videoId: r.video_id, episodeId: r.episode_id, seriesId: r.series_id, seriesTitle: r.series_title, title: r.title, durationSeconds: Math.round(Number(r.duration_seconds)) });
     candidates.set(r.collection_id, list);
   }
   for (const [id, rules] of collections) if (!candidates.get(id)?.length) excluded.push(`"${rules.name}" has no published, playable episodes yet.`);

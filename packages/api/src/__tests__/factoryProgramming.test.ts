@@ -166,3 +166,37 @@ describe("schedule generation", () => {
     expect(() => generateSchedule(input({ toMs: at("2027-01-14T15:00:00Z") }))).toThrow(/at most/);
   });
 });
+
+describe("episodes that can never fit", () => {
+  it("warns once per over-long episode and counts it, while the fitting one still airs", () => {
+    // The pilot: a 330 s and a 240 s episode against a 260 s program segment. Only the
+    // 240 s one ever aired, and nothing said why.
+    const r = generateSchedule(input({
+      blocks: [block({ minRepeatHours: 0 })],
+      candidates: new Map([["western", [ep("long", 330), ep("short", 240)]]]),
+    }));
+    const aired = new Set(r.items.filter((i) => i.segment === "program").map((i) => i.title));
+    expect(aired).toEqual(new Set(["short"]));
+    expect(r.stats.skippedTooLong).toBe(1);
+    const tooLong = r.warnings.filter((w) => w.includes("never airs"));
+    expect(tooLong).toHaveLength(1);
+    expect(tooLong[0]).toMatch(/"Western": episode "long" \(series "s1"\) runs 330s, longer than the 260s program segment/);
+  });
+
+  it("uses the largest program segment across the clocks that air the collection", () => {
+    const long: ProgrammingClock = { id: "k2", name: "Long form", segments: [{ kind: "program", seconds: 600 }], ident: null, transition: null };
+    const r = generateSchedule(input({
+      blocks: [block({ minRepeatHours: 0 }), block({ id: "b2", clockId: "k2", startTime: "12:00", endTime: "13:00", priority: 5, minRepeatHours: 0 })],
+      clocks: new Map([["k1", input().clocks.get("k1")!], ["k2", long]]),
+      candidates: new Map([["western", [ep("long", 330), ep("huge", 700)]]]),
+    }));
+    expect(r.stats.skippedTooLong).toBe(1);
+    expect(r.warnings.filter((w) => w.includes("never airs"))[0]).toMatch(/"huge".*700s, longer than the 600s/);
+  });
+
+  it("reports nothing when everything fits", () => {
+    const r = generateSchedule(input({ blocks: [block({ minRepeatHours: 0 })] }));
+    expect(r.stats.skippedTooLong).toBe(0);
+    expect(r.warnings.some((w) => w.includes("never airs"))).toBe(false);
+  });
+});
