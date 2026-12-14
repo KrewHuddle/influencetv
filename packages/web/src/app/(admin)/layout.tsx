@@ -13,6 +13,18 @@ const SECTIONS = [
     ],
   },
   {
+    label: "Media Factory",
+    items: [
+      { href: "/admin/factory", label: "Dashboard" },
+      { href: "/admin/factory/discovery", label: "Content Discovery" },
+      { href: "/admin/factory/queue", label: "Acquisition Queue" },
+      { href: "/admin/factory/library", label: "Media Library" },
+      { href: "/admin/factory/rights", label: "Copyright & Rights" },
+      { href: "/admin/factory/sources", label: "Content Sources" },
+      { href: "/admin/factory/settings", label: "Settings" },
+    ],
+  },
+  {
     label: "Content",
     items: [
       { href: "/admin/content", label: "Content Library" },
@@ -60,7 +72,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     );
 
   const isActive = (href: string) =>
-    href === "/admin" ? path === "/admin" : path.startsWith(href);
+    href === "/admin" || href === "/admin/factory" ? path === href : path.startsWith(href);
 
   return (
     <div>
