@@ -31,6 +31,12 @@
         "ascAppId": "6846221358",
         "appleTeamId": "95XD6875TL"
       }
+    },
+    "play-production-draft": {
+      "android": {
+        "track": "production",
+        "releaseStatus": "draft"
+      }
     }
   }
 }
