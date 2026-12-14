@@ -47,7 +47,8 @@ export function HlsPlayer({
     p.loop = loop;
     p.muted = muted;
     p.staysActiveInBackground = false;
-    p.showNowPlayingNotification = true;
+    // Android: no lock-screen player until background playback returns (needs a Play demo video).
+    p.showNowPlayingNotification = Platform.OS === "ios";
   });
 
   // Seek once, when the video is ready.
