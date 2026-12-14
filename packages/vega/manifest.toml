@@ -2,9 +2,9 @@ schema-version = 1
 
 [package]
 title = "Influence TV Network"
-version = "0.3.0"
+version = "1.0.0"
 # Floor so local builds pass vpt validate; pass an increasing --build-number for every Appstore upload.
-build-number = 1
+build-number = 2
 id = "com.influencetvnetwork.firetv"
 
 [os.version]
