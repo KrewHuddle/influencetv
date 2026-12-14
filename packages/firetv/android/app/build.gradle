@@ -44,11 +44,13 @@ android {
 
     namespace "com.influencetvnetwork.firetv"
     defaultConfig {
-        applicationId "com.influencetvnetwork.firetv"
+        // Takes over the Influence TV Network listing that has been live on the Amazon
+        // Appstore since 2016 (a web app Amazon converted): same package name, higher version.
+        applicationId "com.amazon.rialto.cordova.webapp.webappda85a5000c9f4824b165ba500a2731a7"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "0.3.0"
+        versionCode 1500000200
+        versionName "1.0.0"
         // Fire TV hardware is ARM only — leave the x86 libraries out of the APK.
         ndk { abiFilters "armeabi-v7a", "arm64-v8a" }
     }

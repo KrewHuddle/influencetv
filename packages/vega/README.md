@@ -6,7 +6,7 @@ Fire TV sticks running Vega OS can't run the Android-based app in
 channels, On Demand, shows, search and players — and every change to the /tv
 pages reaches Vega devices without a store release.
 
-- Package ID: `com.influencetvnetwork.firetv` (manifest.toml)
+- Package ID: `com.amazon.rialto.cordova.webapp.webappda85a5000c9f4824b165ba500a2731a7` (manifest.toml)
 - Built on GitHub by `.github/workflows/vega.yml` with Amazon's Vega SDK; the
   `.vpkg` is attached to each run as the `influencetv-vega` artifact.
 - Back on the TV home asks the page; the page sends `{type: "exit"}` (see
@@ -17,7 +17,7 @@ pages reaches Vega devices without a store release.
 With the Vega SDK on your computer and the Fire TV in developer mode:
 
     vega device list
-    vega run-app influencetv_aarch64.vpkg com.influencetvnetwork.firetv.main -d <device serial>
+    vega run-app influencetv_aarch64.vpkg com.amazon.rialto.cordova.webapp.webappda85a5000c9f4824b165ba500a2731a7.main -d <device serial>
 
 ## Store
 

@@ -43,8 +43,9 @@ then put these in `~/.gradle/gradle.properties`:
 
 ## Before submitting to the Amazon Appstore
 
-- **Package name** is `com.influencetvnetwork.firetv`. It can never be changed
-  after the first submission.
+- **Package name** is `com.amazon.rialto.cordova.webapp.webappda85a5000c9f4824b165ba500a2731a7`, the package of the Influence TV Network
+  listing that has been live since 2016 (Amazon converted the old web app). Updates
+  must keep this name and raise `versionCode` (now 1500000200).
 - Replace the placeholder banner (`android/app/src/main/res/drawable-xhdpi/tv_banner.png`,
   320×180) and launcher icons (`mipmap-*/ic_launcher.png`) with final artwork.
 - `src/lib/constants.ts` holds the API and activation URLs.

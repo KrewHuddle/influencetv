@@ -1,8 +1,8 @@
 {
   "appName": "Influence TV Network",
-  "packageName": "com.influencetvnetwork.firetv",
-  "versionName": "0.3.0",
-  "versionCode": 3,
+  "packageName": "com.amazon.rialto.cordova.webapp.webappda85a5000c9f4824b165ba500a2731a7",
+  "versionName": "1.0.0",
+  "versionCode": 1500000200,
   "minSdkVersion": 25,
   "targetSdkVersion": 34,
   "targetPlatform": "Amazon Fire TV",

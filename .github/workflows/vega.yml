@@ -44,7 +44,7 @@ jobs:
           vega project list-templates || true
           vega project generate --help || true
           mkdir -p /tmp/scaffold && cd /tmp/scaffold
-          vega project generate -t vegaWebview -n influencetv --packageId com.influencetvnetwork.firetv --uri https://influencetvnetwork.com/tv -o /tmp/scaffold
+          vega project generate -t vegaWebview -n influencetv --packageId com.amazon.rialto.cordova.webapp.webappda85a5000c9f4824b165ba500a2731a7 --uri https://influencetvnetwork.com/tv -o /tmp/scaffold
           find /tmp/scaffold -maxdepth 3 -not -path "*/node_modules*" | head -100
       - uses: actions/upload-artifact@v4
         if: ${{ inputs.scaffold || hashFiles('packages/vega/package.json') == '' }}
