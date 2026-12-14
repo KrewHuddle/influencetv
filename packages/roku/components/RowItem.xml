@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One tile: 16:9 artwork with a title underneath, a LIVE badge for live channels,
-     a progress bar for part-watched videos, and branded fallback art when a
-     thumbnail is missing or fails to load. -->
+<!-- One tile: 16:9 artwork, title and a second line (Now: … / Ep 3 · 24 min /
+     6 episodes), LIVE and channel-number badges on live channels, a progress bar
+     on part-watched videos, branded fallback art when a thumbnail is missing.
+     The focused tile grows slightly. -->
 <component name="RowItem" extends="Group">
   <interface>
     <field id="itemContent" type="node" onChange="onContent" />
@@ -11,15 +12,24 @@
   </interface>
   <script type="text/brightscript" uri="pkg:/components/RowItem.brs" />
   <children>
-    <Poster id="fallback" uri="pkg:/images/tile_fallback.jpg" loadDisplayMode="scaleToZoom" visible="false" />
-    <Label id="fallbackTitle" horizAlign="center" vertAlign="center" wrap="true" maxLines="3" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" visible="false" />
-    <Poster id="poster" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/tile_loading.png" />
-    <Rectangle id="progressBg" color="0x00000099" height="8" visible="false">
-      <Rectangle id="progressFill" color="0xE91E8CFF" height="8" />
-    </Rectangle>
-    <Rectangle id="badge" color="0xE91E8CFF" width="84" height="34" translation="[12, 12]" visible="false">
-      <Label id="badgeText" text="LIVE" width="84" height="34" horizAlign="center" vertAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
-    </Rectangle>
-    <Label id="title" font="font:SmallSystemFont" color="0xB8B8C8FF" wrap="false" horizAlign="left" />
+    <Group id="card">
+      <Poster id="fallback" uri="pkg:/images/tile_fallback.jpg" loadDisplayMode="scaleToZoom" visible="false" />
+      <Label id="fallbackTitle" horizAlign="center" vertAlign="center" wrap="true" maxLines="3" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" visible="false" />
+      <Poster id="poster" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/tile_loading.png" />
+      <Rectangle id="progressBg" color="0x00000099" height="8" visible="false">
+        <Rectangle id="progressFill" color="0xE91E8CFF" height="8" />
+      </Rectangle>
+      <Group id="liveBadge" translation="[12, 12]" visible="false">
+        <Poster uri="pkg:/images/badge_pink.9.png" width="96" height="34" />
+        <Poster uri="pkg:/images/dot.png" width="12" height="12" translation="[12, 11]" />
+        <Label text="LIVE" translation="[30, 0]" width="60" height="34" vertAlign="center" font="font:SmallestBoldSystemFont" color="0xFFFFFFFF" />
+      </Group>
+      <Group id="chBadge" visible="false">
+        <Poster uri="pkg:/images/badge_dark.9.png" width="80" height="34" />
+        <Label id="chText" width="80" height="34" horizAlign="center" vertAlign="center" font="font:SmallestBoldSystemFont" color="0xFFFFFFFF" />
+      </Group>
+    </Group>
+    <Label id="title" font="font:SmallBoldSystemFont" color="0xB8B8C8FF" wrap="false" horizAlign="left" />
+    <Label id="subtitle" font="font:SmallestSystemFont" color="0x8E8EA4FF" wrap="false" horizAlign="left" />
   </children>
 </component>

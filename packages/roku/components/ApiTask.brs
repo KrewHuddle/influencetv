@@ -79,7 +79,9 @@ function channelNode(ch as Object) as Object
     n.url = safeStr(ch.hls_output_url)
     n.streamFormat = "hls"
     n.live = true
-    n.addFields({ kind: "live", itemId: ch.id, slug: safeStr(ch.slug), progress: 0.0 })
+    num = 0
+    if ch.number <> invalid then num = ch.number
+    n.addFields({ kind: "live", itemId: ch.id, slug: safeStr(ch.slug), progress: 0.0, chNumber: num })
     return n
 end function
 
@@ -141,12 +143,15 @@ function playable(v as Object) as Boolean
     if v.is_premium = true then return false
     if v.is_patron_exclusive = true then return false
     if v.channel_slug <> invalid and v.channel_slug = TransitSlug() then return false
+    ' Network idents and transitions are for the live channel, not for browsing.
+    if v.genre <> invalid and LCase(v.genre) = "branding" then return false
     return true
 end function
 
-function newRow(title as String) as Object
+function newRow(title as String, section = "" as String) as Object
     row = CreateObject("roSGNode", "ContentNode")
     row.title = title
+    row.addFields({ section: section })
     return row
 end function
 
@@ -161,7 +166,7 @@ function buildHome() as Dynamic
 
     ' Live TV: main channel first, then the rest.
     live = getJson("/api/channels?live=true")
-    row = newRow("Live TV")
+    row = newRow("Live TV", "live")
     if live <> invalid and live.channels <> invalid
         for each ch in live.channels
             if ch.is_main = true and ch.hls_output_url <> invalid and ch.requires_premium <> true then row.appendChild(channelNode(ch))
@@ -175,7 +180,7 @@ function buildHome() as Dynamic
     addRow(root, row)
 
     ' Continue Watching (this Roku's own history).
-    row = newRow("Continue Watching")
+    row = newRow("Continue Watching", "continue")
     for each p in ProgressList()
         n = CreateObject("roSGNode", "ContentNode")
         n.id = "v:" + p.id
@@ -193,7 +198,7 @@ function buildHome() as Dynamic
     ' New and Trending.
     for each pair in [["New on Influence TV", "new"], ["Trending", "trending"]]
         data = getJson("/api/browse?sort=" + pair[1] + "&playable=native&shape=wide&exclude_channel=" + TransitSlug() + "&limit=" + RowLimit().ToStr())
-        row = newRow(pair[0])
+        row = newRow(pair[0], pair[1])
         if data <> invalid and data.items <> invalid
             for each v in data.items
                 if playable(v) then row.appendChild(videoNode(v))
@@ -216,7 +221,7 @@ function buildHome() as Dynamic
                     g = safeStr(s.genre)
                     if g = "" or g = "Influence QuickPlay" then g = "More Shows"
                     if byGenre[g] = invalid
-                        byGenre[g] = newRow(g)
+                        byGenre[g] = newRow(g, "category")
                         genres.push(g)
                     end if
                     byGenre[g].appendChild(showNode(s, count))
@@ -231,7 +236,7 @@ function buildHome() as Dynamic
     ' Channels (open their libraries) and uploads that aren't on a channel yet.
     data = getJson("/api/browse/by-channel?playable=native&shape=wide&exclude_channel=" + TransitSlug() + "&limit=" + RowLimit().ToStr())
     if data <> invalid
-        row = newRow("Channels")
+        row = newRow("Channels", "channels")
         if data.channels <> invalid
             for each group in data.channels
                 if group.channel.slug <> TransitSlug()
@@ -247,7 +252,7 @@ function buildHome() as Dynamic
         end if
         addRow(root, row)
 
-        row = newRow("More to Watch")
+        row = newRow("More to Watch", "more")
         if data.unassigned <> invalid
             for each v in data.unassigned
                 if playable(v) then row.appendChild(videoNode(v))
