@@ -7,6 +7,7 @@ import { notFound } from "../middleware/errorHandler";
 import { loadPlaylists, positionTitle } from "../services/playlists";
 import { positionAt, slotsBetween } from "../services/playlistClock";
 import { publicChannel } from "../services/channelStatus";
+import { factoryVideoAllowed } from "../services/factory/distribution";
 import { SPOTLIGHT_SQL } from "../services/planLimits";
 import { optionalAuth } from "../middleware/auth";
 import { hideLocked } from "../services/transit";
@@ -156,6 +157,7 @@ router.get(
               src.name AS from_channel_name, src.slug AS from_channel_slug
          FROM channel_playlist_items p
          JOIN videos v ON v.id = p.video_id AND v.status = 'ready'
+          AND ${factoryVideoAllowed("influence_tv")}
          LEFT JOIN shows sh ON sh.id = v.show_id AND sh.status = 'published'
          LEFT JOIN show_seasons se ON se.id = v.season_id
          LEFT JOIN channels src ON src.id = COALESCE(v.channel_id, (

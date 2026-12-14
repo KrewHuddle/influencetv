@@ -7,6 +7,7 @@ import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
 import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
 import type { AuthedRequest } from "../types";
+import { factoryVideoAllowed } from "../services/factory/distribution";
 
 const router: ExpressRouter = Router();
 
@@ -190,7 +191,7 @@ router.get(
               u.id AS creator_id, u.display_name AS creator_name,
               u.username AS creator_username, u.avatar_url AS creator_avatar
        FROM videos v JOIN users u ON u.id = v.creator_id
-       WHERE v.id = $1 AND v.status = 'ready'`,
+       WHERE v.id = $1 AND v.status = 'ready' AND ${factoryVideoAllowed("influence_tv")}`,
       [req.params.videoId]
     );
     const video = rows[0];

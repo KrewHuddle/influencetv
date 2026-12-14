@@ -344,6 +344,20 @@ There are two playback systems, and both are existing ones; Phase 3 feeds them r
 - The live HLS output of a channel airing a generated schedule was not run on this machine.
 - No route-level Jest tests for the new endpoints; they were exercised live against the scratch stack instead.
 
+### Where episodes air (added after the pilot)
+
+Factory shorts are made for the Transit TV app. Where a series airs is chosen **before it goes live**, on its Publish panel, from the destinations its collection allows (Programming → collection → *May air on*):
+
+| Destination | What it reaches | How it is enforced |
+|---|---|---|
+| `transit_app` | Transit TV app | the show gets its Transit category (`/api/transit` lists by category) |
+| `influence_tv` | Influence TV On Demand: Roku, Fire TV, web and mobile browse, search, show pages, the Transit TV channel feed, direct video pages | `factoryVideoAllowed` / `factoryShowAllowed` (`services/factory/distribution.ts`) in `browse.ts`, `channels.ts` feed, `shows.ts`, `videos.ts` |
+| `linear` | scheduled (live) channels | scheduler candidates require it (`factoryProgramming.ts`) |
+
+Migration `049_factory_destinations.sql`: collections default to `{transit_app}` and every existing collection is reset to it; `micro_series.destinations` (NULL = the collection's). `POST .../publish` takes `destinations`; `PUT /api/factory/series/:id/destinations` changes it later and updates the show at once. A linear-only series keeps a draft show. The Transit TV app reads only `/api/transit`, so it is unaffected by the Influence TV gates.
+
+Consequence for the pilot: run `d7205dcc` was generated while collections defaulted to `{transit_app,linear}`; after migration 049 no collection goes to linear, so regenerate (or undo) that run unless the collection is deliberately opened to linear.
+
 ### Remaining work before Phase 4
 
 1. ~~Run migration 048~~ (applied on production 2026-12-14 via PR #103). Set `DO_SPACES_UPLOADS_BUCKET` (and optionally `FACTORY_DEFAULT_TERRITORY`) on the API and worker hosts; without it, publish jobs fail and the video is marked `failed`.

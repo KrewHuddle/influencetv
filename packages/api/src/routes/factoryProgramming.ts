@@ -21,6 +21,7 @@ import { validateBody } from "../utils/validate";
 import { factoryAudit, requireFactoryAccess, requireFactoryRole, type FactoryRequest } from "../services/factory/roles";
 import { NotPublishableError, assertPublishable } from "../services/factory/copyright";
 import { PublishError, RATINGS, TRANSIT_PLATFORM, publishEpisode } from "../services/factory/publish";
+import { DESTINATIONS, DestinationError, effectiveDestinations, resolveDestinations, showStateFor } from "../services/factory/distribution";
 import {
   MAX_WINDOW_DAYS, generateSchedule, isTimeZone, segmentsSchema,
   type Candidate, type ClipRef, type CollectionRules, type GenerateResult, type ProgrammingBlock, type ProgrammingClock,
@@ -81,7 +82,7 @@ const collectionSchema = z.object({
   max_rating: z.enum(RATINGS).optional(),
   ads_allowed: z.boolean().optional(),
   max_ad_seconds: z.number().int().min(0).max(300).optional(),
-  destinations: z.array(z.enum(["transit_app", "linear"])).max(2).optional(),
+  destinations: z.array(z.enum(DESTINATIONS)).max(DESTINATIONS.length).optional(),
   transit_category: z.enum(["drama", "motivation", "business", "cooking", "faith"]).nullable().optional(),
   channel_id: uuid.nullable().optional(),
   status: z.enum(["active", "archived"]).optional(),
@@ -339,6 +340,9 @@ router.delete("/blocks/:id", requireFactoryRole(DIRECTOR), asyncHandler(async (r
 const publishSchema = z.object({
   rating: z.enum(RATINGS).optional(),
   territory: z.string().trim().regex(/^[A-Za-z]{2}$/).optional(),
+  // Where the series airs; within its collection's destinations. Remembered on
+  // the series. Left out: the series' earlier choice, else the collection's.
+  destinations: z.array(z.enum(DESTINATIONS)).min(1).max(DESTINATIONS.length).optional(),
 });
 
 function rethrowPublish(err: unknown): never {
@@ -349,10 +353,10 @@ function rethrowPublish(err: unknown): never {
 router.post("/episodes/:id/publish", requireFactoryRole(...PUBLISHERS), validateBody(publishSchema),
   asyncHandler(async (req: FactoryRequest, res: Response) => {
     const id = idParam(req);
-    const { rating, territory } = req.body as z.infer<typeof publishSchema>;
+    const { rating, territory, destinations } = req.body as z.infer<typeof publishSchema>;
     try {
-      const r = await publishEpisode(id, req.user!.id, { rating, territory: (territory ?? DEFAULT_TERRITORY).toUpperCase() });
-      if (r.created) await factoryAudit(req, "episode.publish", "micro_episode", id, { videoId: r.videoId, rating, territory });
+      const r = await publishEpisode(id, req.user!.id, { rating, territory: (territory ?? DEFAULT_TERRITORY).toUpperCase(), destinations });
+      if (r.created) await factoryAudit(req, "episode.publish", "micro_episode", id, { videoId: r.videoId, rating, territory, destinations: r.destinations });
       ok(res, r, r.created ? 202 : 200);
     } catch (err) { rethrowPublish(err); }
   }));
@@ -360,7 +364,7 @@ router.post("/episodes/:id/publish", requireFactoryRole(...PUBLISHERS), validate
 router.post("/series/:id/publish", requireFactoryRole(...PUBLISHERS), validateBody(publishSchema),
   asyncHandler(async (req: FactoryRequest, res: Response) => {
     const id = idParam(req);
-    const { rating, territory } = req.body as z.infer<typeof publishSchema>;
+    const { rating, territory, destinations } = req.body as z.infer<typeof publishSchema>;
     const { rows } = await query<{ id: string; episode_number: number }>(
       `SELECT e.id, e.episode_number FROM micro_episodes e
         WHERE e.series_id = $1 AND e.status = 'approved'
@@ -371,14 +375,14 @@ router.post("/series/:id/publish", requireFactoryRole(...PUBLISHERS), validateBo
     const results: Array<{ episodeId: string; episodeNumber: number; videoId?: string; error?: { code: string; message: string } }> = [];
     for (const e of rows) {
       try {
-        const r = await publishEpisode(e.id, req.user!.id, { rating, territory: (territory ?? DEFAULT_TERRITORY).toUpperCase() });
-        if (r.created) await factoryAudit(req, "episode.publish", "micro_episode", e.id, { videoId: r.videoId, rating, territory });
+        const r = await publishEpisode(e.id, req.user!.id, { rating, territory: (territory ?? DEFAULT_TERRITORY).toUpperCase(), destinations });
+        if (r.created) await factoryAudit(req, "episode.publish", "micro_episode", e.id, { videoId: r.videoId, rating, territory, destinations: r.destinations });
         results.push({ episodeId: e.id, episodeNumber: e.episode_number, videoId: r.videoId });
       } catch (err) {
         if (!(err instanceof PublishError)) throw err;
         results.push({ episodeId: e.id, episodeNumber: e.episode_number, error: { code: err.code, message: err.message } });
         // A gate on the whole series fails every episode the same way: stop.
-        if (["RIGHTS_BLOCKED", "NO_COLLECTION", "COLLECTION_ARCHIVED", "PUBLISH_UNAVAILABLE", "NO_CHANNEL", "RATING_ABOVE_COLLECTION"].includes(err.code)) break;
+        if (["RIGHTS_BLOCKED", "NO_COLLECTION", "COLLECTION_ARCHIVED", "PUBLISH_UNAVAILABLE", "NO_CHANNEL", "RATING_ABOVE_COLLECTION", "NO_DESTINATION", "DESTINATION_NOT_ALLOWED"].includes(err.code)) break;
       }
     }
     ok(res, { requested: rows.length, published: results.filter((r) => r.videoId).length, results });
@@ -387,7 +391,9 @@ router.post("/series/:id/publish", requireFactoryRole(...PUBLISHERS), validateBo
 router.get("/series/:id/publication", asyncHandler(async (req: FactoryRequest, res: Response) => {
   const id = idParam(req);
   const s = await query(
-    `SELECT s.id, s.title, s.collection_id, s.show_id, pc.name AS collection_name, pc.destinations, pc.max_rating, sh.status AS show_status
+    `SELECT s.id, s.title, s.collection_id, s.show_id, pc.name AS collection_name, pc.destinations AS collection_destinations,
+            s.destinations AS chosen_destinations, ${effectiveDestinations("s", "pc")} AS destinations, pc.max_rating,
+            sh.status AS show_status, sh.transit_category
        FROM micro_series s
        LEFT JOIN programming_collections pc ON pc.id = s.collection_id
        LEFT JOIN shows sh ON sh.id = s.show_id
@@ -402,6 +408,35 @@ router.get("/series/:id/publication", asyncHandler(async (req: FactoryRequest, r
   );
   ok(res, { series: s.rows[0], episodes: rows });
 }));
+
+// PUT /api/factory/series/:id/destinations { destinations } — where the series
+// airs, within its collection's list; takes effect at once for a published show.
+const destinationsSchema = z.object({ destinations: z.array(z.enum(DESTINATIONS)).min(1).max(DESTINATIONS.length) });
+router.put("/series/:id/destinations", requireFactoryRole(...PUBLISHERS), validateBody(destinationsSchema),
+  asyncHandler(async (req: FactoryRequest, res: Response) => {
+    const id = idParam(req);
+    const { destinations: chosen } = req.body as z.infer<typeof destinationsSchema>;
+    const s = await query<{ id: string; show_id: string | null; collection_id: string | null; destinations: string[] | null; transit_category: string | null }>(
+      `SELECT s.id, s.show_id, s.collection_id, pc.destinations, pc.transit_category
+         FROM micro_series s LEFT JOIN programming_collections pc ON pc.id = s.collection_id WHERE s.id = $1`, [id]
+    );
+    if (!s.rows[0]) throw notFound("Series not found");
+    if (!s.rows[0].collection_id) throw unprocessable("Put the series in a programming collection first", "NO_COLLECTION");
+    let destinations: string[];
+    try {
+      destinations = resolveDestinations(chosen, s.rows[0].destinations);
+    } catch (err) {
+      if (err instanceof DestinationError) throw new AppError(422, err.message, err.code, err.extra);
+      throw err;
+    }
+    await query(`UPDATE micro_series SET destinations = $2, updated_at = NOW() WHERE id = $1`, [id, destinations]);
+    if (s.rows[0].show_id) {
+      const st = showStateFor(destinations, s.rows[0].transit_category);
+      await query(`UPDATE shows SET status = $2, transit_category = $3, updated_at = NOW() WHERE id = $1`, [s.rows[0].show_id, st.status, st.transit_category]);
+    }
+    await factoryAudit(req, "series.destinations", "micro_series", id, { destinations });
+    ok(res, { id, destinations });
+  }));
 
 // ───────────────────────── schedule generation ─────────────────────────
 const generateSchema = z.object({
@@ -478,6 +513,7 @@ async function loadInputs(c: PoolClient, channelId: string, territory: string): 
        JOIN micro_episodes e ON e.series_id = s.id AND e.status = 'approved'
        JOIN videos v ON v.factory_episode_id = e.id
       WHERE s.collection_id = ANY($1)
+        AND 'linear' = ANY(${effectiveDestinations("s", "pc")})
         AND v.status = 'ready' AND v.s3_mezzanine_key IS NOT NULL AND v.duration_seconds > 0
         AND v.rating <= pc.max_rating
       ORDER BY s.collection_id, s.created_at, s.id, e.episode_number`,

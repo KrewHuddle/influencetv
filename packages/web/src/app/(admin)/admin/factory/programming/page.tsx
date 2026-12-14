@@ -11,6 +11,7 @@ import {
   RATINGS,
   SEGMENT_KINDS,
   SEGMENT_LABELS,
+  destinationLabel,
   errMsg,
   fieldCls,
   formatDuration,
@@ -92,7 +93,7 @@ function Collections() {
                 <td className="px-3 py-2.5 tabular-nums">{formatDuration(c.default_runtime_seconds)}</td>
                 <td className="px-3 py-2.5">{c.max_rating}</td>
                 <td className="px-3 py-2.5">{c.ads_allowed ? `Up to ${c.max_ad_seconds}s` : "None"}</td>
-                <td className="px-3 py-2.5 text-xs">{c.destinations.map((d) => (d === "transit_app" ? "Transit app" : "Linear")).join(", ")}</td>
+                <td className="px-3 py-2.5 text-xs">{c.destinations.map(destinationLabel).join(", ") || "Nowhere yet"}</td>
                 <td className="px-3 py-2.5 tabular-nums">{c.series_count} / {c.published_episodes}</td>
                 <td className="px-3 py-2.5 text-right">
                   {perms.canProgram ? <Button size="sm" variant="ghost" onClick={() => setEditing(c)}>Edit</Button> : null}
@@ -117,7 +118,8 @@ function CollectionForm({ initial, onDone }: { initial: Collection | null; onDon
     ads_allowed: initial?.ads_allowed ?? true,
     max_ad_seconds: initial?.max_ad_seconds ?? 30,
     transit_app: initial ? initial.destinations.includes("transit_app") : true,
-    linear: initial ? initial.destinations.includes("linear") : true,
+    influence_tv: initial ? initial.destinations.includes("influence_tv") : false,
+    linear: initial ? initial.destinations.includes("linear") : false,
     channel_id: initial?.channel_id ?? "",
     status: initial?.status ?? "active",
   });
@@ -137,7 +139,7 @@ function CollectionForm({ initial, onDone }: { initial: Collection | null; onDon
       max_rating: f.max_rating,
       ads_allowed: f.ads_allowed,
       max_ad_seconds: Number(f.max_ad_seconds),
-      destinations: [f.transit_app ? "transit_app" : null, f.linear ? "linear" : null].filter(Boolean),
+      destinations: [f.transit_app ? "transit_app" : null, f.influence_tv ? "influence_tv" : null, f.linear ? "linear" : null].filter(Boolean),
       channel_id: f.channel_id || null,
       status: f.status,
     };
@@ -199,10 +201,12 @@ function CollectionForm({ initial, onDone }: { initial: Collection | null; onDon
           <label className={labelCls} htmlFor="c-ads">Ad seconds per break, at most</label>
           <input id="c-ads" type="number" min={0} max={300} disabled={!f.ads_allowed} className={fieldCls} value={f.max_ad_seconds} onChange={(e) => set("max_ad_seconds", Number(e.target.value))} />
         </div>
-        <fieldset className="flex items-center gap-4 text-sm">
-          <legend className={labelCls}>Destinations</legend>
+        <fieldset className="flex flex-wrap items-center gap-4 text-sm md:col-span-2">
+          <legend className={labelCls}>May air on</legend>
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={f.transit_app} onChange={(e) => set("transit_app", e.target.checked)} /> Transit TV app</label>
+          <label className="flex items-center gap-1.5"><input type="checkbox" checked={f.influence_tv} onChange={(e) => set("influence_tv", e.target.checked)} /> Influence TV On Demand</label>
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={f.linear} onChange={(e) => set("linear", e.target.checked)} /> Linear channels</label>
+          <span className="basis-full text-[11px] text-itv-muted">Each series picks from these when it is published. Nothing reaches Influence TV or a linear channel unless it is ticked here and on the series.</span>
         </fieldset>
         <div className="flex items-center gap-2 md:col-span-3">
           <Button type="submit" size="sm" variant="primary" isLoading={busy}>{initial ? "Save" : "Create"}</Button>
