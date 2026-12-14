@@ -33,8 +33,11 @@ jobs:
             mkdir -p /var/www/preview && chown www-data:www-data /var/www/preview
             nginx -t && systemctl reload nginx
             # Uploaded videos are processed here: this is the server with ffmpeg.
-            # It runs at the lowest priority so it only uses CPU the channels
-            # are not using, one video at a time.
+            # One video at a time. The ffmpeg children run at the lowest
+            # priority (the worker nices them itself) so they only use CPU the
+            # channels are not using; the Node worker is NOT niced, or it
+            # cannot renew its BullMQ job lock under load and the video
+            # starts over (seen 2026-12-14).
             pnpm install --frozen-lockfile
             pnpm --filter @apex/shared build
             pnpm --filter @apex/api build
@@ -48,19 +51,25 @@ jobs:
             if pgrep -a -x ffmpeg | grep -q apex-transcoding || [ -n "$(find /tmp/apex-transcoding -type f -mmin -30 2>/dev/null | head -1)" ]; then
               echo "A video is being processed: leaving apex-transcode running."
             else
-              pm2 restart apex-transcode || TRANSCODE_CONCURRENCY=1 pm2 start bash --name apex-transcode --cwd /root/apex -- -c "nice -n 19 pnpm --filter @apex/api worker:transcode"
+              # A process first started under `nice -n 19` keeps that wrapper
+              # across `pm2 restart`: drop it once so it starts as below.
+              if pm2 describe apex-transcode 2>/dev/null | grep -q "nice -n"; then pm2 delete apex-transcode; fi
+              pm2 restart apex-transcode || TRANSCODE_CONCURRENCY=1 pm2 start bash --name apex-transcode --cwd /root/apex -- -c "pnpm --filter @apex/api worker:transcode"
             fi
             pm2 restart apex-webcam || pm2 start bash --name apex-webcam --cwd /root/apex -- -c "pnpm --filter @apex/api webcam-relay"
             # Media Factory workers (docs/media-factory). Acquisition only
             # downloads: a restart loses at most a partial .part file, which
             # the job retries. Production analyses and renders with ffmpeg, so
             # it gets the same "leave it while busy" treatment as transcode.
+            # Its ffmpeg children run at nice 10 (set by the worker), the
+            # process itself at normal priority, for the same lock reason.
             # Busy = ffmpeg is working under the factory work dir, or a
             # finished (non-.part) file there changed in the last 30 minutes.
             pm2 restart apex-factory-acq || pm2 start bash --name apex-factory-acq --cwd /root/apex -- -c "pnpm --filter @apex/api worker:factory"
             if pgrep -a -x ffmpeg | grep -q apex-factory || [ -n "$(find /var/lib/apex-factory/work -type f ! -name '*.part' -mmin -30 2>/dev/null | head -1)" ]; then
               echo "A factory job is being processed: leaving apex-factory-prod running."
             else
-              pm2 restart apex-factory-prod || pm2 start bash --name apex-factory-prod --cwd /root/apex -- -c "nice -n 10 pnpm --filter @apex/api worker:factory-production"
+              if pm2 describe apex-factory-prod 2>/dev/null | grep -q "nice -n"; then pm2 delete apex-factory-prod; fi
+              pm2 restart apex-factory-prod || pm2 start bash --name apex-factory-prod --cwd /root/apex -- -c "pnpm --filter @apex/api worker:factory-production"
             fi
             pm2 save

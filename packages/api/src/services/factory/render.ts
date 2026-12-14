@@ -8,6 +8,7 @@
  * host's ffmpeg has the filter; otherwise the render continues and records a warning.
  */
 import { spawn } from "child_process";
+import { FACTORY_NICE, niced } from "../../utils/nice";
 import { createInterface } from "readline";
 import { writeFile } from "fs/promises";
 import { join } from "path";
@@ -133,7 +134,10 @@ export function runRender(
   args: string[], totalSeconds: number, onProgress: (f: number) => void, signal: { aborted: boolean }
 ): Promise<void> {
   return new Promise((resolve, reject) => {
-    const p = spawn("ffmpeg", args, { stdio: ["ignore", "pipe", "pipe"] });
+    // Low priority on the render itself, not on the worker process (a niced
+    // worker loses its BullMQ lock under load; see utils/nice).
+    const n = niced("ffmpeg", args, FACTORY_NICE);
+    const p = spawn(n.cmd, n.args, { stdio: ["ignore", "pipe", "pipe"] });
     let tail = "";
     const poll = setInterval(() => { if (signal.aborted) p.kill("SIGKILL"); }, 1000);
     createInterface({ input: p.stdout }).on("line", (l) => {

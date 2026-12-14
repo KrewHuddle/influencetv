@@ -1,5 +1,5 @@
 import { spawn } from "child_process";
-import { mkdir, rm, readdir, writeFile } from "fs/promises";
+import { mkdir, readdir, writeFile } from "fs/promises";
 import { join } from "path";
 import { Worker, type Job } from "bullmq";
 import { TRANSCODE_QUEUE, type TranscodeJob } from "../config/queue";
@@ -12,8 +12,9 @@ import { isFrameExplicit } from "../services/moderation";
 import { sendEmail } from "../config/email";
 import { getIo, rooms } from "../sockets";
 import { logger } from "../config/logger";
+import { TRANSCODE_NICE, niced } from "../utils/nice";
+import { beginAttempt, endAttempt, isCurrent, trackChild, type Attempt } from "./transcodeAttempt";
 
-const WORK_ROOT = "/tmp/apex-transcoding";
 
 // HLS ladder, tallest first: [name, height, video bitrate].
 const LADDER: Array<[string, number, string]> = [
@@ -23,9 +24,14 @@ const LADDER: Array<[string, number, string]> = [
   ["360p", 360, "400k"],
 ];
 
-function run(cmd: string, args: string[]): Promise<void> {
+function run(cmd: string, args: string[], attempt?: Attempt): Promise<void> {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args);
+    // ffmpeg shares the droplet with the live playout encoder, so it runs at
+    // the lowest priority. The priority goes on the child, not on this Node
+    // process: a niced worker cannot renew its BullMQ lock on a loaded host.
+    const n = niced(cmd, args, TRANSCODE_NICE);
+    const p = spawn(n.cmd, n.args);
+    if (attempt) trackChild(attempt, p);
     let stderr = "";
     // Keep only the tail: hours of progress lines would otherwise pile up in memory.
     p.stderr.on("data", (d) => (stderr = (stderr + d.toString()).slice(-4000)));
@@ -96,7 +102,7 @@ export interface TranscodeResult {
  * mezzanine without encoding it a second time. Sizes taller than the source
  * are skipped: a 720p upload is not blown up to 1080p.
  */
-export async function transcodeToHls(original: string, dir: string): Promise<TranscodeResult> {
+export async function transcodeToHls(original: string, dir: string, attempt?: Attempt): Promise<TranscodeResult> {
   const source = await probeSource(original);
   const srcH = source.height || 1080;
   const srcW = source.width || 1920;
@@ -137,12 +143,12 @@ export async function transcodeToHls(original: string, dir: string): Promise<Tra
       "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-pix_fmt", "yuv420p",
       "-b:v", bitrate, ...gop, ...audio, ...hlsOut(name),
     ]),
-  ]);
+  ], attempt);
 
   await run("ffmpeg", [
     "-y", "-nostats", "-loglevel", "error", "-i", mezzanine,
     "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", ...hlsOut(topName),
-  ]);
+  ], attempt);
 
   const masterLines = ["#EXTM3U", "#EXT-X-VERSION:3"];
   for (const [name, h, bitrate] of ladder) {
@@ -167,13 +173,17 @@ const contentTypeFor = (name: string) =>
 
 async function processVideo(job: Job<TranscodeJob>): Promise<void> {
   const { videoId, s3OriginalKey, userId, replace } = job.data;
-  const dir = join(WORK_ROOT, videoId);
-  const original = join(dir, "original.mp4");
+  if (job.attemptsMade > 0) logger.warn({ videoId, attempt: job.attemptsMade + 1 }, "Transcode retry: starting over");
 
   // A replacement keeps the YouTube version on the air while it processes.
   if (!replace) await query("UPDATE videos SET status = 'processing' WHERE id = $1", [videoId]);
   await redisClient.set(`transcode:progress:${videoId}`, "5", "EX", 3600);
-  await mkdir(dir, { recursive: true });
+  // Fresh, empty work folder. A retry (lock lost under load, crash, redeploy)
+  // must not fail on files the previous try left behind, and an older attempt
+  // for the same video still running in this process is stopped first.
+  const attempt = await beginAttempt(videoId);
+  const dir = attempt.dir;
+  const original = join(dir, "original.mp4");
 
   try {
     // 1. Download source.
@@ -181,7 +191,7 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
     await redisClient.set(`transcode:progress:${videoId}`, "20", "EX", 3600);
 
     // 2-3. Every size, the playout mezzanine and the master playlist.
-    const { source, mezzanine: mezz } = await transcodeToHls(original, dir);
+    const { source, mezzanine: mezz } = await transcodeToHls(original, dir, attempt);
     const duration = source.durationSeconds;
     const isVertical = source.height > source.width;
     await redisClient.set(`transcode:progress:${videoId}`, "80", "EX", 3600);
@@ -191,7 +201,7 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
     await run("ffmpeg", [
       "-ss", String(Math.max(1, Math.floor(duration * 0.1))),
       "-i", original, "-vframes", "1", "-q:v", "3", thumb,
-    ]);
+    ], attempt);
 
     // 5. Content check on three frames (nsfwjs, local). Only explicit frames
     // count, and it takes two of three to flag a video. A flagged video still
@@ -204,7 +214,7 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
         await run("ffmpeg", [
           "-ss", String(Math.max(1, Math.floor(duration * at))),
           "-i", original, "-vframes", "1", "-q:v", "3", frame,
-        ]);
+        ], attempt);
         if (await isFrameExplicit(await readFileBytes(frame))) flagged++;
       } catch {
         /* a frame we can't grab or read doesn't count either way */
@@ -213,6 +223,10 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
     // Content sent in through "Get on Influence TV" waits for the network too.
     const held = await query<{ held_for_review: boolean }>("SELECT held_for_review FROM videos WHERE id = $1", [videoId]);
     const needsReview = flagged >= 2 || Boolean(held.rows[0]?.held_for_review);
+
+    // A newer attempt took this video over (lock lost while encoding): stop
+    // before touching S3 or the database, so only one attempt publishes.
+    if (!isCurrent(attempt)) throw new Error(`transcode attempt for ${videoId} was superseded by a retry`);
 
     // 6. Upload HLS tree + thumbnail.
     await uploadDir(dir, `${videoId}/hls`);
@@ -289,7 +303,7 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
       );
     }
   } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    await endAttempt(attempt);
   }
 }
 
@@ -319,6 +333,16 @@ export function startTranscodeWorker(): Worker<TranscodeJob> {
   const worker = new Worker<TranscodeJob>(TRANSCODE_QUEUE, processVideo, {
     connection: bullConnection,
     concurrency,
+    // Production, 2026-12-14 (streaming droplet, 4 vCPUs, load average 19):
+    // 3–5 minute 1080p uploads took 25–45 minutes and pm2 logs showed
+    // `Missing lock for job <videoId>. moveToCompleted` / `moveToDelayed`.
+    // With BullMQ's default 30 s lock the renewal timer of the (then niced)
+    // worker missed its slot, the stalled checker requeued the job and a
+    // second ffmpeg started from scratch. A 10 minute lock (renewed every
+    // 5 minutes) rides out any scheduling gap, and a job may stall three
+    // times before BullMQ gives up on it, instead of once.
+    lockDuration: 10 * 60 * 1000,
+    maxStalledCount: 3,
   });
   worker.on("failed", async (job, err) => {
     logger.error({ jobId: job?.id, err }, "Transcode failed");
