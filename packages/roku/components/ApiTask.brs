@@ -34,7 +34,6 @@ end sub
 function getJson(path as String) as Dynamic
     http = CreateObject("roUrlTransfer")
     http.SetCertificatesFile("common:/certs/ca-bundle.crt")
-    http.InitClientCertificates()
     http.RetainBodyOnError(true)
     http.AddHeader("Accept", "application/json")
     http.AddHeader("X-Client", "roku")
@@ -413,7 +412,6 @@ function localCopy(url as String, name as String) as String
     if fs.Exists(path) then return path
     http = CreateObject("roUrlTransfer")
     http.SetCertificatesFile("common:/certs/ca-bundle.crt")
-    http.InitClientCertificates()
     http.SetUrl(url)
     if http.GetToFile(path) = 200 then return path
     return url

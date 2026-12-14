@@ -6,7 +6,3 @@ function MidrollMinSeconds() as Integer
     return 480
 end function
 
-' Share of ad breaks handed to Roku's ad server (Roku's 30% inventory split).
-function RokuBreakPercent() as Integer
-    return 30
-end function
