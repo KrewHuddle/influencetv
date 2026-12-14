@@ -94,7 +94,8 @@ router.get("/collections", asyncHandler(async (_req, res) => {
     `SELECT pc.*, bt.name AS branding_name, ch.name AS channel_name,
             (SELECT COUNT(*)::int FROM micro_series s WHERE s.collection_id = pc.id) AS series_count,
             (SELECT COUNT(*)::int FROM micro_series s JOIN micro_episodes e ON e.series_id = s.id
-               JOIN videos v ON v.factory_episode_id = e.id WHERE s.collection_id = pc.id AND v.status = 'ready') AS published_episodes
+               JOIN videos v ON v.factory_episode_id = e.id
+              WHERE s.collection_id = pc.id AND s.status <> 'archived' AND v.status = 'ready') AS published_episodes
        FROM programming_collections pc
        LEFT JOIN branding_templates bt ON bt.id = pc.branding_template_id
        LEFT JOIN channels ch ON ch.id = pc.channel_id
@@ -456,7 +457,8 @@ interface LoadedInputs {
   excluded: string[];
 }
 
-async function loadInputs(c: PoolClient, channelId: string, territory: string): Promise<LoadedInputs> {
+/** Loads a channel's dayparts, clocks, collections and candidate episodes. Exported for tests. */
+export async function loadInputs(c: PoolClient, channelId: string, territory: string): Promise<LoadedInputs> {
   const ch = await c.query<{ timezone: string }>(`SELECT timezone FROM channels WHERE id = $1 AND mode = 'live'`, [channelId]);
   if (!ch.rows[0]) throw unprocessable("Pick a linear channel", "NOT_LINEAR");
 
@@ -500,8 +502,11 @@ async function loadInputs(c: PoolClient, channelId: string, territory: string): 
   );
   const collections = new Map<string, CollectionRules>(col.rows.map((r) => [r.id, { id: r.id, name: r.name, adsAllowed: r.ads_allowed, maxAdSeconds: r.max_ad_seconds }]));
 
-  // Published, playable episodes, in series order. Rights are checked again
-  // here: permissions can expire after an episode was published.
+  // Published, playable episodes of live series, in series order. An archived
+  // series leaves the rotation at once, even though its videos stay published;
+  // draft / in_production series stay eligible, since publishing already
+  // required every episode to be approved. Rights are checked again here:
+  // permissions can expire after an episode was published.
   const ep = await c.query<{
     video_id: string; episode_id: string; series_id: string; series_title: string; title: string;
     duration_seconds: number; collection_id: string; asset_id: string;
@@ -513,6 +518,7 @@ async function loadInputs(c: PoolClient, channelId: string, territory: string): 
        JOIN micro_episodes e ON e.series_id = s.id AND e.status = 'approved'
        JOIN videos v ON v.factory_episode_id = e.id
       WHERE s.collection_id = ANY($1)
+        AND s.status <> 'archived'
         AND 'linear' = ANY(${effectiveDestinations("s", "pc")})
         AND v.status = 'ready' AND v.s3_mezzanine_key IS NOT NULL AND v.duration_seconds > 0
         AND v.rating <= pc.max_rating
