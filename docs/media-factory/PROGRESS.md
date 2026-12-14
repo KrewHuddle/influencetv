@@ -376,8 +376,8 @@ Run end to end on production with the workers above, under the limits noted (no 
 
 Gaps found during the pilot:
 
-1. **Scheduler silently skips an over-long episode.** `nextFit` in `services/factory/programming.ts` drops any candidate whose `durationSeconds` exceeds the clock's program segment budget (`c.durationSeconds > budgetSeconds`) without reporting it. An episode longer than the program segment (4 min 20 s on the default clock) never airs and the dry run gives no warning; the slot is filled from the next candidate or left as a gap. The scheduler should record a per-episode warning ("episode X at Ys does not fit the Zs program segment") in the run's warnings.
-2. **Heuristic planner overshoots the target runtime.** With no Anthropic key the heuristic planner produced a 330 s episode against a 260 s target, which is exactly the case gap 1 then hides. The heuristic should trim or split to the target with the same tolerance the AI planner is asked for.
+1. **Scheduler silently skips an over-long episode.** `nextFit` in `services/factory/programming.ts` drops any candidate whose `durationSeconds` exceeds the clock's program segment budget (`c.durationSeconds > budgetSeconds`) without reporting it. An episode longer than the program segment (4 min 20 s on the default clock) never airs and the dry run gives no warning; the slot is filled from the next candidate or left as a gap. **Fixed in PR #113 (merged 2026-12-14):** each such episode now produces one warning in the run (`… runs 330s, longer than the 260s program segment; it never airs.`) and is counted in `stats.skippedTooLong`.
+2. **Heuristic planner overshoots the target runtime.** With no Anthropic key the heuristic planner produced a 330 s episode against a 260 s target, which is exactly the case gap 1 then hides. **Fixed in PR #113 (merged 2026-12-14):** `targetEpisodeSeconds` is a hard ceiling of target + 5 % (`episodeCeiling` in `storyPlan.ts`); the remainder is spread evenly over the fewest episodes that fit, and the Claude prompt states the ceiling. The pilot's 555 s film now plans as 200 / 130 / 225 s instead of 330 / 225 s.
 
 ### Known limitations
 
@@ -407,6 +407,6 @@ Consequence for the pilot: run `d7205dcc` was generated while collections defaul
 1. ~~Run migration 048~~ (applied on production 2026-12-14 via PR #103). Set `DO_SPACES_UPLOADS_BUCKET` (and optionally `FACTORY_DEFAULT_TERRITORY`) on the API and worker hosts; without it, publish jobs fail and the video is marked `failed`.
 2. Upload a network ID and transition clip, set them on the default clock, and grant `programming_director` to the scheduling staff.
 3. ~~Pilot: publish one series into a collection, generate a schedule on a linear channel~~ (done 2026-12-14, run `d7205dcc` for 2026-12-21). Still to do: watch it air through playout on 2026-12-21, including an ad break with a live campaign.
-4. Fix the two pilot gaps above (scheduler warning for over-long episodes; heuristic planner runtime).
+4. ~~Fix the two pilot gaps above (scheduler warning for over-long episodes; heuristic planner runtime).~~ Done in PR #113 (merged 2026-12-14).
 5. Install whisper.cpp + a ggml model and set `WHISPER_MODEL`, and set the Anthropic key for the factory, on `itvn-streaming` so captions and AI planning run on production.
 
