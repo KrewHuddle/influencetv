@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One tile in a row: 16:9 artwork with a title underneath. -->
+<component name="RowItem" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="onContent" />
+    <field id="focusPercent" type="float" onChange="onFocus" />
+    <field id="width" type="float" onChange="onSize" />
+    <field id="height" type="float" onChange="onSize" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/RowItem.brs" />
+  <children>
+    <Poster id="poster" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/tile_loading.png" failedBitmapUri="pkg:/images/tile_loading.png" />
+    <Rectangle id="badge" color="0xE91E8CFF" width="84" height="34" translation="[12, 12]" visible="false">
+      <Label id="badgeText" text="LIVE" width="84" height="34" horizAlign="center" vertAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
+    </Rectangle>
+    <Label id="title" font="font:SmallSystemFont" color="0xB8B8C8FF" wrap="false" horizAlign="left" />
+  </children>
+</component>

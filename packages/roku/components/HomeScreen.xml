@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home: a hero area for the focused tile, a Search button, then rows:
+     Live TV first, then each channel's shows. -->
+<component name="HomeScreen" extends="Group">
+  <interface>
+    <field id="content" type="node" onChange="onContent" />
+    <!-- Out: the tile the viewer picked, or "search". -->
+    <field id="selected" type="node" alwaysNotify="true" />
+    <field id="searchRequested" type="boolean" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/HomeScreen.brs" />
+  <children>
+    <Poster id="heroArt" width="1920" height="1080" loadDisplayMode="scaleToZoom" opacity="0.35" />
+    <Poster id="heroFade" width="1920" height="1080" uri="pkg:/images/hero_fade.png" />
+
+    <Poster id="logo" uri="pkg:/images/logo_wordmark.png" width="300" height="80" translation="[96, 48]" />
+
+    <Group id="searchButton" translation="[1564, 56]">
+      <Rectangle id="searchBg" width="260" height="64" color="0xFFFFFF22" />
+      <Label id="searchLabel" text="Search" width="260" height="64" horizAlign="center" vertAlign="center" font="font:MediumSystemFont" color="0xFFFFFFFF" />
+    </Group>
+
+    <Label id="heroTitle" translation="[96, 190]" width="1300" maxLines="2" wrap="true" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+    <Label id="heroMeta" translation="[96, 330]" width="1200" maxLines="1" font="font:MediumSystemFont" color="0xE91E8CFF" />
+    <Label id="heroDesc" translation="[96, 380]" width="1100" maxLines="2" wrap="true" font="font:SmallSystemFont" color="0xD0D0DCFF" />
+
+    <RowList
+      id="rows"
+      translation="[96, 470]"
+      itemComponentName="RowItem"
+      numRows="2"
+      rowHeights="[300]"
+      itemSize="[1824, 300]"
+      rowItemSize="[[400, 280]]"
+      rowItemSpacing="[[28, 0]]"
+      itemSpacing="[0, 60]"
+      showRowLabel="[true]"
+      rowLabelOffset="[[0, 14]]"
+      rowLabelColor="0xFFFFFFFF"
+      rowLabelFont="font:MediumBoldSystemFont"
+      rowFocusAnimationStyle="floatingFocus"
+      focusBitmapUri="pkg:/images/focus_frame.9.png"
+      vertFocusAnimationStyle="fixedFocus"
+    />
+
+    <Label id="status" translation="[96, 600]" width="1728" horizAlign="center" font="font:MediumSystemFont" color="0xD0D0DCFF" text="Loading Influence TV..." />
+  </children>
+</component>

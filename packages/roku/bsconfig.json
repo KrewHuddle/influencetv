@@ -1,0 +1,7 @@
+{
+  "rootDir": ".",
+  "files": ["manifest", "source/**/*.brs", "components/**/*", "images/**/*"],
+  "diagnosticFilters": [],
+  "createPackage": false,
+  "stagingDir": "/tmp/roku-staging"
+}
