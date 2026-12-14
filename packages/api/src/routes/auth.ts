@@ -28,7 +28,7 @@ import {
 } from "../utils/tokens";
 import {
   sendEmail,
-  verificationEmail,
+  verificationEmail, transitVerificationEmail,
   passwordResetEmail,
 } from "../config/email";
 import { env } from "../config/env";
@@ -62,6 +62,21 @@ const router: ExpressRouter = Router();
 // same way the TV code sign-in hands it over). Browsers never send the header.
 function nativeRefresh(req: Request, refreshToken: string) {
   return req.get("x-client") === "native" ? { refreshToken } : {};
+}
+
+/** True when the request comes from Transit TV (the app or gettransittv.com). */
+function fromTransit(req: Request): boolean {
+  if (req.get("x-app") === "transit") return true;
+  // Older Transit iPhone builds don't send X-App; iOS puts the app name in the user agent.
+  return /^Transit(%20|\s)?TV\//i.test(req.get("user-agent") ?? "");
+}
+
+/** The verification email for this request, pointing at the right site. */
+function verificationMessage(req: Request, displayName: string, token: string) {
+  if (fromTransit(req)) {
+    return transitVerificationEmail(displayName, `${env.TRANSIT_SITE_URL}/verify-email?token=${token}`);
+  }
+  return verificationEmail(displayName, `${env.FRONTEND_URL}/verify-email?token=${token}`);
 }
 
 // ─────────────────────── register ───────────────────────
@@ -103,8 +118,7 @@ router.post(
       return { user, refreshToken, expiresAt };
     });
 
-    const verifyUrl = `${env.FRONTEND_URL}/verify-email?token=${verifyToken}`;
-    const vm = verificationEmail(name, verifyUrl);
+    const vm = verificationMessage(req, name, verifyToken);
     await sendEmail(email, vm.subject, vm.html, vm.text);
 
     setRefreshCookie(res, result.refreshToken, result.expiresAt);
@@ -143,8 +157,7 @@ router.post(
 
     if (!user.email_verified) {
       const token = await verificationToken(user.id);
-      const url = `${env.FRONTEND_URL}/verify-email?token=${token}`;
-      const vm = verificationEmail(user.display_name ?? "there", url);
+      const vm = verificationMessage(req, user.display_name ?? "there", token);
       await sendEmail(user.email, vm.subject, vm.html, vm.text);
       throw forbidden("Please confirm your email first. We sent the link again — check your inbox.", {
         emailNotVerified: true,
@@ -368,8 +381,7 @@ router.post(
     const user = rows[0];
     if (user && !user.email_verified) {
       const token = await verificationToken(user.id);
-      const url = `${env.FRONTEND_URL}/verify-email?token=${token}`;
-      const vm = verificationEmail(user.display_name ?? "there", url);
+      const vm = verificationMessage(req, user.display_name ?? "there", token);
       await sendEmail(user.email, vm.subject, vm.html, vm.text);
     }
     ok(res, { success: true });

@@ -14,7 +14,7 @@ async function send<T>(path: string, init: RequestInit, token: string | null): P
   const res = await fetch(path, {
     ...init,
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init.headers ?? {}) },
+    headers: { "Content-Type": "application/json", "X-App": "transit", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init.headers ?? {}) },
   });
   let body: { data: T | null; error: ({ message: string; code: string } & Record<string, unknown>) | null } | null = null;
   try {

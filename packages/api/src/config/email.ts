@@ -105,6 +105,23 @@ export function verificationEmail(displayName: string, verifyUrl: string) {
   };
 }
 
+/** Verification email for people who signed up in Transit TV (app or gettransittv.com). */
+export function transitVerificationEmail(displayName: string, verifyUrl: string) {
+  return {
+    subject: "Confirm your Transit TV email",
+    html: `
+<div style="background:#0B1020;color:#F4F4F4;font-family:Inter,Arial,sans-serif;padding:32px">
+  <h1 style="font-family:Arial,sans-serif;color:#FFB020;letter-spacing:1px;margin:0 0 16px">Transit TV</h1>
+  <h2 style="font-weight:600">Confirm your email, ${displayName}</h2>
+  <p>Tap the button to confirm your address. Then head back to Transit TV.</p>
+  <p style="margin:24px 0"><a href="${verifyUrl}" style="background:#FFB020;color:#0B1020;padding:12px 22px;border-radius:999px;font-weight:700;text-decoration:none">Confirm my email</a></p>
+  <p style="color:rgba(255,255,255,0.52);font-size:13px">Or open this link: <a href="${verifyUrl}" style="color:#FFB020">${verifyUrl}</a><br/>It stays good for 24 hours.</p>
+  <p style="color:rgba(255,255,255,0.28);font-size:12px;margin-top:32px">Transit TV, from Influence TV Network</p>
+</div>`,
+    text: `Confirm your Transit TV email: ${verifyUrl} (good for 24 hours)`,
+  };
+}
+
 export function passwordResetEmail(displayName: string, resetUrl: string) {
   return {
     subject: "Reset your Influence TV password",
