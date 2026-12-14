@@ -42,7 +42,7 @@ Environment on `itvn-streaming` (`/root/apex/.env`):
 
 Environment on `itvn-api`: `FACTORY_STORAGE_DRIVER=spaces`, `FACTORY_SPACES_BUCKET=itvn-factory` (so the API resolves originals and renders from the same bucket); `WHISPER_MODEL` points at a copy of the same model file (no whisper binary there: the API only checks the file exists for `/production/capabilities`, transcription itself runs on `itvn-streaming`).
 
-Whisper was installed on both hosts on 2026-12-14 (verified in-process: `whisperUnavailableReason()` is `null` on each). Not set on production yet: `ANTHROPIC_API_KEY` on `itvn-api`, so episode plans still come from the heuristic planner only. Setting it also switches on the admin assistant and AI text moderation, which read the same variable.
+Whisper was installed on both hosts on 2026-12-14 (verified in-process: `whisperUnavailableReason()` is `null` on each). `ANTHROPIC_API_KEY` was added to `itvn-api` the same day (verified in-process: `aiConfig().enabled` is `true`, model `claude-opus-5-5`, budget 2000 cents/month, 0 spent). The same variable also switches on the admin assistant and AI text moderation; `apex-worker` has not been restarted, so moderation there picks the key up on the next deploy.
 
 Note: the live droplets are the ones in the newer DigitalOcean account (`itvn-streaming` 104.236.210.232, `itvn-api` 165.227.99.43). The same-named droplets in the old account (167.71.82.184 / 45.55.94.10, still listed in `docs/OPS-ROADMAP.md`) are the pre-migration copies kept for rollback and are not deployed to.
 
@@ -413,5 +413,5 @@ Consequence for the pilot: run `d7205dcc` was generated while collections defaul
 2. Upload a network ID and transition clip, set them on the default clock, and grant `programming_director` to the scheduling staff.
 3. ~~Pilot: publish one series into a collection, generate a schedule on a linear channel~~ (done 2026-12-14, run `d7205dcc` for 2026-12-21). Still to do: watch it air through playout on 2026-12-21, including an ad break with a live campaign.
 4. ~~Fix the two pilot gaps above (scheduler warning for over-long episodes; heuristic planner runtime).~~ Done in PR #113 (merged 2026-12-14).
-5. ~~Install whisper.cpp + a ggml model and set `WHISPER_MODEL` on `itvn-streaming`~~ (done 2026-12-14). Still to do: set `ANTHROPIC_API_KEY` in `/root/apex/.env` on `itvn-api` and `pm2 restart apex-api --update-env` so AI planning runs on production; then re-run analysis on one asset and confirm the transcript stage reports `done`.
+5. ~~Install whisper.cpp + a ggml model and set `WHISPER_MODEL` on `itvn-streaming`, and set the Anthropic key on `itvn-api`~~ (done 2026-12-14). Still to do: re-run analysis on one asset and confirm the transcript stage reports `done`, then plan it with `auto` and confirm the plan row says `provider: anthropic`.
 
