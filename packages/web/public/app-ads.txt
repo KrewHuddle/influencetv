@@ -1,0 +1,3 @@
+# app-ads.txt for Influence TV Network apps (Roku, Fire TV, mobile)
+OWNERDOMAIN=influencetvnetwork.com
+# Influence TV Network does not authorize programmatic sellers
