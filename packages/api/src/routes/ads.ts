@@ -55,6 +55,62 @@ router.get(
   })
 );
 
+// GET /api/ads/vast?videoId=&slot=pre|mid — the same VOD ads as /vod, as an
+// IAB VAST 3.0 ad pod for players that need it (Roku's RAF). Impressions are
+// recorded when served, like /vod. An empty <VAST/> means "no ads this break".
+const xmlEscape = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const vastDuration = (sec: number) => {
+  const t = Math.max(1, Math.round(sec));
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(Math.floor(t / 3600))}:${p(Math.floor((t % 3600) / 60))}:${p(t % 60)}`;
+};
+
+router.get(
+  "/vast",
+  asyncHandler(async (req, res) => {
+    const videoId = typeof req.query.videoId === "string" && isUuid(req.query.videoId) ? req.query.videoId : null;
+    const slot = req.query.slot === "mid" ? "mid" : "pre";
+    res.type("application/xml").set("Cache-Control", "no-store");
+
+    const vch = videoId
+      ? await query<{ channel_id: string | null }>("SELECT channel_id FROM videos WHERE id = $1", [videoId]).catch(() => null)
+      : null;
+    // Pre-roll: up to 60s of ads; mid-roll: up to 90s. TV ads are :15/:30/:60.
+    const selections = (await adDecisionEngine.selectAdsForBreak(slot === "mid" ? 90 : 60, vch?.rows[0]?.channel_id ?? null))
+      .filter((s) => s.hlsUrl && s.durationSeconds > 0 && s.durationSeconds <= 120);
+
+    if (selections.length === 0) {
+      res.send('<?xml version="1.0" encoding="UTF-8"?><VAST version="3.0"/>');
+      return;
+    }
+    await adDecisionEngine.recordImpressions(selections, 1, "vod", videoId);
+    adImpressionsTotal.inc({ placement: "vod" }, selections.length);
+
+    const base = `${req.protocol}://${req.get("host")}`;
+    const ads = selections
+      .map(
+        (s, i) => `<Ad id="${xmlEscape(s.campaignId)}" sequence="${i + 1}"><InLine>
+<AdSystem>Influence TV</AdSystem>
+<AdTitle>${xmlEscape(s.advertiserName ?? "Sponsor")}</AdTitle>
+<Impression><![CDATA[${base}/api/ads/beacon?c=${encodeURIComponent(s.campaignId)}]]></Impression>
+<Creatives><Creative id="${xmlEscape(s.creativeVideoId)}" sequence="1"><Linear>
+<Duration>${vastDuration(s.durationSeconds)}</Duration>
+<MediaFiles><MediaFile delivery="streaming" type="application/x-mpegURL" width="1920" height="1080"><![CDATA[${s.hlsUrl}]]></MediaFile></MediaFiles>
+</Linear></Creative></Creatives>
+</InLine></Ad>`
+      )
+      .join("\n");
+    res.send(`<?xml version="1.0" encoding="UTF-8"?>\n<VAST version="3.0">\n${ads}\n</VAST>`);
+  })
+);
+
+// GET /api/ads/beacon — VAST impression pixel (impressions are counted when the
+// ad is served, so this only acknowledges).
+router.get("/beacon", (_req, res) => {
+  res.status(204).set("Cache-Control", "no-store").end();
+});
+
 // GET /api/ads/playlist-break?channelId= — the ads for the break a playlist
 // channel is in right now, fitted to the time left in it. Each viewer's player
 // asks once per break; that is one view per ad, credited to the channel.

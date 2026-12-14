@@ -3,6 +3,8 @@ sub init()
     m.search = m.top.findNode("search")
     m.player = m.top.findNode("player")
     m.spinner = m.top.findNode("spinner")
+    m.adLayer = m.top.findNode("adLayer")
+    m.adTask = invalid
     m.spinner.poster.uri = "pkg:/images/spinner.png"
     m.spinner.poster.width = 96
     m.spinner.poster.height = 96
@@ -49,7 +51,9 @@ sub onResponse(msg as Object)
         m.search.results = res.content
     else if res.kind = "video" or res.kind = "channel"
         m.spinner.visible = false
-        if res.ok
+        if res.ok and res.kind = "video"
+            startWithAds(res.content)
+        else if res.ok
             startPlayback(res.content)
         else
             showError("This video isn't available right now.")
@@ -108,6 +112,32 @@ sub startPlayback(item as Object)
     m.player.control = "play"
 end sub
 
+' On-demand shows play through AdPlayerTask (pre-roll, show, mid-roll).
+sub startWithAds(item as Object)
+    if item = invalid or item.url = invalid or item.url = ""
+        showError("This video isn't available right now.")
+        return
+    end if
+    if m.adTask <> invalid then m.adTask.control = "stop"
+    m.player.visible = false
+    m.adTask = CreateObject("roSGNode", "AdPlayerTask")
+    m.adTask.video = m.player
+    m.adTask.view = m.adLayer
+    m.adTask.content = item
+    m.adTask.observeField("result", "onAdTaskDone")
+    m.adTask.control = "RUN"
+    launchComplete()
+end sub
+
+sub onAdTaskDone()
+    if m.adTask = invalid then return
+    r = m.adTask.result
+    m.adTask = invalid
+    if m.player.visible then stopPlayback()
+    m.returnTo.setFocus(true)
+    if r = "error" then showError("Playback stopped. Please try again.")
+end sub
+
 sub stopPlayback()
     m.player.control = "stop"
     m.player.visible = false
@@ -116,6 +146,8 @@ sub stopPlayback()
 end sub
 
 sub onPlayerState()
+    ' On-demand shows are handled by AdPlayerTask.
+    if m.adTask <> invalid then return
     s = m.player.state
     if s = "playing"
         launchComplete()

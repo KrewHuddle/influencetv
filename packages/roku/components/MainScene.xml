@@ -10,6 +10,7 @@
     <HomeScreen id="home" />
     <SearchScreen id="search" visible="false" />
     <Video id="player" width="1920" height="1080" visible="false" enableUI="true" />
+    <Group id="adLayer" />
     <BusySpinner id="spinner" translation="[912, 492]" visible="false" />
   </children>
 </component>

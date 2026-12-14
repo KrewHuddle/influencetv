@@ -7,6 +7,7 @@ SceneGraph (BrightScript) app. Same API as the Fire TV app.
 - **Player:** Roku's built-in Video node. Live channels play their HLS stream; shows fetch `/api/videos/:id` for `hls_url`.
 - Roku can't play YouTube, so the app asks for `?playable=native` and skips YouTube-only, vertical and premium videos.
 - **Deep links** (Roku certification): `contentId` = video id with `mediaType` movie/episode/shortFormVideo/special/series/season, or channel id/slug with `mediaType=live`. Works at launch and while running (roInput).
+- **Ads:** on-demand shows play through Roku's Advertising Framework (RAF): a pre-roll break, and a mid-roll halfway through shows of 8+ minutes. Our ads come from `/api/ads/vast` (same campaigns as the Fire TV app); 30% of breaks go to Roku's ad server (Roku's inventory split). Live channels keep the ads in their stream.
 - Sends the `AppLaunchComplete` beacon when home loads (or playback starts from a deep link).
 
 ## Build

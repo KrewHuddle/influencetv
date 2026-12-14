@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plays one on-demand show with ads through Roku's Advertising Framework (RAF):
+     a pre-roll break, the show, and one mid-roll break halfway through longer shows.
+     Our own ads come from /api/ads/vast; Roku's 30% share of breaks uses Roku's ad server. -->
+<component name="AdPlayerTask" extends="Task">
+  <interface>
+    <field id="video" type="node" />
+    <field id="view" type="node" />
+    <field id="content" type="node" />
+    <!-- Out: "finished", "exited" (Back during an ad) or "error". -->
+    <field id="result" type="string" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/AdPlayerTask.brs" />
+  <script type="text/brightscript" uri="pkg:/source/Config.brs" />
+  <script type="text/brightscript" uri="pkg:/source/Ads.brs" />
+</component>
