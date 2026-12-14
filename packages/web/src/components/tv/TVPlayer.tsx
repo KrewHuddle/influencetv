@@ -18,6 +18,8 @@ interface Props {
   clock?: boolean;
   hint?: string;
   onEnded?: () => void;
+  /** Called once each time playback actually starts (ads use it to be counted). */
+  onPlaying?: () => void;
   /** Where playback is, about once a second (for resume and Continue Watching). */
   onProgress?: (position: number, duration: number) => void;
   /** The video can't play (removed, blocked from embedding, network). */
@@ -34,7 +36,7 @@ const OVERLAY_MS = 4000;
  * Enter or Play/Pause toggles, Left/Right skip ten seconds on demand.
  * YouTube titles play in YouTube's own player with its controls hidden.
  */
-export function TVPlayer({ youtubeVideoId, hlsUrl, mode, title, subtitle, startAt = 0, clock = false, hint, onEnded, onProgress, onError, onKey }: Props) {
+export function TVPlayer({ youtubeVideoId, hlsUrl, mode, title, subtitle, startAt = 0, clock = false, hint, onEnded, onPlaying, onProgress, onError, onKey }: Props) {
   const mount = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const yt = useRef<YTPlayer | null>(null);
@@ -212,6 +214,7 @@ export function TVPlayer({ youtubeVideoId, hlsUrl, mode, title, subtitle, startA
           onPlaying={() => {
             setWaiting(false);
             setPaused(false);
+            onPlaying?.();
           }}
           onPause={() => setPaused(true)}
           onWaiting={() => setWaiting(true)}

@@ -5,6 +5,7 @@ import useSWR, { useSWRConfig } from "swr";
 import { swrFetcher } from "@/lib/api";
 import { useTuneIn, type NowPlaying } from "@/hooks/useTuneIn";
 import { usePlaylistBreak } from "@/components/video/LinearPlayer";
+import { fireAdBeacon } from "@/components/video/VideoPlayer";
 import { TVPlayer } from "@/components/tv/TVPlayer";
 import { useTVNav } from "@/components/tv/useTVNav";
 
@@ -107,6 +108,7 @@ function TVBreak({ channel, item, onDone, onKey, hint }: { channel: Channel; ite
         hint={hint}
         onKey={onKey}
         onEnded={adEnded}
+        onPlaying={() => fireAdBeacon(ad.beaconUrl)}
       />
     );
   }

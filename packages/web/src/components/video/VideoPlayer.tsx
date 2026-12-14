@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
 import { Play, Pause, Volume2, VolumeX } from "lucide-react";
 import { apiGet } from "@/lib/api";
+import { API_URL } from "@/lib/constants";
 import { Spinner } from "@/components/ui/Spinner";
 import { Button } from "@/components/ui/Button";
 import { DRIFT_SECONDS, LinearControls, sound } from "./linear";
@@ -32,12 +33,26 @@ interface Props {
   linear?: boolean;
   /** The content (not an ad) played to its end. */
   onEnded?: () => void;
+  /** This player is showing an ad: call this URL once when it starts playing
+   * (the ad is only counted, and paid out, if it actually plays). */
+  beaconUrl?: string | null;
 }
 
 interface VodAd {
   hlsUrl: string | null;
   durationSeconds: number;
   advertiserName: string | null;
+  beaconUrl?: string | null;
+}
+
+/** Report that an ad started playing (once per URL). */
+const fired = new Set<string>();
+export function fireAdBeacon(url: string | null | undefined): void {
+  if (!url || fired.has(url)) return;
+  fired.add(url);
+  if (fired.size > 200) fired.clear();
+  const full = url.startsWith("http") ? url : `${API_URL}${url}`;
+  void fetch(full, { method: "GET", keepalive: true, credentials: "omit" }).catch(() => undefined);
 }
 
 export function VideoPlayer({
@@ -53,6 +68,7 @@ export function VideoPlayer({
   keepSound = false,
   linear = false,
   onEnded,
+  beaconUrl,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -77,7 +93,7 @@ export function VideoPlayer({
   useEffect(() => {
     if (!vodVideoId) return;
     let cancelled = false;
-    apiGet<{ preroll: VodAd | null }>(`/api/ads/vod?videoId=${vodVideoId}`)
+    apiGet<{ preroll: VodAd | null }>(`/api/ads/vod?videoId=${vodVideoId}&count=play`)
       .then((r) => {
         if (cancelled) return;
         if (r.preroll?.hlsUrl) {
@@ -252,6 +268,7 @@ export function VideoPlayer({
         playsInline
         className={fill ? `h-full w-full ${contain ? "object-contain" : "object-cover"}` : "h-full w-full"}
         onEnded={handleEnded}
+        onPlaying={() => fireAdBeacon(adPhase ? ad?.beaconUrl : beaconUrl)}
         onTimeUpdate={(e) => onTimeUpdate?.(e.currentTarget.currentTime)}
         aria-label="Video player"
       />

@@ -11,6 +11,7 @@ import { adDecisionEngine } from "../services/AdDecisionEngine";
 import { adImpressionsTotal } from "../config/metrics";
 import { playlistNow } from "../services/playlists";
 import { isUuid } from "../middleware/channelAccess";
+import { beaconPath, beaconToken, recordBeacon } from "../services/adBeacons";
 import type { JwtAccessPayload } from "../types";
 
 const router: ExpressRouter = Router();
@@ -44,20 +45,27 @@ router.get(
     const preroll = selections[0] ?? null;
     const midroll = selections[1] ?? null;
     const served = [preroll, midroll].filter(Boolean) as NonNullable<typeof preroll>[];
-    if (served.length > 0) {
+    // Players that send ?count=play report each ad when it starts (beaconUrl);
+    // older players are still counted when the ads are handed out.
+    const onPlay = req.query.count === "play";
+    if (served.length > 0 && !onPlay) {
       await adDecisionEngine.recordImpressions(served, 1, "vod", videoId);
       adImpressionsTotal.inc({ placement: "vod" }, served.length);
     }
-    ok(res, {
-      preroll: preroll && { creativeVideoId: preroll.creativeVideoId, hlsUrl: preroll.hlsUrl, durationSeconds: preroll.durationSeconds, advertiserName: preroll.advertiserName },
-      midroll: midroll && { creativeVideoId: midroll.creativeVideoId, hlsUrl: midroll.hlsUrl, durationSeconds: midroll.durationSeconds, advertiserName: midroll.advertiserName },
+    const out = (a: NonNullable<typeof preroll>) => ({
+      creativeVideoId: a.creativeVideoId,
+      hlsUrl: a.hlsUrl,
+      durationSeconds: a.durationSeconds,
+      advertiserName: a.advertiserName,
+      beaconUrl: onPlay ? beaconPath(beaconToken(a, "vod", videoId, "vod")) : null,
     });
+    ok(res, { preroll: preroll && out(preroll), midroll: midroll && out(midroll) });
   })
 );
 
 // GET /api/ads/vast?videoId=&slot=pre|mid — the same VOD ads as /vod, as an
-// IAB VAST 3.0 ad pod for players that need it (Roku's RAF). Impressions are
-// recorded when served, like /vod. An empty <VAST/> means "no ads this break".
+// IAB VAST 3.0 ad pod for players that need it (Roku's RAF). Each ad is counted
+// when the player fires its <Impression> beacon, i.e. when it actually plays. An empty <VAST/> means "no ads this break".
 const xmlEscape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const vastDuration = (sec: number) => {
@@ -84,16 +92,14 @@ router.get(
       res.send('<?xml version="1.0" encoding="UTF-8"?><VAST version="3.0"/>');
       return;
     }
-    await adDecisionEngine.recordImpressions(selections, 1, "vod", videoId);
-    adImpressionsTotal.inc({ placement: "vod" }, selections.length);
-
+    // Counted when the player fires each ad's <Impression> (i.e. it played).
     const base = `${req.protocol}://${req.get("host")}`;
     const ads = selections
       .map(
         (s, i) => `<Ad id="${xmlEscape(s.campaignId)}" sequence="${i + 1}"><InLine>
 <AdSystem>Influence TV</AdSystem>
 <AdTitle>${xmlEscape(s.advertiserName ?? "Sponsor")}</AdTitle>
-<Impression><![CDATA[${base}/api/ads/beacon?c=${encodeURIComponent(s.campaignId)}]]></Impression>
+<Impression><![CDATA[${base}${beaconPath(beaconToken(s, "vod", videoId, "vast"))}]]></Impression>
 <Creatives><Creative id="${xmlEscape(s.creativeVideoId)}" sequence="1"><Linear>
 <Duration>${vastDuration(s.durationSeconds)}</Duration>
 <MediaFiles><MediaFile delivery="streaming" type="application/x-mpegURL" width="1920" height="1080"><![CDATA[${s.hlsUrl}]]></MediaFile></MediaFiles>
@@ -105,15 +111,22 @@ router.get(
   })
 );
 
-// GET /api/ads/beacon — VAST impression pixel (impressions are counted when the
-// ad is served, so this only acknowledges).
-router.get("/beacon", (_req, res) => {
-  res.status(204).set("Cache-Control", "no-store").end();
-});
+// GET /api/ads/beacon?t= — an ad started playing. Counts it once (signed,
+// single-use token from the ad response). Always answers 204 so players and
+// pixels never retry.
+router.get(
+  "/beacon",
+  asyncHandler(async (req, res) => {
+    const t = typeof req.query.t === "string" ? req.query.t : "";
+    if (t) await recordBeacon(t).catch(() => false);
+    res.status(204).set("Cache-Control", "no-store").end();
+  })
+);
 
 // GET /api/ads/playlist-break?channelId= — the ads for the break a playlist
 // channel is in right now, fitted to the time left in it. Each viewer's player
-// asks once per break; that is one view per ad, credited to the channel.
+// asks once per break; each ad that plays is one view, credited to the home
+// channel of the show the break sits in.
 router.get(
   "/playlist-break",
   asyncHandler(async (req, res) => {
@@ -148,12 +161,24 @@ router.get(
       ads.push(a);
       used += a.durationSeconds;
     }
-    if (ads.length > 0) {
-      await adDecisionEngine.recordImpressions(ads, 1, "linear", channelId);
+    // Ad money follows the show: credit the home channel of the video this
+    // break follows (a creator's upload airing on the main channel earns for
+    // that creator's channel), else this channel.
+    const home = await query<{ channel_id: string | null }>("SELECT channel_id FROM videos WHERE id = $1", [pos.entry.videoId]).catch(() => null);
+    const creditTo = home?.rows[0]?.channel_id ?? channelId;
+    const onPlay = req.query.count === "play";
+    if (ads.length > 0 && !onPlay) {
+      await adDecisionEngine.recordImpressions(ads, 1, "linear", creditTo);
       adImpressionsTotal.inc({ placement: "playlist" }, ads.length);
     }
     ok(res, {
-      ads: ads.map((a) => ({ creativeVideoId: a.creativeVideoId, hlsUrl: a.hlsUrl, durationSeconds: a.durationSeconds, advertiserName: a.advertiserName })),
+      ads: ads.map((a) => ({
+        creativeVideoId: a.creativeVideoId,
+        hlsUrl: a.hlsUrl,
+        durationSeconds: a.durationSeconds,
+        advertiserName: a.advertiserName,
+        beaconUrl: onPlay ? beaconPath(beaconToken(a, "linear", creditTo, "playlist")) : null,
+      })),
     });
   })
 );
