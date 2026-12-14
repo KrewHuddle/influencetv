@@ -141,6 +141,8 @@ function playable(v as Object) as Boolean
     if v.is_premium = true then return false
     if v.is_patron_exclusive = true then return false
     if v.channel_slug <> invalid and v.channel_slug = TransitSlug() then return false
+    ' Network idents and transitions are for the live channel, not for browsing.
+    if v.genre <> invalid and LCase(v.genre) = "branding" then return false
     return true
 end function
 
