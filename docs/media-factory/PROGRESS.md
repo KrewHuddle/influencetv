@@ -4,9 +4,9 @@ Architecture, roadmap and migration plan: [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Dashboard, discovery, Internet Archive / NASA / Wikimedia adapters, media library, download manager, copyright registry, original storage, job queue | **Built and tested locally — not yet deployed** |
-| 2 | Analysis (scene detection, transcripts, AI episode plans), micro-series, versioned EDLs, FFmpeg render with branding and captions, production approval | **Built and tested locally — not yet deployed** |
-| 3 | Publish approved episodes as `videos`, programming / scheduling, Transit TV hand-off | **Built and tested locally — not yet deployed** (screen management deferred) |
+| 1 | Dashboard, discovery, Internet Archive / NASA / Wikimedia adapters, media library, download manager, copyright registry, original storage, job queue | **Deployed to production 2026-12-14** (PR #100) |
+| 2 | Analysis (scene detection, transcripts, AI episode plans), micro-series, versioned EDLs, FFmpeg render with branding and captions, production approval | **Deployed to production 2026-12-14** (PR #101) |
+| 3 | Publish approved episodes as `videos`, programming / scheduling, Transit TV hand-off | **Deployed to production 2026-12-14** (PR #103; screen management deferred; not yet exercised end to end on production) |
 | 4 | Source expansion (LoC, NARA, NASA SVS, Blender), manual purchased-media import | Not started |
 | 5 | Automation (scheduled discovery, budgets enforcement, batch pipelines) | Not started |
 
@@ -110,7 +110,7 @@ Fixes made during testing: Wikimedia non-string metadata crash; legacy CC public
 
 ### Known limitations
 
-- Not deployed; migration 046 not run against staging or production.
+- Deployed to production on 2026-12-14 (PR #100 + test fix #104); migration 046 applied by the deploy workflow. There is no staging environment: every push to `main` deploys to the single production droplet and runs pending migrations.
 - Only three automated sources. LoC, NARA, NASA SVS adapters and manual import of purchased/licensed files are Phase 4.
 - Saved searches can carry a schedule, but nothing runs them on a timer yet (Phase 5).
 - Budget values are stored and shown; only download caps (daily GB, storage limit) are enforced. AI budget enforcement arrives with AI features (Phase 2).
@@ -122,7 +122,7 @@ Fixes made during testing: Wikimedia non-string metadata crash; legacy CC public
 ### Remaining work before Phase 2
 
 1. Add the env vars above to `.env.example` and the deploy config; decide `local` vs `spaces` driver for production.
-2. Run migration 046 on staging; grant factory roles to real staff.
+2. ~~Run migration 046~~ (applied on production 2026-12-14). Grant factory roles to real staff.
 3. Pilot: acquire and clear a small batch (10–20 titles) end to end before scaling discovery.
 
 ---
@@ -253,14 +253,14 @@ Every write is audit-logged (`audit_log.action = factory.*`).
 ### Remaining work before Phase 3
 
 1. Install whisper.cpp + a model on the worker host (`ggml-base.en.bin` worked well here; ~148 MB). Set `ANTHROPIC_API_KEY` on the API host (Console keys may now start with `sk-ant-usr-`; both formats work).
-2. Add the new env vars to `.env.example` and the deploy config; run migration 047 on staging.
+2. Add the new env vars to `.env.example` and the deploy config. ~~Run migration 047~~ (applied on production 2026-12-14 via PR #101).
 3. Pilot: produce one full micro-series from an approved title and review it with the production manager.
 
 ---
 
 ## Phase 3 report
 
-Acceptance: *an administrator can generate a complete Transit TV programming schedule from approved micro-episodes and distribute it to the appropriate playback system.* Met on the local stack: approved episodes were published through the real transcode pipeline, a schedule was generated from them for a linear channel, and the playout engine picked the generated item and fetched its mezzanine file. Not yet deployed.
+Acceptance: *an administrator can generate a complete Transit TV programming schedule from approved micro-episodes and distribute it to the appropriate playback system.* Met on the local stack: approved episodes were published through the real transcode pipeline, a schedule was generated from them for a linear channel, and the playout engine picked the generated item and fetched its mezzanine file. Deployed to production 2026-12-14; the same flow has not yet been exercised there.
 
 ### How distribution works
 
@@ -346,7 +346,7 @@ There are two playback systems, and both are existing ones; Phase 3 feeds them r
 
 ### Remaining work before Phase 4
 
-1. Run migration 048 on staging; set `DO_SPACES_UPLOADS_BUCKET` (and optionally `FACTORY_DEFAULT_TERRITORY`) on the API and worker hosts.
+1. ~~Run migration 048~~ (applied on production 2026-12-14 via PR #103). Set `DO_SPACES_UPLOADS_BUCKET` (and optionally `FACTORY_DEFAULT_TERRITORY`) on the API and worker hosts; without it, publish jobs fail and the video is marked `failed`.
 2. Upload a network ID and transition clip, set them on the default clock, and grant `programming_director` to the scheduling staff.
-3. Pilot: publish one series into a collection, generate 24 h on a staging linear channel and watch it air through playout, including an ad break with a live campaign.
+3. Pilot: publish one series into a collection, generate 24 h on a test linear channel (there is no staging environment, so use a channel that is not yet exposed to viewers) and watch it air through playout, including an ad break with a live campaign.
 
