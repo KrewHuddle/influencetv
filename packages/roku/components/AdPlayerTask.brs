@@ -93,13 +93,10 @@ end sub
 
 ' Plays one ad break. Returns false if the viewer backed out of it.
 function runBreak(raf as Object, view as Object, videoId as Dynamic, slot as String) as Boolean
-    if Rnd(100) <= RokuBreakPercent()
-        raf.setAdUrl() ' Roku's ad server (Roku's share of breaks)
-    else
-        url = ApiBase() + "/api/ads/vast?slot=" + slot
-        if videoId <> invalid then url = url + "&videoId=" + videoId
-        raf.setAdUrl(url)
-    end if
+    ' RAF fills the ROKU_ADS_* macros (channel ID, ad ID, limit-tracking) per Roku ADS 3.
+    url = ApiBase() + "/api/ads/vast?slot=" + slot + "&appId=ROKU_ADS_APP_ID&rida=ROKU_ADS_TRACKING_ID&lat=ROKU_ADS_LIMIT_TRACKING"
+    if videoId <> invalid then url = url + "&videoId=" + videoId
+    raf.setAdUrl(url)
     ads = raf.getAds()
     if ads = invalid or ads.Count() = 0 then return true
     return raf.showAds(ads, invalid, view)
