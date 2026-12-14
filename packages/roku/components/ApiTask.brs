@@ -121,6 +121,15 @@ function buildHome() as Dynamic
     end if
 
     data = getJson("/api/browse/by-channel?playable=native&shape=wide&limit=" + RowLimit().ToStr())
+    ' Uploads that aren't on a channel yet: one "On Demand" row right after Live TV.
+    if data <> invalid and data.unassigned <> invalid
+        row = CreateObject("roSGNode", "ContentNode")
+        row.title = "On Demand"
+        for each v in data.unassigned
+            if playable(v) then row.appendChild(videoNode(v))
+        end for
+        if row.getChildCount() > 0 then root.appendChild(row)
+    end if
     if data <> invalid and data.channels <> invalid
         for each group in data.channels
             row = CreateObject("roSGNode", "ContentNode")
