@@ -8,5 +8,5 @@ jobs:
     type: submit
     params:
       platform: android
-      build_id: 0336a2cd-8d56-474d-a336-6e605c7dd54c
+      build_id: 3995b27d-4c35-4087-9837-b3d268edf27e
       profile: play-production-draft
