@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Show page or channel library: artwork, title, description, a Play/Resume
+     button (shows only) and a grid of episodes or videos. -->
+<component name="DetailScreen" extends="Group">
+  <interface>
+    <!-- In: a ContentNode whose children are the episodes/videos. -->
+    <field id="content" type="node" onChange="onContent" />
+    <!-- Out: the video to play, with the list it came from (for Up Next). -->
+    <field id="play" type="assocarray" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/DetailScreen.brs" />
+  <script type="text/brightscript" uri="pkg:/source/Progress.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x0B0B12FF" />
+    <Poster id="art" width="1920" height="1080" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToZoom" opacity="0.30" />
+    <Poster width="1920" height="1080" uri="pkg:/images/hero_fade.png" />
+    <Label id="title" translation="[96, 80]" width="1400" maxLines="2" wrap="true" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+    <Label id="meta" translation="[96, 0]" width="1200" font="font:MediumSystemFont" color="0xE91E8CFF" />
+    <Label id="desc" translation="[96, 0]" width="1100" maxLines="3" wrap="true" font="font:SmallSystemFont" color="0xD0D0DCFF" />
+    <Button id="playButton" text="Play" translation="[96, 0]" minWidth="260" height="72" showFocusFootprint="true" iconUri="" focusedIconUri="" visible="false" />
+    <MarkupGrid
+      id="grid"
+      translation="[96, 560]"
+      itemComponentName="RowItem"
+      numColumns="4"
+      numRows="2"
+      itemSize="[400, 280]"
+      itemSpacing="[28, 40]"
+      drawFocusFeedback="true"
+      focusBitmapUri="pkg:/images/focus_frame.9.png"
+    />
+    <Label id="empty" translation="[96, 620]" width="1728" font="font:MediumSystemFont" color="0xB8B8C8FF" visible="false" text="Nothing here can play on Roku yet." />
+  </children>
+</component>

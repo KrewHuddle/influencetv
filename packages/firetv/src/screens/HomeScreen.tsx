@@ -45,14 +45,14 @@ export function HomeScreen({ navigation }: Props) {
     const [ch, nw, tr, sh, bc] = await Promise.allSettled([
       api.get<{ channels: Channel[] }>("/api/channels"),
       api.get<{ items: VideoSummary[] }>(
-        "/api/browse?sort=new&limit=20",
+        "/api/browse?sort=new&limit=20&exclude_channel=transit-tv",
       ),
       api.get<{ items: VideoSummary[] }>(
-        "/api/browse?sort=trending&limit=20",
+        "/api/browse?sort=trending&limit=20&exclude_channel=transit-tv",
       ),
       api.get<ShowSummary[]>("/api/shows?limit=20"),
       api.get<{ channels: { channel: Channel; items: VideoSummary[] }[] }>(
-        "/api/browse/by-channel?limit=16&shape=wide",
+        "/api/browse/by-channel?limit=16&shape=wide&exclude_channel=transit-tv",
       ),
     ]);
     // Transit TV (vertical micro dramas) lives in its own app; keep it off the TV.

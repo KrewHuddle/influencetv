@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One tile in a row: 16:9 artwork with a title underneath. -->
+<!-- One tile: 16:9 artwork with a title underneath, a LIVE badge for live channels,
+     a progress bar for part-watched videos, and branded fallback art when a
+     thumbnail is missing or fails to load. -->
 <component name="RowItem" extends="Group">
   <interface>
     <field id="itemContent" type="node" onChange="onContent" />
@@ -9,7 +11,12 @@
   </interface>
   <script type="text/brightscript" uri="pkg:/components/RowItem.brs" />
   <children>
-    <Poster id="poster" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/tile_loading.png" failedBitmapUri="pkg:/images/tile_loading.png" />
+    <Poster id="fallback" uri="pkg:/images/tile_fallback.jpg" loadDisplayMode="scaleToZoom" visible="false" />
+    <Label id="fallbackTitle" horizAlign="center" vertAlign="center" wrap="true" maxLines="3" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" visible="false" />
+    <Poster id="poster" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/tile_loading.png" />
+    <Rectangle id="progressBg" color="0x00000099" height="8" visible="false">
+      <Rectangle id="progressFill" color="0xE91E8CFF" height="8" />
+    </Rectangle>
     <Rectangle id="badge" color="0xE91E8CFF" width="84" height="34" translation="[12, 12]" visible="false">
       <Label id="badgeText" text="LIVE" width="84" height="34" horizAlign="center" vertAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
     </Rectangle>

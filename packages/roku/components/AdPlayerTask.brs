@@ -19,11 +19,15 @@ sub playWithAds()
     if content.length <> invalid then length = content.length
     if length > 0 then raf.setContentLength(length)
 
-    ' ---- pre-roll ----
-    if not runBreak(raf, view, content.itemId, "pre")
-        m.top.result = "exited"
-        return
+    startAt = m.top.startAt
+    ' ---- pre-roll (not when resuming) ----
+    if startAt <= 0
+        if not runBreak(raf, view, content.itemId, "pre")
+            m.top.result = "exited"
+            return
+        end if
     end if
+    if startAt > 0 then content.PlayStart = startAt
 
     ' ---- the show ----
     port = CreateObject("roMessagePort")
@@ -36,13 +40,20 @@ sub playWithAds()
 
     midAt = -1
     if length >= MidrollMinSeconds() then midAt = Int(length / 2)
-    midDone = false
+    midDone = startAt >= midAt
+    lastPos = startAt
+    lastSaved = 0
 
     while true
         msg = Wait(0, port)
         if Type(msg) = "roSGNodeEvent"
             field = msg.getField()
             if field = "position"
+                lastPos = Int(msg.getData())
+                if lastPos - lastSaved >= 15 or lastSaved - lastPos >= 15
+                    lastSaved = lastPos
+                    SaveProgress(content.itemId, content.title, content.HDPosterUrl, lastPos, length)
+                end if
                 if not midDone and midAt > 0 and msg.getData() >= midAt
                     midDone = true
                     resumeAt = msg.getData()
@@ -60,6 +71,7 @@ sub playWithAds()
             else if field = "state"
                 s = msg.getData()
                 if s = "finished"
+                    ClearProgress(content.itemId)
                     exitPlayer(video, port)
                     m.top.result = "finished"
                     return
@@ -69,6 +81,7 @@ sub playWithAds()
                     return
                 else if s = "stopped" and not video.visible
                     ' The viewer pressed Back (MainScene hides and stops the player).
+                    SaveProgress(content.itemId, content.title, content.HDPosterUrl, lastPos, length)
                     exitPlayer(video, port)
                     m.top.result = "exited"
                     return

@@ -5,12 +5,37 @@
     <field id="deepLink" type="assocarray" onChange="onDeepLink" />
   </interface>
   <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
+  <script type="text/brightscript" uri="pkg:/source/Progress.brs" />
   <children>
     <Rectangle width="1920" height="1080" color="0x0B0B12FF" />
     <HomeScreen id="home" />
     <SearchScreen id="search" visible="false" />
+    <DetailScreen id="detail" visible="false" />
     <Video id="player" width="1920" height="1080" visible="false" enableUI="true" />
     <Group id="adLayer" />
+
+    <!-- Live: what's on now and next. -->
+    <Group id="liveInfo" visible="false">
+      <Rectangle width="1920" height="260" translation="[0, 820]" color="0x0B0B12DD" />
+      <Rectangle width="96" height="36" translation="[96, 860]" color="0xE91E8CFF">
+        <Label text="LIVE" width="96" height="36" horizAlign="center" vertAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
+      </Rectangle>
+      <Label id="liveChannel" translation="[212, 858]" width="1500" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
+      <Label id="liveNow" translation="[96, 912]" width="1728" maxLines="1" font="font:MediumSystemFont" color="0xFFFFFFFF" />
+      <Label id="liveNext" translation="[96, 968]" width="1728" maxLines="1" font="font:SmallSystemFont" color="0xB8B8C8FF" />
+    </Group>
+    <Timer id="liveInfoTimer" duration="6" repeat="false" />
+
+    <!-- Up next: countdown to the next episode. -->
+    <Group id="upNext" visible="false">
+      <Rectangle width="1920" height="1080" color="0x0B0B12EE" />
+      <Label text="Up Next" translation="[96, 300]" font="font:MediumBoldSystemFont" color="0xE91E8CFF" />
+      <Poster id="upNextArt" translation="[96, 360]" width="640" height="360" loadWidth="640" loadHeight="360" loadDisplayMode="scaleToZoom" />
+      <Label id="upNextTitle" translation="[780, 380]" width="1040" maxLines="3" wrap="true" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+      <Label id="upNextCount" translation="[780, 620]" width="1040" font="font:MediumSystemFont" color="0xD0D0DCFF" />
+    </Group>
+    <Timer id="upNextTimer" duration="1" repeat="true" />
+
     <BusySpinner id="spinner" translation="[912, 492]" visible="false" />
   </children>
 </component>

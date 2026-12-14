@@ -7,10 +7,13 @@
     <field id="video" type="node" />
     <field id="view" type="node" />
     <field id="content" type="node" />
-    <!-- Out: "finished", "exited" (Back during an ad) or "error". -->
+    <!-- Seconds to resume from (0 = from the start, with a pre-roll). -->
+    <field id="startAt" type="integer" value="0" />
+    <!-- Out: "finished", "exited" (Back) or "error". -->
     <field id="result" type="string" />
   </interface>
   <script type="text/brightscript" uri="pkg:/components/AdPlayerTask.brs" />
   <script type="text/brightscript" uri="pkg:/source/Config.brs" />
+  <script type="text/brightscript" uri="pkg:/source/Progress.brs" />
   <script type="text/brightscript" uri="pkg:/source/Ads.brs" />
 </component>

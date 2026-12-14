@@ -24,9 +24,21 @@ sub onContent()
         return
     end if
     m.status.visible = false
+    prev = m.rows.rowItemFocused
     m.rows.content = c
-    if not m.onSearch then m.rows.setFocus(true)
-    showHero(c.getChild(0).getChild(0))
+    ' A refresh keeps the viewer where they were (if that spot still exists).
+    if prev <> invalid and prev.Count() = 2 and m.hadContent = true
+        row = c.getChild(prev[0])
+        if row <> invalid and prev[1] < row.getChildCount() then m.rows.jumpToRowItem = prev
+    end if
+    m.hadContent = true
+    if not m.onSearch and m.top.isInFocusChain() then m.rows.setFocus(true)
+    f = m.rows.rowItemFocused
+    if f <> invalid and f.Count() = 2 and c.getChild(f[0]) <> invalid
+        showHero(c.getChild(f[0]).getChild(f[1]))
+    else
+        showHero(c.getChild(0).getChild(0))
+    end if
 end sub
 
 ' When the screen gets focus back (e.g. after the player or search closes),

@@ -10,17 +10,21 @@ sub handleRequest()
 
     if kind = "home"
         result.content = buildHome()
-        result.ok = result.content <> invalid
     else if kind = "search"
         result.content = buildSearch(req.query)
-        result.ok = result.content <> invalid
     else if kind = "video"
         result.content = buildVideo(req.id)
-        result.ok = result.content <> invalid
     else if kind = "channel"
         result.content = buildChannel(req.id)
-        result.ok = result.content <> invalid
+    else if kind = "show"
+        result.content = buildShow(req.id)
+    else if kind = "channelPage"
+        result.content = buildChannelPage(req.id, req.title)
+    else if kind = "guide"
+        result.guide = buildGuide(req.id)
+        result.ok = result.guide <> invalid
     end if
+    if result.content <> invalid then result.ok = true
 
     m.top.response = result
 end sub
@@ -44,7 +48,7 @@ function getJson(path as String) as Dynamic
         return invalid
     end if
     if msg.GetResponseCode() < 200 or msg.GetResponseCode() > 299
-        print "[itv] HTTP "; msg.GetResponseCode(); " "; path; " "; msg.GetFailureReason()
+        print "[itv] HTTP "; msg.GetResponseCode(); " "; path
         return invalid
     end if
     body = ParseJson(msg.GetString())
@@ -53,7 +57,7 @@ function getJson(path as String) as Dynamic
     return body.data
 end function
 
-' ---------- builders ----------
+' ---------- tiles ----------
 
 ' A live channel tile.
 function channelNode(ch as Object) as Object
@@ -75,7 +79,7 @@ function channelNode(ch as Object) as Object
     n.url = safeStr(ch.hls_output_url)
     n.streamFormat = "hls"
     n.live = true
-    n.addFields({ kind: "live", itemId: ch.id, isMain: ch.is_main = true })
+    n.addFields({ kind: "live", itemId: ch.id, slug: safeStr(ch.slug), progress: 0.0 })
     return n
 end function
 
@@ -90,81 +94,248 @@ function videoNode(v as Object) as Object
     n.HDPosterUrl = safeStr(v.thumbnail_url)
     n.FHDPosterUrl = safeStr(v.thumbnail_url)
     if v.duration_seconds <> invalid then n.length = v.duration_seconds
-    n.addFields({ kind: "vod", itemId: v.id })
+    n.addFields({ kind: "vod", itemId: v.id, slug: "", progress: ProgressFraction(v.id) })
     return n
 end function
 
-' Only widescreen videos that Roku's own player can play.
+' A show (opens its page).
+function showNode(s as Object, playableCount as Integer) as Object
+    n = CreateObject("roSGNode", "ContentNode")
+    n.id = "s:" + s.id
+    n.title = safeStr(s.title)
+    n.description = safeStr(s.description)
+    n.shortDescriptionLine1 = safeStr(s.title)
+    eps = " episodes"
+    if playableCount = 1 then eps = " episode"
+    n.shortDescriptionLine2 = playableCount.ToStr() + eps
+    art = s.banner_url
+    if art = invalid or art = "" then art = s.image_url
+    if art = invalid or art = "" then art = s.poster_url
+    art = localCopy(safeStr(art), "show_" + s.id)
+    n.HDPosterUrl = art
+    n.FHDPosterUrl = art
+    n.addFields({ kind: "show", itemId: s.id, slug: safeStr(s.slug), progress: 0.0 })
+    return n
+end function
+
+' An on-demand channel (opens its library).
+function libraryNode(ch as Object, count as Integer) as Object
+    n = CreateObject("roSGNode", "ContentNode")
+    n.id = "lib:" + ch.id
+    n.title = safeStr(ch.name)
+    n.shortDescriptionLine1 = safeStr(ch.name)
+    n.shortDescriptionLine2 = "Channel library"
+    n.description = "Browse everything on " + safeStr(ch.name) + "."
+    art = localCopy(safeStr(ch.thumbnail_url), "lib_" + ch.id)
+    n.HDPosterUrl = art
+    n.FHDPosterUrl = art
+    n.addFields({ kind: "channel", itemId: ch.id, slug: safeStr(ch.slug), progress: 0.0 })
+    return n
+end function
+
+' Only widescreen videos that Roku's own player can play, and not Transit TV.
 function playable(v as Object) as Boolean
     if v = invalid then return false
     if v.youtube_video_id <> invalid and v.youtube_video_id <> "" then return false
     if v.is_vertical = true then return false
     if v.is_premium = true then return false
-    ' Transit TV (vertical micro dramas) has its own app.
+    if v.is_patron_exclusive = true then return false
     if v.channel_slug <> invalid and v.channel_slug = TransitSlug() then return false
     return true
 end function
 
+function newRow(title as String) as Object
+    row = CreateObject("roSGNode", "ContentNode")
+    row.title = title
+    return row
+end function
+
+sub addRow(root as Object, row as Object)
+    if row.getChildCount() > 0 then root.appendChild(row)
+end sub
+
+' ---------- home ----------
+
 function buildHome() as Dynamic
     root = CreateObject("roSGNode", "ContentNode")
 
+    ' Live TV: main channel first, then the rest.
     live = getJson("/api/channels?live=true")
-    print "[itv] live channels: "; live <> invalid
+    row = newRow("Live TV")
     if live <> invalid and live.channels <> invalid
-        row = CreateObject("roSGNode", "ContentNode")
-        row.title = "Live TV"
-        ' Main channel first, then the rest in channel-number order.
         for each ch in live.channels
-            if ch.is_main = true and ch.hls_output_url <> invalid and ch.requires_premium <> true
+            if ch.is_main = true and ch.hls_output_url <> invalid and ch.requires_premium <> true then row.appendChild(channelNode(ch))
+        end for
+        for each ch in live.channels
+            if ch.is_main <> true and ch.hls_output_url <> invalid and ch.requires_premium <> true and ch.is_feed <> true and ch.slug <> TransitSlug()
                 row.appendChild(channelNode(ch))
             end if
         end for
-        for each ch in live.channels
-            if ch.is_main <> true and ch.hls_output_url <> invalid and ch.requires_premium <> true and ch.is_feed <> true
-                row.appendChild(channelNode(ch))
+    end if
+    addRow(root, row)
+
+    ' Continue Watching (this Roku's own history).
+    row = newRow("Continue Watching")
+    for each p in ProgressList()
+        n = CreateObject("roSGNode", "ContentNode")
+        n.id = "v:" + p.id
+        n.title = p.title
+        n.shortDescriptionLine1 = p.title
+        n.shortDescriptionLine2 = durationText(p.len - p.pos) + " left"
+        n.HDPosterUrl = p.img
+        n.FHDPosterUrl = p.img
+        n.length = p.len
+        n.addFields({ kind: "vod", itemId: p.id, slug: "", progress: p.pos / p.len })
+        row.appendChild(n)
+    end for
+    addRow(root, row)
+
+    ' New and Trending.
+    for each pair in [["New on Influence TV", "new"], ["Trending", "trending"]]
+        data = getJson("/api/browse?sort=" + pair[1] + "&playable=native&shape=wide&exclude_channel=" + TransitSlug() + "&limit=" + RowLimit().ToStr())
+        row = newRow(pair[0])
+        if data <> invalid and data.items <> invalid
+            for each v in data.items
+                if playable(v) then row.appendChild(videoNode(v))
+            end for
+        end if
+        addRow(root, row)
+    end for
+
+    ' Categories: shows grouped by genre (only shows with episodes Roku can play).
+    shows = getJson("/api/shows?limit=50")
+    if shows <> invalid
+        list = shows
+        if Type(shows) = "roAssociativeArray" and shows.shows <> invalid then list = shows.shows
+        genres = []
+        byGenre = {}
+        for each s in list
+            if s.channel_slug <> TransitSlug()
+                count = playableEpisodeCount(s.slug)
+                if count > 0
+                    g = safeStr(s.genre)
+                    if g = "" or g = "Influence QuickPlay" then g = "More Shows"
+                    if byGenre[g] = invalid
+                        byGenre[g] = newRow(g)
+                        genres.push(g)
+                    end if
+                    byGenre[g].appendChild(showNode(s, count))
+                end if
             end if
         end for
-        if row.getChildCount() > 0 then root.appendChild(row)
-    end if
-
-    print "[itv] rows after live: "; root.getChildCount()
-    data = getJson("/api/browse/by-channel?playable=native&shape=wide&limit=" + RowLimit().ToStr())
-    ' Uploads that aren't on a channel yet: one "On Demand" row right after Live TV.
-    if data <> invalid and data.unassigned <> invalid
-        row = CreateObject("roSGNode", "ContentNode")
-        row.title = "On Demand"
-        for each v in data.unassigned
-            if playable(v) then row.appendChild(videoNode(v))
-        end for
-        if row.getChildCount() > 0 then root.appendChild(row)
-    end if
-    if data <> invalid and data.channels <> invalid
-        for each group in data.channels
-            if group.channel.slug <> invalid and group.channel.slug = TransitSlug() then continue for
-            row = CreateObject("roSGNode", "ContentNode")
-            row.title = safeStr(group.channel.name)
-            if group.items <> invalid
-                for each v in group.items
-                    if playable(v) then row.appendChild(videoNode(v))
-                end for
-            end if
-            if row.getChildCount() > 0 then root.appendChild(row)
+        for each g in genres
+            addRow(root, byGenre[g])
         end for
     end if
 
-    print "[itv] total rows: "; root.getChildCount()
+    ' Channels (open their libraries) and uploads that aren't on a channel yet.
+    data = getJson("/api/browse/by-channel?playable=native&shape=wide&exclude_channel=" + TransitSlug() + "&limit=" + RowLimit().ToStr())
+    if data <> invalid
+        row = newRow("Channels")
+        if data.channels <> invalid
+            for each group in data.channels
+                if group.channel.slug <> TransitSlug()
+                    count = 0
+                    if group.items <> invalid
+                        for each v in group.items
+                            if playable(v) then count = count + 1
+                        end for
+                    end if
+                    if count > 0 then row.appendChild(libraryNode(group.channel, count))
+                end if
+            end for
+        end if
+        addRow(root, row)
+
+        row = newRow("More to Watch")
+        if data.unassigned <> invalid
+            for each v in data.unassigned
+                if playable(v) then row.appendChild(videoNode(v))
+            end for
+        end if
+        addRow(root, row)
+    end if
+
+    print "[itv] home rows: "; root.getChildCount()
     if root.getChildCount() = 0 then return invalid
     return root
+end function
+
+function playableEpisodeCount(slug as Dynamic) as Integer
+    if slug = invalid then return 0
+    data = getJson("/api/shows/" + slug)
+    if data = invalid then return 0
+    count = 0
+    for each e in showEpisodes(data)
+        if playable(e) then count = count + 1
+    end for
+    return count
+end function
+
+function showEpisodes(data as Object) as Object
+    if data.episodes <> invalid then return data.episodes
+    eps = []
+    if data.seasons <> invalid
+        for each se in data.seasons
+            if se.episodes <> invalid then eps.append(se.episodes)
+        end for
+    end if
+    return eps
+end function
+
+' ---------- pages ----------
+
+' A show page: the show's details, with its playable episodes as children.
+function buildShow(slug as Dynamic) as Dynamic
+    if slug = invalid then return invalid
+    data = getJson("/api/shows/" + slug)
+    if data = invalid then return invalid
+    s = data
+    if data.show <> invalid then s = data.show
+    page = CreateObject("roSGNode", "ContentNode")
+    page.title = safeStr(s.title)
+    page.description = safeStr(s.description)
+    art = s.banner_url
+    if art = invalid or art = "" then art = s.image_url
+    if art = invalid or art = "" then art = s.poster_url
+    page.HDPosterUrl = localCopy(safeStr(art), "show_" + safeStr(s.id))
+    page.addFields({ kind: "show", slug: slug })
+    n = 0
+    for each e in showEpisodes(data)
+        if playable(e)
+            t = videoNode(e)
+            if e.episode_number <> invalid then t.shortDescriptionLine2 = "Ep " + e.episode_number.ToStr() + "  " + durationText(e.duration_seconds)
+            page.appendChild(t)
+            n = n + 1
+        end if
+    end for
+    return page
+end function
+
+' A channel's library: everything on it Roku can play.
+function buildChannelPage(slug as Dynamic, title as Dynamic) as Dynamic
+    if slug = invalid then return invalid
+    data = getJson("/api/browse?channel=" + slug + "&playable=native&shape=wide&limit=60")
+    if data = invalid then return invalid
+    page = CreateObject("roSGNode", "ContentNode")
+    page.title = safeStr(title)
+    page.description = ""
+    page.addFields({ kind: "channel", slug: slug })
+    if data.items <> invalid
+        for each v in data.items
+            if playable(v) then page.appendChild(videoNode(v))
+        end for
+    end if
+    return page
 end function
 
 function buildSearch(q as Dynamic) as Dynamic
     root = CreateObject("roSGNode", "ContentNode")
     if q = invalid or Len(q) < 2 then return root
     enc = CreateObject("roUrlTransfer").Escape(q)
-    data = getJson("/api/browse/search?playable=native&q=" + enc)
+    data = getJson("/api/browse/search?playable=native&exclude_channel=" + TransitSlug() + "&q=" + enc)
     if data = invalid then return invalid
-    row = CreateObject("roSGNode", "ContentNode")
-    row.title = "Results"
+    row = newRow("Results")
     if data.items <> invalid
         for each v in data.items
             if playable(v) then row.appendChild(videoNode(v))
@@ -199,12 +370,37 @@ function buildChannel(id as Dynamic) as Dynamic
     return invalid
 end function
 
+' Now / next on one channel: { now, next, nextAt } (titles; nextAt as "7:30 PM").
+function buildGuide(slug as Dynamic) as Dynamic
+    data = getJson("/api/channels/guide")
+    if data = invalid or data.channels = invalid then return invalid
+    now = CreateObject("roDateTime").AsSeconds()
+    for each ch in data.channels
+        if ch.slug = slug and ch.items <> invalid
+            out = { now: "", next: "", nextAt: "" }
+            for each it in ch.items
+                st = isoSeconds(it.start_time)
+                en = isoSeconds(it.end_time)
+                if st <= now and en > now
+                    out.now = safeStr(it.title)
+                else if st > now and out.next = ""
+                    out.next = safeStr(it.title)
+                    out.nextAt = clockText(st)
+                end if
+            end for
+            return out
+        end if
+    end for
+    return invalid
+end function
+
 ' ---------- helpers ----------
 
-' Channel artwork is served from the main site, which Roku's image loader doesn't
-' fetch reliably; download it here (roUrlTransfer works) and point the tile at tmp:.
+' Channel and show artwork is served from the main site, which Roku's image loader
+' doesn't fetch reliably; download it here (roUrlTransfer works) and use tmp:.
 function localCopy(url as String, name as String) as String
     if url = "" then return ""
+    if Left(url, 30) = "https://cdn.influencetvnetwork" then return url
     ext = ".jpg"
     if LCase(Right(url, 4)) = ".png" then ext = ".png"
     path = "tmp:/" + name + ext
@@ -218,6 +414,28 @@ function localCopy(url as String, name as String) as String
     return url
 end function
 
+function isoSeconds(s as Dynamic) as Integer
+    if s = invalid then return 0
+    d = CreateObject("roDateTime")
+    d.FromISO8601String(s)
+    return d.AsSeconds()
+end function
+
+function clockText(sec as Integer) as String
+    d = CreateObject("roDateTime")
+    d.FromSeconds(sec)
+    d.ToLocalTime()
+    h = d.GetHours()
+    mi = d.GetMinutes()
+    ampm = "AM"
+    if h >= 12 then ampm = "PM"
+    h12 = h mod 12
+    if h12 = 0 then h12 = 12
+    mm = mi.ToStr()
+    if mi < 10 then mm = "0" + mm
+    return h12.ToStr() + ":" + mm + " " + ampm
+end function
+
 function safeStr(s as Dynamic) as String
     if s = invalid then return ""
     if Type(s) = "roString" or Type(s) = "String" then return s
@@ -227,6 +445,7 @@ end function
 function durationText(sec as Dynamic) as String
     if sec = invalid or sec <= 0 then return ""
     mins = Int(sec / 60)
+    if mins < 1 then return "1 min"
     if mins < 60 then return mins.ToStr() + " min"
     h = Int(mins / 60)
     rest = mins - h * 60
