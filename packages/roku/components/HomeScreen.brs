@@ -41,6 +41,7 @@ end sub
 
 sub showHero(item as Dynamic)
     if item = invalid then return
+    ' Meta and description sit right under the title (one or two lines).
     m.heroArt.uri = item.HDPosterUrl
     m.heroTitle.text = item.title
     if item.kind = "live"
@@ -50,6 +51,10 @@ sub showHero(item as Dynamic)
         m.heroMeta.text = item.shortDescriptionLine2
         m.heroDesc.text = item.description
     end if
+    titleH = m.heroTitle.boundingRect().height
+    if titleH < 60 then titleH = 60
+    m.heroMeta.translation = [96, 180 + titleH + 16]
+    m.heroDesc.translation = [96, 180 + titleH + 64]
 end sub
 
 sub onItemSelected()

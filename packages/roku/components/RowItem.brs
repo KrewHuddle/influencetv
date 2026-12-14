@@ -11,6 +11,9 @@ sub onSize()
     if w <= 0 or h <= 0 then return
     m.poster.width = w
     m.poster.height = h - 56
+    ' Decode artwork at tile size (saves memory on 720p Rokus like the Express).
+    m.poster.loadWidth = w
+    m.poster.loadHeight = h - 56
     m.title.width = w
     m.title.translation = [0, h - 48]
 end sub
