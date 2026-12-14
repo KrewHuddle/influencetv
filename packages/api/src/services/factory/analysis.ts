@@ -8,6 +8,7 @@
  * worker created itself.
  */
 import { spawn } from "child_process";
+import { FACTORY_NICE, niced } from "../../utils/nice";
 import { createInterface } from "readline";
 import { access, readFile, rm } from "fs/promises";
 import { join } from "path";
@@ -25,7 +26,8 @@ function runLines(
   opts: { timeoutMs?: number; signal?: { aborted: boolean } } = {}
 ): Promise<void> {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const n = niced(cmd, args, FACTORY_NICE);
+    const p = spawn(n.cmd, n.args, { stdio: ["ignore", "pipe", "pipe"] });
     let tail = "";
     const t = setTimeout(() => p.kill("SIGKILL"), opts.timeoutMs ?? 6 * 3600_000);
     const abortPoll = opts.signal ? setInterval(() => { if (opts.signal!.aborted) p.kill("SIGKILL"); }, 1000) : null;

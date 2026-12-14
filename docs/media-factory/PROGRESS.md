@@ -19,7 +19,7 @@ Workers run on two DigitalOcean droplets (`itvn-api` and `itvn-streaming`), both
 | Host | pm2 process | Command | Role |
 |---|---|---|---|
 | `itvn-streaming` | `apex-factory-acq` | `pnpm --filter @apex/api worker:factory` | acquisition: downloads, thumbnails, originals to Spaces |
-| `itvn-streaming` | `apex-factory-prod` | `nice -n 10 pnpm --filter @apex/api worker:factory-production` | analysis, render, publish (CPU bound; ffmpeg lives here) |
+| `itvn-streaming` | `apex-factory-prod` | `pnpm --filter @apex/api worker:factory-production` | analysis, render, publish (CPU bound; its ffmpeg children run at `nice 10`, the worker itself does not, so it keeps its BullMQ locks) |
 | `itvn-api` | `apex-api` / `apex-worker` | existing | API, job enqueueing, signed links; no factory workers |
 
 Both factory processes were started by hand on 2026-12-14 (`pm2 save`); since then `deploy-streaming.yml` restarts them on every streaming deploy, or starts them if missing. `apex-factory-prod` is left running when a factory job is in flight (ffmpeg working under the work dir, or a non-`.part` file there changed in the last 30 minutes) and picks the update up on the next idle deploy, the same rule as `apex-transcode`.
