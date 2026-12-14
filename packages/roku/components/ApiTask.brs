@@ -43,7 +43,10 @@ function getJson(path as String) as Dynamic
         http.AsyncCancel()
         return invalid
     end if
-    if msg.GetResponseCode() < 200 or msg.GetResponseCode() > 299 then return invalid
+    if msg.GetResponseCode() < 200 or msg.GetResponseCode() > 299
+        print "[itv] HTTP "; msg.GetResponseCode(); " "; path; " "; msg.GetFailureReason()
+        return invalid
+    end if
     body = ParseJson(msg.GetString())
     if body = invalid then return invalid
     if body.data = invalid then return invalid
@@ -66,8 +69,9 @@ function channelNode(ch as Object) as Object
     end if
     art = ch.banner_url
     if art = invalid or art = "" then art = ch.thumbnail_url
-    n.HDPosterUrl = safeStr(art)
-    n.FHDPosterUrl = safeStr(art)
+    art = localCopy(safeStr(art), "ch_" + ch.id)
+    n.HDPosterUrl = art
+    n.FHDPosterUrl = art
     n.url = safeStr(ch.hls_output_url)
     n.streamFormat = "hls"
     n.live = true
@@ -96,6 +100,8 @@ function playable(v as Object) as Boolean
     if v.youtube_video_id <> invalid and v.youtube_video_id <> "" then return false
     if v.is_vertical = true then return false
     if v.is_premium = true then return false
+    ' Transit TV (vertical micro dramas) has its own app.
+    if v.channel_slug <> invalid and v.channel_slug = TransitSlug() then return false
     return true
 end function
 
@@ -103,6 +109,7 @@ function buildHome() as Dynamic
     root = CreateObject("roSGNode", "ContentNode")
 
     live = getJson("/api/channels?live=true")
+    print "[itv] live channels: "; live <> invalid
     if live <> invalid and live.channels <> invalid
         row = CreateObject("roSGNode", "ContentNode")
         row.title = "Live TV"
@@ -120,6 +127,7 @@ function buildHome() as Dynamic
         if row.getChildCount() > 0 then root.appendChild(row)
     end if
 
+    print "[itv] rows after live: "; root.getChildCount()
     data = getJson("/api/browse/by-channel?playable=native&shape=wide&limit=" + RowLimit().ToStr())
     ' Uploads that aren't on a channel yet: one "On Demand" row right after Live TV.
     if data <> invalid and data.unassigned <> invalid
@@ -132,6 +140,7 @@ function buildHome() as Dynamic
     end if
     if data <> invalid and data.channels <> invalid
         for each group in data.channels
+            if group.channel.slug <> invalid and group.channel.slug = TransitSlug() then continue for
             row = CreateObject("roSGNode", "ContentNode")
             row.title = safeStr(group.channel.name)
             if group.items <> invalid
@@ -143,6 +152,7 @@ function buildHome() as Dynamic
         end for
     end if
 
+    print "[itv] total rows: "; root.getChildCount()
     if root.getChildCount() = 0 then return invalid
     return root
 end function
@@ -190,6 +200,23 @@ function buildChannel(id as Dynamic) as Dynamic
 end function
 
 ' ---------- helpers ----------
+
+' Channel artwork is served from the main site, which Roku's image loader doesn't
+' fetch reliably; download it here (roUrlTransfer works) and point the tile at tmp:.
+function localCopy(url as String, name as String) as String
+    if url = "" then return ""
+    ext = ".jpg"
+    if LCase(Right(url, 4)) = ".png" then ext = ".png"
+    path = "tmp:/" + name + ext
+    fs = CreateObject("roFileSystem")
+    if fs.Exists(path) then return path
+    http = CreateObject("roUrlTransfer")
+    http.SetCertificatesFile("common:/certs/ca-bundle.crt")
+    http.InitClientCertificates()
+    http.SetUrl(url)
+    if http.GetToFile(path) = 200 then return path
+    return url
+end function
 
 function safeStr(s as Dynamic) as String
     if s = invalid then return ""

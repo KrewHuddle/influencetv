@@ -112,6 +112,7 @@ export interface VideoSummary {
   youtube_video_id?: string | null;
   channel_name?: string | null;
   channel_slug?: string | null;
+  is_vertical?: boolean | null;
 }
 
 export interface VideoDetail extends VideoSummary {
