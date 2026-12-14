@@ -142,16 +142,11 @@ router.post(
     if (!valid) throw unauthorized("Invalid credentials");
 
     if (!user.email_verified) {
-      const token = crypto.randomUUID();
-      await query(
-        `UPDATE users SET email_verification_token=$1,
-           email_verification_expires_at=$2 WHERE id=$3`,
-        [token, new Date(Date.now() + 24 * 3_600_000), user.id]
-      );
+      const token = await verificationToken(user.id);
       const url = `${env.FRONTEND_URL}/verify-email?token=${token}`;
       const vm = verificationEmail(user.display_name ?? "there", url);
       await sendEmail(user.email, vm.subject, vm.html, vm.text);
-      throw forbidden("Email not verified — a new link was sent", {
+      throw forbidden("Please confirm your email first. We sent the link again — check your inbox.", {
         emailNotVerified: true,
       });
     }
@@ -308,6 +303,29 @@ router.post(
   })
 );
 
+/**
+ * The verification link to email now. Reuses the one already sent while it
+ * has more than an hour left, so signing in again or asking for another
+ * email never kills the link already in the person's inbox.
+ */
+async function verificationToken(userId: string): Promise<string> {
+  const { rows } = await query<{ email_verification_token: string | null; email_verification_expires_at: Date | null }>(
+    "SELECT email_verification_token, email_verification_expires_at FROM users WHERE id = $1",
+    [userId]
+  );
+  const cur = rows[0];
+  if (cur?.email_verification_token && cur.email_verification_expires_at && new Date(cur.email_verification_expires_at).getTime() > Date.now() + 3_600_000) {
+    return cur.email_verification_token;
+  }
+  const token = crypto.randomUUID();
+  await query(
+    `UPDATE users SET email_verification_token=$1,
+       email_verification_expires_at=$2 WHERE id=$3`,
+    [token, new Date(Date.now() + 24 * 3_600_000), userId]
+  );
+  return token;
+}
+
 // ─────────────────────── verify email ───────────────────────
 router.get(
   "/verify-email",
@@ -315,8 +333,8 @@ router.get(
     const token = req.query.token as string | undefined;
     if (!token) throw badRequest("Missing token");
 
-    const { rows } = await query<{ id: string; email: string; email_verification_expires_at: Date }>(
-      `SELECT id, email, email_verification_expires_at FROM users
+    const { rows } = await query<{ id: string; email: string; email_verified: boolean; email_verification_expires_at: Date }>(
+      `SELECT id, email, email_verified, email_verification_expires_at FROM users
        WHERE email_verification_token = $1`,
       [token]
     );
@@ -324,13 +342,11 @@ router.get(
     if (!user || new Date(user.email_verification_expires_at) < new Date()) {
       throw badRequest("Invalid or expired token", "TOKEN_INVALID");
     }
+    // The token stays until it expires, so a second tap (or a mail app that
+    // opens links ahead of the person) still shows "verified", not an error.
+    if (user.email_verified) return void ok(res, { verified: true });
 
-    await query(
-      `UPDATE users SET email_verified = true,
-         email_verification_token = NULL,
-         email_verification_expires_at = NULL WHERE id = $1`,
-      [user.id]
-    );
+    await query("UPDATE users SET email_verified = true WHERE id = $1", [user.id]);
     await clearUserCache(user.id);
     // The address is now proven — hand over any channel seats waiting for it.
     await claimChannelInvites(user.id, user.email).catch(() => undefined);
@@ -351,12 +367,7 @@ router.post(
     );
     const user = rows[0];
     if (user && !user.email_verified) {
-      const token = crypto.randomUUID();
-      await query(
-        `UPDATE users SET email_verification_token=$1,
-           email_verification_expires_at=$2 WHERE id=$3`,
-        [token, new Date(Date.now() + 24 * 3_600_000), user.id]
-      );
+      const token = await verificationToken(user.id);
       const url = `${env.FRONTEND_URL}/verify-email?token=${token}`;
       const vm = verificationEmail(user.display_name ?? "there", url);
       await sendEmail(user.email, vm.subject, vm.html, vm.text);
