@@ -13,8 +13,8 @@ import { join } from "path";
 import { Worker, type Job } from "bullmq";
 import { bullConnection } from "../config/redis";
 import {
-  FACTORY_ANALYSIS_QUEUE, FACTORY_RENDER_QUEUE, enqueueAnalysis, enqueueRender,
-  type FactoryAnalysisJob, type FactoryRenderJob,
+  FACTORY_ANALYSIS_QUEUE, FACTORY_PUBLISH_QUEUE, FACTORY_RENDER_QUEUE, enqueueAnalysis, enqueuePublish, enqueueRender,
+  type FactoryAnalysisJob, type FactoryPublishJob, type FactoryRenderJob,
 } from "../config/queue";
 import { query, transaction } from "../config/database";
 import { logger } from "../config/logger";
@@ -28,6 +28,7 @@ import {
 import { cuesForClips, toSrt, toVtt, type Clip } from "../services/factory/edl";
 import { buildRenderPlan, runRender, type BrandingSnapshot } from "../services/factory/render";
 import { productionBlockers } from "../services/factory/copyright";
+import { failPublish, runPublishJob } from "../services/factory/publish";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -336,6 +337,23 @@ export function startFactoryProductionWorkers(): Worker[] {
     { connection: bullConnection, concurrency: Math.max(1, Number(process.env.FACTORY_RENDER_CONCURRENCY ?? 1)), lockDuration: 300_000 }
   );
 
+  // Phase 3: copy an approved render to the uploads bucket and start the transcode.
+  const publishWorker = new Worker<FactoryPublishJob>(
+    FACTORY_PUBLISH_QUEUE,
+    async (job) => {
+      try {
+        const outcome = await runPublishJob(job.data);
+        logger.info({ videoId: job.data.videoId, outcome }, "Factory publish job done");
+      } catch (err) {
+        const final = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+        if (final && UUID_RE.test(job.data.videoId)) await failPublish(job.data.videoId, `Publishing failed: ${(err as Error).message}`);
+        throw err;
+      }
+    },
+    { connection: bullConnection, concurrency: 2, lockDuration: 300_000 }
+  );
+  publishWorker.on("failed", (job, err) => logger.warn({ id: job?.data.videoId, err: err.message }, "Factory publish failed"));
+
   analysisWorker.on("failed", (job, err) => logger.warn({ id: job?.data.analysisId, err: err.message }, "Factory analysis failed"));
   renderWorker.on("failed", (job, err) => logger.warn({ id: job?.data.renderJobId, err: err.message }, "Factory render failed"));
 
@@ -345,11 +363,20 @@ export function startFactoryProductionWorkers(): Worker[] {
     for (const row of a.rows) await enqueueAnalysis(row.id).catch(() => undefined);
     const r = await query<{ id: string; attempts: number }>(`SELECT id, attempts FROM render_jobs WHERE status IN ('queued','running')`);
     for (const row of r.rows) await enqueueRender(row.id, row.attempts).catch(() => undefined);
-    if (a.rows.length + r.rows.length) logger.info({ analyses: a.rows.length, renders: r.rows.length }, "Factory production work re-queued after start");
+    // A publish whose job was lost: the video still waits for its upload.
+    const p = await query<{ id: string; render_id: string; creator_id: string }>(
+      `SELECT v.id, e.approved_render_id AS render_id, v.creator_id FROM videos v
+         JOIN micro_episodes e ON e.id = v.factory_episode_id
+        WHERE v.status = 'uploading' AND e.approved_render_id IS NOT NULL
+          AND v.s3_original_key = 'factory/' || v.id || '/' || e.approved_render_id || '.mp4'
+          AND v.updated_at < NOW() - INTERVAL '10 minutes'`
+    );
+    for (const row of p.rows) await enqueuePublish({ videoId: row.id, renderJobId: row.render_id, userId: row.creator_id }, Date.now()).catch(() => undefined);
+    if (a.rows.length + r.rows.length + p.rows.length) logger.info({ analyses: a.rows.length, renders: r.rows.length, publishes: p.rows.length }, "Factory production work re-queued after start");
   })().catch((err) => logger.warn({ err: (err as Error).message }, "Factory production recovery sweep failed"));
 
-  logger.info("Factory production workers running (analysis, render)");
-  return [analysisWorker, renderWorker];
+  logger.info("Factory production workers running (analysis, render, publish)");
+  return [analysisWorker, renderWorker, publishWorker];
 }
 
 // Standalone mode

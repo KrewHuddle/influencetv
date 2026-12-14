@@ -235,6 +235,8 @@ const brandingSchema = z.object({
   output_height: z.union([z.literal(360), z.literal(480), z.literal(720), z.literal(1080)]).optional(),
   burn_captions: z.boolean().optional(),
   normalize_audio: z.boolean().optional(),
+  caption_font_size: z.number().int().min(10).max(40).optional(),
+  caption_box: z.boolean().optional(),
   is_default: z.boolean().optional(),
 });
 const BRANDING_COLS = Object.keys(brandingSchema.shape);
@@ -572,9 +574,13 @@ async function queueRender(req: FactoryRequest, episodeId: string): Promise<stri
   if (blockers.length) throw unprocessable("Rights do not allow rendering yet", "RIGHTS_BLOCKED", { blockers });
   const tpl = await query(
     `SELECT name, intro_text, outro_text, intro_seconds::float, outro_seconds::float, background_color, text_color,
-            output_width, output_height, burn_captions, normalize_audio
-       FROM branding_templates WHERE id = COALESCE($1, (SELECT id FROM branding_templates WHERE is_default))`,
-    [ep.branding_template_id]
+            output_width, output_height, burn_captions, normalize_audio, caption_font_size, caption_box
+       FROM branding_templates
+      WHERE id = COALESCE($1,
+                 -- then the series' programming collection, then the default
+                 (SELECT pc.branding_template_id FROM micro_series s JOIN programming_collections pc ON pc.id = s.collection_id WHERE s.id = $2),
+                 (SELECT id FROM branding_templates WHERE is_default))`,
+    [ep.branding_template_id, ep.series_id]
   );
   if (!tpl.rows[0]) throw unprocessable("No branding template is set and there is no default", "NO_BRANDING");
   try {

@@ -24,6 +24,8 @@ const envSchema = z.object({
     .string()
     .default("https://nyc3.digitaloceanspaces.com"),
   DO_SPACES_REGION: z.string().default("nyc3"),
+  // "true" for S3-compatible servers that need path-style URLs (local MinIO / rclone serve s3). Spaces uses virtual-host style.
+  DO_SPACES_FORCE_PATH_STYLE: z.enum(["true", "false"]).optional(),
   DO_SPACES_VIDEOS_BUCKET: z.string().default("itvn-videos"),
   DO_SPACES_UPLOADS_BUCKET: z.string().default("itvn-uploads"),
   DO_SPACES_ASSETS_BUCKET: z.string().default("itvn-assets"),

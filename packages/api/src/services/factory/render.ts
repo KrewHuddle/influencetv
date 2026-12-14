@@ -26,6 +26,18 @@ export interface BrandingSnapshot {
   output_height: number;
   burn_captions: boolean;
   normalize_audio: boolean;
+  /** libass font size (script units; 16 is the usual default). Older snapshots lack it. */
+  caption_font_size?: number;
+  /** Opaque box behind captions for contrast (Transit preset). */
+  caption_box?: boolean;
+}
+
+/** libass style for burned-in captions. */
+export function captionStyle(b: Pick<BrandingSnapshot, "caption_font_size" | "caption_box">): string {
+  const size = Math.min(40, Math.max(10, Math.round(b.caption_font_size ?? 16)));
+  return b.caption_box
+    ? `Fontsize=${size},BorderStyle=3,Outline=1,Shadow=0,BackColour=&H80000000,MarginV=24`
+    : `Fontsize=${size},BorderStyle=1,Outline=2,Shadow=0,MarginV=20`;
 }
 
 export interface RenderPlan { args: string[]; totalSeconds: number; warnings: string[] }
@@ -95,7 +107,7 @@ export async function buildRenderPlan(input: {
   if (b.burn_captions) {
     if (!input.srtPath) warnings.push("Burned-in captions were requested but there is no transcript for this source.");
     else if (!caps.subtitles) warnings.push("Burned-in captions were requested but this host's ffmpeg has no subtitles filter (libass); captions are delivered as SRT/VTT files only.");
-    else { graph.push(`[vc]subtitles=filename='${filterPath(input.srtPath)}'[vs]`); vOut = "vs"; }
+    else { graph.push(`[vc]subtitles=filename='${filterPath(input.srtPath)}':force_style='${captionStyle(b)}'[vs]`); vOut = "vs"; }
   }
   let aOut = "ac";
   if (b.normalize_audio) {

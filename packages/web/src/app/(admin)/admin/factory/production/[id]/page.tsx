@@ -7,6 +7,7 @@ import { ArrowDown, ArrowUp, Play, Trash2 } from "lucide-react";
 import { api, swrFetcher } from "@/lib/api";
 import { Badge, Button, ProgressBar, Spinner } from "@/components/ui";
 import { ErrorLine, PageHeader, Section } from "@/components/factory/FactoryUI";
+import { PublishPanel } from "@/components/factory/PublishPanel";
 import {
   FACTORY_API,
   LIVE_RENDER_STATUSES,
@@ -116,6 +117,8 @@ export default function SeriesPage() {
           </Link>
         </div>
       ) : null}
+
+      <PublishPanel seriesId={data.id} perms={perms} />
 
       <div className="mb-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <Section title={`Source · ${formatTimecode(duration)}`}>
