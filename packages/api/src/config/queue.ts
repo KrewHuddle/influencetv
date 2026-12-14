@@ -144,3 +144,33 @@ export async function enqueueAcquisition(
     }
   );
 }
+
+// ─── Media Factory Phase 2: analysis and render ───
+export const FACTORY_ANALYSIS_QUEUE = "factory-analysis";
+export const FACTORY_RENDER_QUEUE = "factory-render";
+
+export interface FactoryAnalysisJob { analysisId: string }
+export interface FactoryRenderJob { renderJobId: string }
+
+const productionJobOptions = {
+  attempts: 2,
+  backoff: { type: "exponential" as const, delay: 60_000 },
+  removeOnComplete: 500,
+  removeOnFail: 1000,
+};
+
+export const factoryAnalysisQueue = new Queue<FactoryAnalysisJob, void, string>(
+  FACTORY_ANALYSIS_QUEUE, { connection: bullConnection, defaultJobOptions: productionJobOptions }
+);
+export const factoryRenderQueue = new Queue<FactoryRenderJob, void, string>(
+  FACTORY_RENDER_QUEUE, { connection: bullConnection, defaultJobOptions: productionJobOptions }
+);
+
+export async function enqueueAnalysis(analysisId: string): Promise<void> {
+  await factoryAnalysisQueue.add("analyze", { analysisId }, { jobId: analysisId });
+}
+
+/** `attempt` keeps a retried render distinct in BullMQ. */
+export async function enqueueRender(renderJobId: string, attempt = 0): Promise<void> {
+  await factoryRenderQueue.add("render", { renderJobId }, { jobId: `${renderJobId}-${attempt}` });
+}

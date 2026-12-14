@@ -10,6 +10,7 @@
     "worker": "tsx src/workers/index.ts",
     "worker:transcode": "tsx src/workers/transcode.ts",
     "worker:factory": "tsx src/workers/factoryAcquisitionWorker.ts",
+    "worker:factory-production": "tsx src/workers/factoryProductionWorker.ts",
     "playout": "tsx src/playout.ts",
     "webcam-relay": "tsx src/webcamRelay.ts",
     "lint": "tsc --noEmit",

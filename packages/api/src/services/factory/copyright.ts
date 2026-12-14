@@ -122,3 +122,19 @@ export async function assertPublishable(assetId: string, opts: { territory?: str
   }
   if (reasons.length) throw new NotPublishableError(reasons);
 }
+
+/**
+ * Why this asset can't be edited and rendered yet (empty when it can). Rendering
+ * makes a derivative work, so it needs approved rights that allow derivatives.
+ * Approving an episode for distribution additionally requires assertPublishable().
+ */
+export async function productionBlockers(assetId: string): Promise<string[]> {
+  const { rows } = await query<CopyrightRecordRow>(`SELECT * FROM copyright_records WHERE asset_id = $1`, [assetId]);
+  const rec = rows[0];
+  if (!rec) return ["No copyright record"];
+  const reasons: string[] = [];
+  if (!APPROVED.includes(rec.status)) reasons.push(`Rights status is ${rec.status}`);
+  if (rec.permission_expires_at && new Date(rec.permission_expires_at) < new Date()) reasons.push("Permission expired");
+  if (rec.derivative_works !== true) reasons.push("Derivative works not permitted");
+  return reasons;
+}
