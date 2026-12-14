@@ -1,3 +1,11 @@
+// Importing the factory services loads config/env, which exits the process when
+// required variables are missing (as in CI). These tests never connect; give
+// the config harmless local defaults, as the transit tests do.
+process.env.DATABASE_URL ??= "postgresql://apex:apex@127.0.0.1:5433/apex_dev";
+process.env.REDIS_URL ??= "redis://127.0.0.1:6380";
+process.env.JWT_ACCESS_SECRET ??= "test_access_secret_0123456789";
+process.env.JWT_REFRESH_SECRET ??= "test_refresh_secret_0123456789";
+
 import { classifyLicense, initialCopyrightStatus } from "../services/factory/licenses";
 import { hostAllowed, isPrivateAddress, safeRequest } from "../services/factory/safeFetch";
 import { buildIaQuery, normalizeIaFiles, normalizeIaDoc } from "../services/factory/sources/internetArchive";

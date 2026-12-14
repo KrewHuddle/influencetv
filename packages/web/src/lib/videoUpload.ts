@@ -8,7 +8,7 @@ const PART_CONCURRENCY = 4;
 const PART_RETRIES = 3;
 
 export type UploadFields = Partial<
-  Record<"replaceVideoId" | "title" | "description" | "genre" | "tags" | "type" | "rating" | "isPremium", string>
+  Record<"replaceVideoId" | "title" | "description" | "genre" | "tags" | "type" | "rating" | "isPremium" | "hold", string>
 >;
 
 interface StartResponse {
