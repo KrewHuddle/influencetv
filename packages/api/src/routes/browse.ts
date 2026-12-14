@@ -28,7 +28,7 @@ const VIDEO_COLUMNS = `
   u.display_name AS creator_name,
   u.username     AS creator_username`;
 
-// GET /api/browse/by-channel?limit=&shape=
+// GET /api/browse/by-channel?limit=&shape=&playable=
 // On demand, organised by channel: every channel that has ready titles, in
 // channel-number order, each with its newest titles. Titles that belong to no
 // channel come back under `unassigned`.
@@ -37,6 +37,8 @@ router.get(
   asyncHandler(async (req, res) => {
     const per = Math.min(40, Math.max(1, Number(req.query.limit) || 20));
     const shape = req.query.shape === "tall" ? `AND ${TALL}` : req.query.shape === "wide" ? `AND NOT ${TALL}` : "";
+    // TV apps that can't show YouTube's player (Roku) ask for ?playable=native.
+    const native = req.query.playable === "native" ? "AND v.youtube_video_id IS NULL" : "";
     const { rows } = await query(
       `SELECT * FROM (
          SELECT ${VIDEO_COLUMNS},
@@ -51,7 +53,7 @@ router.get(
          LEFT JOIN (
            SELECT ch.*, (row_number() OVER (ORDER BY ch.created_at))::int AS number FROM channels ch
          ) c ON c.id = ${CHANNEL_OF}
-         WHERE v.status = 'ready' ${shape} AND ${videoChannelPublic(CHANNEL_OF)} AND ${notAdVideo()}
+         WHERE v.status = 'ready' ${shape} ${native} AND ${videoChannelPublic(CHANNEL_OF)} AND ${notAdVideo()}
        ) t
        WHERE t.rn <= $1
        ORDER BY t.channel_number NULLS LAST, t.channel_name, t.rn`,
@@ -78,7 +80,7 @@ router.get(
   })
 );
 
-// GET /api/browse/search?q=
+// GET /api/browse/search?q=&playable=
 // One search across the network: channels by name or genre, and ready titles
 // by title, description, creator, channel or original YouTube channel.
 // Titles whose name matches come first.
@@ -87,6 +89,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const q = ((req.query.q as string) ?? "").trim().slice(0, 80);
     if (q.length < 2) return ok(res, { q, channels: [], items: [] });
+    const native = req.query.playable === "native" ? "AND v.youtube_video_id IS NULL" : "";
     const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
 
     const [channels, videos] = await Promise.all([
@@ -108,7 +111,7 @@ router.get(
          FROM videos v
          JOIN users u ON u.id = v.creator_id
          LEFT JOIN channels c ON c.id = ${CHANNEL_OF}
-         WHERE v.status = 'ready' AND ${videoChannelPublic(CHANNEL_OF)} AND ${notAdVideo()}
+         WHERE v.status = 'ready' ${native} AND ${videoChannelPublic(CHANNEL_OF)} AND ${notAdVideo()}
            AND (v.title ILIKE $1 OR v.description ILIKE $1 OR u.display_name ILIKE $1
                 OR c.name ILIKE $1 OR v.youtube_channel_title ILIKE $1 OR v.genre ILIKE $1)
          ORDER BY (v.title ILIKE $1) DESC, v.published_at DESC NULLS LAST, v.created_at DESC
