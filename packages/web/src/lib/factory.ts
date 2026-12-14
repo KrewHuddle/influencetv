@@ -733,7 +733,7 @@ export interface GenerateResult {
   runId: string | null;
   replaced: number;
   window: { from: string; to: string };
-  stats: { episodes: number; adBreaks: number; programSeconds: number; adSeconds: number; identSeconds: number; gapSeconds: number };
+  stats: { episodes: number; adBreaks: number; programSeconds: number; adSeconds: number; identSeconds: number; gapSeconds: number; skippedTooLong?: number };
   warnings: string[];
   items: ScheduleItem[];
   totalItems: number;

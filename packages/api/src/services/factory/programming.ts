@@ -71,6 +71,8 @@ export interface Candidate {
   videoId: string;
   episodeId: string;
   seriesId: string;
+  /** Shown in warnings; falls back to seriesId. */
+  seriesTitle?: string;
   title: string;
   durationSeconds: number;
 }
@@ -107,7 +109,11 @@ export interface GenerateInput {
 export interface GenerateResult {
   items: ScheduleItem[];
   warnings: string[];
-  stats: { episodes: number; adBreaks: number; programSeconds: number; adSeconds: number; identSeconds: number; gapSeconds: number };
+  stats: {
+    episodes: number; adBreaks: number; programSeconds: number; adSeconds: number; identSeconds: number; gapSeconds: number;
+    /** Candidate episodes that can never air: longer than every program segment of the clocks their blocks use. */
+    skippedTooLong: number;
+  };
 }
 
 export const MAX_WINDOW_DAYS = 14;
@@ -192,7 +198,7 @@ export function generateSchedule(input: GenerateInput): GenerateResult {
   const items: ScheduleItem[] = [];
   const warnings = new Set<string>();
   const warn = (w: string) => { if (warnings.size < MAX_WARNINGS) warnings.add(w); };
-  const stats = { episodes: 0, adBreaks: 0, programSeconds: 0, adSeconds: 0, identSeconds: 0, gapSeconds: 0 };
+  const stats = { episodes: 0, adBreaks: 0, programSeconds: 0, adSeconds: 0, identSeconds: 0, gapSeconds: 0, skippedTooLong: 0 };
   const lastAired = new Map(input.lastAired);
   const busy = [...input.busy].filter((b) => b.endMs > fromMs && b.startMs < toMs).sort((a, b) => a.startMs - b.startMs);
   // Rotation state: next collection per block, next episode per collection.
@@ -204,6 +210,7 @@ export function generateSchedule(input: GenerateInput): GenerateResult {
     for (const c of b.collectionIds) if (!collections.has(c)) warn(`Block "${b.name}" lists a collection that is archived or missing.`);
   }
   const usable = blocks.filter((b) => clocks.has(b.clockId));
+  reportTooLong(usable);
 
   const label = (ms: number) => localClock(ms, tz).label;
   let cursor = Math.ceil(fromMs / 1000) * 1000;
@@ -309,6 +316,28 @@ export function generateSchedule(input: GenerateInput): GenerateResult {
     const idx = cols.indexOf(programCollection!);
     nextCollection.set(b.id, (idx + 1) % cols.length);
     return { items: out, endMs: t };
+  }
+
+  /**
+   * Episodes longer than every program segment they could be packed into never
+   * air, however often the clock passes. Say so once per episode, otherwise a
+   * missing episode looks like healthy output (the pilot aired one of two
+   * episodes 310 times with no warning).
+   */
+  function reportTooLong(usableBlocks: ProgrammingBlock[]) {
+    const budget = new Map<string, number>(); // collection id → largest program segment of any clock airing it
+    for (const b of usableBlocks) {
+      const max = Math.max(0, ...clocks.get(b.clockId)!.segments.filter((g) => g.kind === "program").map((g) => g.seconds));
+      for (const cid of b.collectionIds) if (collections.has(cid)) budget.set(cid, Math.max(budget.get(cid) ?? 0, max));
+    }
+    for (const [cid, max] of budget) {
+      const name = collections.get(cid)?.name ?? cid;
+      for (const c of candidates.get(cid) ?? []) {
+        if (c.durationSeconds <= max) continue;
+        stats.skippedTooLong += 1;
+        warn(`"${name}": episode "${c.title}" (series "${c.seriesTitle ?? c.seriesId}") runs ${Math.round(c.durationSeconds)}s, longer than the ${max}s program segment; it never airs.`);
+      }
+    }
   }
 
   /** Seconds of the shortest pass the block could ever air (ident + shortest fitting episode). */
