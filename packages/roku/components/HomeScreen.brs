@@ -4,12 +4,13 @@ sub init()
     m.heroTitle = m.top.findNode("heroTitle")
     m.heroMeta = m.top.findNode("heroMeta")
     m.heroDesc = m.top.findNode("heroDesc")
-    m.searchBg = m.top.findNode("searchBg")
+    m.searchBtn = m.top.findNode("searchButton")
     m.status = m.top.findNode("status")
-    m.searchFocused = false
+    m.onSearch = false
 
     m.rows.observeField("rowItemFocused", "onItemFocused")
     m.rows.observeField("rowItemSelected", "onItemSelected")
+    m.searchBtn.observeField("buttonSelected", "onSearchPressed")
     m.top.observeField("focusedChild", "onFocusChange")
 end sub
 
@@ -18,17 +19,25 @@ sub onContent()
     if c = invalid or c.getChildCount() = 0
         m.status.text = "Couldn't load shows. Check your connection and try again."
         m.status.visible = true
+        m.searchBtn.setFocus(true)
+        m.onSearch = true
         return
     end if
     m.status.visible = false
     m.rows.content = c
-    m.rows.setFocus(true)
+    if not m.onSearch then m.rows.setFocus(true)
     showHero(c.getChild(0).getChild(0))
 end sub
 
+' When the screen gets focus back (e.g. after the player or search closes),
+' return it to where the viewer was.
 sub onFocusChange()
-    ' When the screen gets focus back (e.g. after the player closes), put it where it was.
-    if m.top.hasFocus() and not m.searchFocused then m.rows.setFocus(true)
+    if not m.top.hasFocus() then return
+    if m.onSearch or m.rows.content = invalid
+        m.searchBtn.setFocus(true)
+    else
+        m.rows.setFocus(true)
+    end if
 end sub
 
 sub onItemFocused()
@@ -41,7 +50,6 @@ end sub
 
 sub showHero(item as Dynamic)
     if item = invalid then return
-    ' Meta and description sit right under the title (one or two lines).
     m.heroArt.uri = item.HDPosterUrl
     m.heroTitle.text = item.title
     if item.kind = "live"
@@ -58,6 +66,7 @@ sub showHero(item as Dynamic)
 end sub
 
 sub onItemSelected()
+    if not m.rows.hasFocus() then return
     s = m.rows.rowItemSelected
     if s = invalid or m.rows.content = invalid then return
     row = m.rows.content.getChild(s[0])
@@ -66,36 +75,26 @@ sub onItemSelected()
     if item <> invalid then m.top.selected = item
 end sub
 
-sub setSearchFocus(on as Boolean)
-    m.searchFocused = on
-    if on
-        m.searchBg.color = "0xE91E8CFF"
-        m.top.setFocus(true)
-    else
-        m.searchBg.color = "0xFFFFFF22"
-        m.rows.setFocus(true)
-    end if
+sub onSearchPressed()
+    m.top.searchRequested = true
 end sub
 
 function onKeyEvent(key as String, press as Boolean) as Boolean
     if not press then return false
-    if m.searchFocused
-        if key = "OK"
-            m.top.searchRequested = true
-            return true
-        else if key = "down"
-            setSearchFocus(false)
-            return true
-        end if
-        return key = "up" or key = "left" or key = "right"
-    end if
-    if key = "up"
-        ' RowList hands "up" to us only from its first row.
-        setSearchFocus(true)
+    if key = "up" and m.rows.isInFocusChain()
+        ' RowList passes "up" to us only from its first row.
+        m.onSearch = true
+        m.searchBtn.setFocus(true)
+        return true
+    else if key = "down" and m.searchBtn.hasFocus() and m.rows.content <> invalid
+        m.onSearch = false
+        m.rows.setFocus(true)
         return true
     else if key = "options"
         m.top.searchRequested = true
         return true
     end if
+    ' Keep left/right on the Search button from leaving the screen.
+    if m.searchBtn.hasFocus() and (key = "left" or key = "right" or key = "up") then return true
     return false
 end function

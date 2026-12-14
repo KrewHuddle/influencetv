@@ -15,10 +15,7 @@
 
     <Poster id="logo" uri="pkg:/images/logo_wordmark.png" width="318" height="80" translation="[96, 48]" />
 
-    <Group id="searchButton" translation="[1564, 56]">
-      <Rectangle id="searchBg" width="260" height="64" color="0xFFFFFF22" />
-      <Label id="searchLabel" text="Search" width="260" height="64" horizAlign="center" vertAlign="center" font="font:MediumSystemFont" color="0xFFFFFFFF" />
-    </Group>
+    <Button id="searchButton" text="Search" translation="[1564, 52]" minWidth="260" height="72" showFocusFootprint="true" iconUri="" focusedIconUri="" />
 
     <Label id="heroTitle" translation="[96, 180]" width="1300" maxLines="2" wrap="true" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
     <Label id="heroMeta" translation="[96, 0]" width="1200" maxLines="1" font="font:MediumSystemFont" color="0xE91E8CFF" />
