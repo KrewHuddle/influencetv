@@ -16,6 +16,7 @@ import { ok } from "../utils/response";
 import { pushNewEpisodes } from "../services/push";
 import { validateBody } from "../utils/validate";
 import { publicChannel } from "../services/channelStatus";
+import { factoryShowAllowed } from "../services/factory/distribution";
 import { slugify } from "../services/channelOnboarding";
 import { artUpload, imageFromRequest, storeArt } from "../services/artStorage";
 import type { AuthedRequest } from "../types";
@@ -327,8 +328,9 @@ router.use("/studio", studio);
 
 // ── viewers ─────────────────────────────────────────────────────────────────
 
+// Factory (Transit TV) shows are listed only when sent to Influence TV On Demand.
 const PUBLIC_SHOW = `s.status = 'published' AND EXISTS (
-  SELECT 1 FROM channels c WHERE c.id = s.channel_id AND ${publicChannel("c")})`;
+  SELECT 1 FROM channels c WHERE c.id = s.channel_id AND ${publicChannel("c")}) AND ${factoryShowAllowed("influence_tv")}`;
 
 // GET /api/shows?channel=<slug>&limit= — published shows with something to watch.
 router.get(

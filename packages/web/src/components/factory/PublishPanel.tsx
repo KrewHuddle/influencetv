@@ -1,13 +1,16 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { api, swrFetcher } from "@/lib/api";
 import { Badge, Button } from "@/components/ui";
 import { ErrorLine, Section } from "@/components/factory/FactoryUI";
 import {
+  DESTINATIONS,
+  DESTINATION_LABELS,
   FACTORY_API,
   RATINGS,
+  destinationLabel,
   errMsg,
   fieldCls,
   formatDuration,
@@ -15,6 +18,7 @@ import {
   labelCls,
   videoStatusTone,
   type Collection,
+  type Destination,
   type FactoryPermissions,
   type Publication,
 } from "@/lib/factory";
@@ -31,6 +35,11 @@ function errDetail(e: unknown): PublishError {
  * approved episodes into videos. Each video goes through the normal transcode
  * (HLS, moderation) and appears under a show in the Transit TV app. Rights are
  * checked again on the server before anything is created.
+ *
+ * Where the series airs is chosen here, before it goes live: the Transit TV
+ * app, Influence TV On Demand and/or linear channels, within what the
+ * collection allows. The choice is saved on the series and can be changed
+ * later; a published show follows it at once.
  */
 export function PublishPanel({ seriesId, perms }: { seriesId: string; perms: FactoryPermissions }) {
   const pubKey = `${FACTORY_API}/series/${seriesId}/publication`;
@@ -39,6 +48,7 @@ export function PublishPanel({ seriesId, perms }: { seriesId: string; perms: Fac
   });
   const { data: collections } = useSWR<Collection[]>(`${FACTORY_API}/collections`, swrFetcher);
   const [rating, setRating] = useState<string>("");
+  const [dest, setDest] = useState<Destination[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState("");
   const [reasons, setReasons] = useState<string[]>([]);
@@ -60,14 +70,22 @@ export function PublishPanel({ seriesId, perms }: { seriesId: string; perms: Fac
     }
   };
 
+  // Start from what the series airs on now (its own choice, else the collection's).
+  const current = data?.series.destinations ?? [];
+  const currentKey = current.join(",");
+  useEffect(() => { setDest(current); }, [currentKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (error) return <ErrorLine>{errMsg(error)}</ErrorLine>;
   if (!data) return null;
 
   const s = data.series;
+  const allowed = s.collection_destinations ?? [];
+  const changed = [...dest].sort().join(",") !== [...current].sort().join(",");
+  const toggle = (d: Destination, on: boolean) => setDest((x) => (on ? [...new Set([...x, d])] : x.filter((y) => y !== d)));
   const approved = data.episodes.filter((e) => e.status === "approved");
   const unpublished = approved.filter((e) => !e.video_status || e.video_status === "failed" || e.video_status === "rejected");
   const active = (collections ?? []).filter((c) => c.status === "active");
-  const ratingBody = rating ? { rating } : {};
+  const ratingBody = { ...(rating ? { rating } : {}), ...(dest.length ? { destinations: dest } : {}) };
 
   return (
     <Section title="Publish to Transit TV" className="mb-5">
@@ -108,16 +126,39 @@ export function PublishPanel({ seriesId, perms }: { seriesId: string; perms: Fac
             </select>
           </div>
         ) : null}
-        <div className="pb-2 text-xs text-itv-muted">
-          {s.destinations?.length ? <>Goes to: {s.destinations.map((d) => (d === "transit_app" ? "Transit TV app" : "linear channel")).join(", ")}. </> : null}
-          {s.show_id ? <>Show {s.show_status === "published" ? "is live" : `is ${s.show_status}`}. </> : null}
-        </div>
+        {s.collection_id ? (
+          <fieldset className="min-w-[260px]">
+            <legend className={labelCls}>Airs on</legend>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              {DESTINATIONS.map((d) => {
+                const may = allowed.includes(d);
+                return (
+                  <label key={d} className={`flex items-center gap-1.5 ${may ? "" : "text-itv-muted"}`} title={may ? undefined : "Not allowed by the collection; change that under Programming"}>
+                    <input type="checkbox" checked={dest.includes(d)} disabled={!perms.canPublish || !may || !!busy} onChange={(e) => toggle(d, e.target.checked)} />
+                    {DESTINATION_LABELS[d]}
+                  </label>
+                );
+              })}
+              {perms.canPublish && changed && s.show_id ? (
+                <Button size="sm" variant="subtle" disabled={!dest.length || !!busy} isLoading={busy === "destinations"}
+                  onClick={() => void run("destinations", async () => { await api.put(`${FACTORY_API}/series/${seriesId}/destinations`, { destinations: dest }); })}>
+                  Save
+                </Button>
+              ) : null}
+            </div>
+            <p className="mt-1 text-[11px] text-itv-muted">
+              {s.show_id ? <>Show {s.show_status === "published" ? "is live" : `is ${s.show_status}`}; now on {current.map(destinationLabel).join(", ") || "nothing"}. </> : null}
+              {!dest.length ? "Pick at least one place to air." : null}
+              {dest.includes("linear") ? "Linear airing still needs a daypart and a generated schedule." : null}
+            </p>
+          </fieldset>
+        ) : null}
         {perms.canPublish ? (
           <div className="ml-auto">
             <Button
               size="sm"
               variant="primary"
-              disabled={!s.collection_id || !unpublished.length || !!busy}
+              disabled={!s.collection_id || !unpublished.length || !dest.length || !!busy}
               isLoading={busy === "series"}
               onClick={() =>
                 void run("series", async () => {
@@ -188,7 +229,7 @@ export function PublishPanel({ seriesId, perms }: { seriesId: string; perms: Fac
                     <Button
                       size="sm"
                       variant="subtle"
-                      disabled={!!busy}
+                      disabled={!!busy || !dest.length}
                       isLoading={busy === e.id}
                       onClick={() => void run(e.id, async () => { await api.post(`${FACTORY_API}/episodes/${e.id}/publish`, ratingBody); })}
                     >
@@ -202,7 +243,8 @@ export function PublishPanel({ seriesId, perms }: { seriesId: string; perms: Fac
         </tbody>
       </table>
       <p className="mt-3 text-[11px] text-itv-muted">
-        Published episodes air on linear channels through <Link href="/admin/factory/programming" className="underline">Programming</Link> and{" "}
+        Nothing reaches Influence TV On Demand or a linear channel unless it is ticked above. Linear airing is then set up under{" "}
+        <Link href="/admin/factory/programming" className="underline">Programming</Link> and{" "}
         <Link href="/admin/factory/schedule" className="underline">Schedule</Link>.
       </p>
     </Section>

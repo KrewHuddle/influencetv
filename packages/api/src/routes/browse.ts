@@ -4,6 +4,11 @@ import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
 import { parsePagination } from "../utils/pagination";
 import { notAdVideo, publicChannel, videoChannelPublic } from "../services/channelStatus";
+import { factoryVideoAllowed } from "../services/factory/distribution";
+
+// Factory (Transit TV) episodes are listed here only when their series was
+// sent to Influence TV On Demand.
+const ON_DEMAND = factoryVideoAllowed("influence_tv");
 
 const router: ExpressRouter = Router();
 
@@ -64,7 +69,7 @@ router.get(
          LEFT JOIN (
            SELECT ch.*, (row_number() OVER (ORDER BY ch.created_at))::int AS number FROM channels ch
          ) c ON c.id = ${CHANNEL_OF}
-         WHERE v.status = 'ready' ${shape} ${native} ${exclude} AND ${videoChannelPublic(CHANNEL_OF)} AND ${notAdVideo()}
+         WHERE v.status = 'ready' ${shape} ${native} ${exclude} AND ${videoChannelPublic(CHANNEL_OF)} AND ${notAdVideo()} AND ${ON_DEMAND}
        ) t
        WHERE t.rn <= $1
        ORDER BY t.channel_number NULLS LAST, t.channel_name, t.rn`,
@@ -123,7 +128,7 @@ router.get(
          FROM videos v
          JOIN users u ON u.id = v.creator_id
          LEFT JOIN channels c ON c.id = ${CHANNEL_OF}
-         WHERE v.status = 'ready' ${native} ${exclude} AND ${videoChannelPublic(CHANNEL_OF)} AND ${notAdVideo()}
+         WHERE v.status = 'ready' ${native} ${exclude} AND ${videoChannelPublic(CHANNEL_OF)} AND ${notAdVideo()} AND ${ON_DEMAND}
            AND (v.title ILIKE $1 OR v.description ILIKE $1 OR u.display_name ILIKE $1
                 OR c.name ILIKE $1 OR v.youtube_channel_title ILIKE $1 OR v.genre ILIKE $1)
          ORDER BY (v.title ILIKE $1) DESC, v.published_at DESC NULLS LAST, v.created_at DESC
@@ -146,7 +151,7 @@ router.get(
     const q = ((req.query.q as string) ?? "").trim();
 
     // Titles of channels that are suspended or not yet approved stay hidden.
-    const where: string[] = ["v.status = 'ready'", videoChannelPublic(CHANNEL_OF)];
+    const where: string[] = ["v.status = 'ready'", videoChannelPublic(CHANNEL_OF), ON_DEMAND];
     // Advertisers' spots aren't titles to watch; the ad picker asks for them (?ads=include).
     if (req.query.ads !== "include") where.push(notAdVideo());
     const params: unknown[] = [];

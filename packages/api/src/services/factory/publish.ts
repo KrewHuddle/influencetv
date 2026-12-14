@@ -28,6 +28,8 @@ export const ratingRank = (r: string): number => RATINGS.indexOf(r as Rating);
 /** Platform name used for license restrictions on Transit TV distribution. */
 export const TRANSIT_PLATFORM = "transit_tv";
 
+import { DestinationError, resolveDestinations, showStateFor, type Destination } from "./distribution";
+
 export class PublishError extends Error {
   constructor(public status: number, public code: string, message: string, public extra?: Record<string, unknown>) {
     super(message);
@@ -46,16 +48,21 @@ interface EpisodeRow {
   approved_render_id: string | null; series_id: string; series_title: string; logline: string | null;
   asset_id: string; show_id: string | null; collection_id: string | null; collection_name: string | null;
   collection_slug: string | null; collection_status: string | null; max_rating: string | null;
-  destinations: string[] | null; transit_category: string | null; collection_channel: string | null;
+  destinations: string[] | null; series_destinations: string[] | null; transit_category: string | null; collection_channel: string | null;
   render_status: string | null; output_file_id: string | null;
 }
 
-export interface PublishResult { videoId: string; showId: string; status: string; created: boolean }
+export interface PublishResult { videoId: string; showId: string; status: string; created: boolean; destinations: Destination[] }
 
+/**
+ * Publish an approved episode. `opts.destinations` says where the series airs
+ * (within what its collection allows) and is remembered on the series; left
+ * out, the series' earlier choice applies, else the collection's list.
+ */
 export async function publishEpisode(
   episodeId: string,
   userId: string,
-  opts: { territory: string; rating?: Rating },
+  opts: { territory: string; rating?: Rating; destinations?: string[] },
 ): Promise<PublishResult> {
   if (!buckets.uploads) throw new PublishError(503, "PUBLISH_UNAVAILABLE", "Video storage is not configured on this server (DO_SPACES_UPLOADS_BUCKET)");
 
@@ -63,7 +70,7 @@ export async function publishEpisode(
     const { rows } = await c.query<EpisodeRow>(
       `SELECT e.id, e.title, e.synopsis, e.hook, e.episode_number, e.status, e.approved_render_id,
               s.id AS series_id, s.title AS series_title, s.logline, s.asset_id, s.show_id, s.collection_id,
-              pc.name AS collection_name, pc.slug AS collection_slug, pc.status AS collection_status,
+              s.destinations AS series_destinations, pc.name AS collection_name, pc.slug AS collection_slug, pc.status AS collection_status,
               pc.max_rating::text AS max_rating, pc.destinations, pc.transit_category, pc.channel_id AS collection_channel,
               r.status AS render_status, r.output_file_id
          FROM micro_episodes e
@@ -88,6 +95,18 @@ export async function publishEpisode(
       throw err;
     }
 
+    let destinations: Destination[];
+    try {
+      destinations = resolveDestinations(opts.destinations ?? e.series_destinations, e.destinations);
+    } catch (err) {
+      if (err instanceof DestinationError) throw new PublishError(422, err.code, err.message, err.extra);
+      throw err;
+    }
+    if (opts.destinations || !e.series_destinations) {
+      await c.query(`UPDATE micro_series SET destinations = $2, updated_at = NOW() WHERE id = $1`, [e.series_id, destinations]);
+    }
+    const showState = showStateFor(destinations, e.transit_category);
+
     const rating = opts.rating ?? (e.max_rating as Rating);
     if (ratingRank(rating) < 0 || ratingRank(rating) > ratingRank(e.max_rating!)) {
       throw new PublishError(422, "RATING_ABOVE_COLLECTION", `${e.collection_name} allows ${e.max_rating} at most`);
@@ -102,28 +121,31 @@ export async function publishEpisode(
         throw new PublishError(409, "PUBLISH_IN_PROGRESS", "This episode is already being published", { videoId: existing.id });
       }
       if (existing.status === "ready" && sameRender) {
-        return { videoId: existing.id, showId: existing.show_id ?? e.show_id ?? "", status: existing.status, created: false, job: null };
+        if (e.show_id) await c.query(`UPDATE shows SET status = $2, transit_category = $3, updated_at = NOW() WHERE id = $1`, [e.show_id, showState.status, showState.transit_category]);
+        return { videoId: existing.id, showId: existing.show_id ?? e.show_id ?? "", status: existing.status, created: false, job: null, destinations };
       }
       if (existing.status === "ready") {
         throw new PublishError(409, "ALREADY_PUBLISHED", "A different render of this episode is already published", { videoId: existing.id });
       }
     }
 
-    // The series' show: Show → Episodes in the apps; in the Transit TV app when
-    // the collection publishes there and has a Transit category.
+    // The series' show: Show → Episodes in the apps. Published (listed) when it
+    // goes to the Transit TV app or Influence TV On Demand; its Transit
+    // category is set only for the app. Linear-only series keep a draft show.
     const channelId = e.collection_channel ?? (await c.query<{ id: string }>(`SELECT id FROM channels WHERE slug = 'transit-tv'`)).rows[0]?.id;
     if (!channelId) throw new PublishError(422, "NO_CHANNEL", "The collection has no channel and there is no Transit TV channel");
     let showId = e.show_id;
     if (!showId) {
-      const inApp = (e.destinations ?? []).includes("transit_app");
       const show = await c.query<{ id: string }>(
         `INSERT INTO shows (channel_id, title, slug, description, genre, status, transit_category, tags, created_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
         [channelId, e.series_title.slice(0, 200), showSlug(e.series_title, e.series_id), e.logline?.slice(0, 4000) ?? null,
-          e.collection_name, inApp ? "published" : "draft", inApp ? e.transit_category : null, [e.collection_slug], userId],
+          e.collection_name, showState.status, showState.transit_category, [e.collection_slug], userId],
       );
       showId = show.rows[0].id;
       await c.query(`UPDATE micro_series SET show_id = $2, updated_at = NOW() WHERE id = $1`, [e.series_id, showId]);
+    } else {
+      await c.query(`UPDATE shows SET status = $2, transit_category = $3, updated_at = NOW() WHERE id = $1`, [showId, showState.status, showState.transit_category]);
     }
 
     const description = [e.synopsis, e.logline].filter(Boolean).join("\n\n") || null;
@@ -147,11 +169,11 @@ export async function publishEpisode(
       );
     }
     const job: FactoryPublishJob = { videoId, renderJobId: e.approved_render_id, userId };
-    return { videoId, showId, status: "uploading", created: true, job };
+    return { videoId, showId, status: "uploading", created: true, job, destinations };
   });
 
   if (result.job) await enqueuePublish(result.job, Date.now());
-  return { videoId: result.videoId, showId: result.showId, status: result.status, created: result.created };
+  return { videoId: result.videoId, showId: result.showId, status: result.status, created: result.created, destinations: result.destinations };
 }
 
 /**

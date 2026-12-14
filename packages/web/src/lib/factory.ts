@@ -631,7 +631,7 @@ export interface Collection {
   max_rating: string;
   ads_allowed: boolean;
   max_ad_seconds: number;
-  destinations: string[];
+  destinations: Destination[];
   transit_category: string | null;
   channel_id: string | null;
   channel_name: string | null;
@@ -690,16 +690,32 @@ export interface ProgrammingBlock {
   active: boolean;
 }
 
+/** Where a factory series airs; chosen before it goes live. */
+export const DESTINATIONS = ["transit_app", "influence_tv", "linear"] as const;
+export type Destination = (typeof DESTINATIONS)[number];
+export const DESTINATION_LABELS: Record<Destination, string> = {
+  transit_app: "Transit TV app",
+  influence_tv: "Influence TV On Demand",
+  linear: "Linear channels",
+};
+export const destinationLabel = (d: string): string => DESTINATION_LABELS[d as Destination] ?? d;
+
 export interface Publication {
   series: {
     id: string;
     title: string;
     collection_id: string | null;
     collection_name: string | null;
-    destinations: string[] | null;
+    /** What the collection allows. */
+    collection_destinations: Destination[] | null;
+    /** What was chosen for this series; null = the collection's list. */
+    chosen_destinations: Destination[] | null;
+    /** Where it airs: the chosen list, else the collection's. */
+    destinations: Destination[];
     max_rating: string | null;
     show_id: string | null;
     show_status: string | null;
+    transit_category: string | null;
   };
   episodes: Array<{
     id: string;
