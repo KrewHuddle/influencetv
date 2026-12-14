@@ -8,13 +8,17 @@
  *   original-sources/{assetId}/{sha256}.{ext}
  *   thumbnails/{assetId}/{fileId}.jpg
  *   copyright-documentation/{assetId}/…   (Phase 1: evidence is URLs/text)
+ *   renders/{episodeId}/{renderJobId}.mp4
+ *   captions/{episodeId}/{renderJobId}.{srt,vtt}
  */
 import { createHmac, timingSafeEqual } from "crypto";
-import { createReadStream } from "fs";
+import { createReadStream, createWriteStream } from "fs";
+import { pipeline } from "stream/promises";
+import type { Readable } from "stream";
 import { copyFile, mkdir, stat, statfs, access } from "fs/promises";
 import { constants as fsc } from "fs";
 import { dirname, join, resolve } from "path";
-import { HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { spacesClient } from "../../config/storage";
 import { presignDownload } from "../../utils/s3";
 
@@ -103,4 +107,25 @@ export async function localDiskUsage(): Promise<{ freeBytes: number; totalBytes:
   } catch {
     return null;
   }
+}
+
+export function renderKey(episodeId: string, renderJobId: string): string {
+  return `renders/${episodeId}/${renderJobId}.mp4`;
+}
+export function captionKey(episodeId: string, renderJobId: string, ext: "srt" | "vtt"): string {
+  return `captions/${episodeId}/${renderJobId}.${ext}`;
+}
+
+/**
+ * A local path to read a stored object from. The local driver returns the file
+ * in place (read-only use); the Spaces driver downloads it into `workPath`.
+ */
+export async function localCopyOf(driver: StorageDriver, key: string, workPath: string): Promise<string> {
+  if (driver === "local") return localPath(key);
+  if (!factoryStorage.bucket) throw new Error("FACTORY_SPACES_BUCKET is not set");
+  await mkdir(dirname(workPath), { recursive: true });
+  const obj = await spacesClient.send(new GetObjectCommand({ Bucket: factoryStorage.bucket, Key: key }));
+  if (!obj.Body) throw new Error(`Stored object ${key} has no body`);
+  await pipeline(obj.Body as Readable, createWriteStream(workPath));
+  return workPath;
 }

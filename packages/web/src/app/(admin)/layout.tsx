@@ -19,6 +19,8 @@ const SECTIONS = [
       { href: "/admin/factory/discovery", label: "Content Discovery" },
       { href: "/admin/factory/queue", label: "Acquisition Queue" },
       { href: "/admin/factory/library", label: "Media Library" },
+      { href: "/admin/factory/production", label: "Production" },
+      { href: "/admin/factory/renders", label: "Render Queue" },
       { href: "/admin/factory/rights", label: "Copyright & Rights" },
       { href: "/admin/factory/sources", label: "Content Sources" },
       { href: "/admin/factory/settings", label: "Settings" },

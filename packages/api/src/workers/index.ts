@@ -5,6 +5,7 @@ import { startTranscodeWorker } from "./transcodeWorker";
 import { startFlashSaleWorker } from "./flashSaleWorker";
 import { startHaggleWorkers } from "./haggleWorker";
 import { startFactoryAcquisitionWorker } from "./factoryAcquisitionWorker";
+import { startFactoryProductionWorkers } from "./factoryProductionWorker";
 import { startWorkerMetricsServer } from "./metricsServer";
 import { logger } from "../config/logger";
 import { enforceNonPayment } from "../services/channelStatus";
@@ -28,6 +29,8 @@ async function main(): Promise<void> {
   if (transcodeHere) workers.push(startTranscodeWorker());
   // Media Factory downloads: opt-in, since they use disk and bandwidth.
   if (process.env.FACTORY_WORKER === "true") workers.push(startFactoryAcquisitionWorker());
+  // Media Factory analysis + renders: opt-in, CPU heavy (ffmpeg, whisper.cpp).
+  if (process.env.FACTORY_PRODUCTION_WORKER === "true") workers.push(...startFactoryProductionWorkers());
 
   startWorkerMetricsServer();
   logger.info({ transcodeHere }, "Apex workers running");

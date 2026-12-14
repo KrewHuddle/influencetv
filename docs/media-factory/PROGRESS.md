@@ -5,8 +5,8 @@ Architecture, roadmap and migration plan: [ARCHITECTURE.md](./ARCHITECTURE.md).
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Dashboard, discovery, Internet Archive / NASA / Wikimedia adapters, media library, download manager, copyright registry, original storage, job queue | **Built and tested locally — not yet deployed** |
-| 2 | Analysis (scene detection, transcripts, AI suggestions), editing projects, micro-episode cuts | Not started |
-| 3 | Rendering, programming / scheduling, Transit TV hand-off | Not started |
+| 2 | Analysis (scene detection, transcripts, AI episode plans), micro-series, versioned EDLs, FFmpeg render with branding and captions, production approval | **Built and tested locally — not yet deployed** (live Claude planning not yet run: no API key in the test environment) |
+| 3 | Publish approved episodes as `videos`, programming / scheduling, Transit TV hand-off | Not started |
 | 4 | Source expansion (LoC, NARA, NASA SVS, Blender), manual purchased-media import | Not started |
 | 5 | Automation (scheduled discovery, budgets enforcement, batch pipelines) | Not started |
 
@@ -124,3 +124,134 @@ Fixes made during testing: Wikimedia non-string metadata crash; legacy CC public
 1. Add the env vars above to `.env.example` and the deploy config; decide `local` vs `spaces` driver for production.
 2. Run migration 046 on staging; grant factory roles to real staff.
 3. Pilot: acquire and clear a small batch (10–20 titles) end to end before scaling discovery.
+
+---
+
+## Phase 2 report
+
+Branch `feature/media-factory-phase2` (stacked on Phase 1, PR #100).
+
+### Completed functionality
+
+- **Analysis job** (`factory-analysis` queue): FFmpeg `scdet` scene detection (downscaled to 320 px, cuts under 0.5 s dropped), `silencedetect` pauses, and local whisper.cpp transcription with timed segments. Each stage reports `done` or `skipped: <reason>`; a missing whisper model skips transcription and says so instead of failing. Works from local storage or downloads a work copy from Spaces.
+- **Episode plans**: cut points merge scene changes with nearby pauses (a cut inside a pause scores best). Two planners:
+  - *Heuristic* (free, no transcript needed): greedy split near the target length; the last two episodes are evened out so no short stub is left.
+  - *Claude* (`claude-opus-5-5` by default): sends the transcript plus cut points, gets structured JSON (series title, logline, per-episode title/synopsis/hook/start/end, content notes). Token count is checked first; a worst-case cost that would pass the monthly AI budget (`factory_settings.ai_budget_cents`) is refused before any call. Actual cost is written to `processing_costs`. Boundaries are sanitized: snapped to cut points within 8 s, ordered, overlap removed, absurd lengths dropped. Results are cached by input hash, so re-asking costs nothing.
+  - `provider: "auto"` uses Claude when it is configured and a transcript exists, otherwise the heuristic; the reason is stored in `fallback_reason` and shown. `"anthropic"` fails loudly instead of falling back.
+- **Micro-series and episodes**: create from a plan (one episode per planned segment, each with a v1 EDL) or empty. Editing metadata on an approved episode sends it back for review.
+- **Versioned EDLs**: clip lists (max 60 clips, min 0.5 s, max 1 h per episode), validated and clamped to the source. Every save is a new version; a new version resets the episode to draft and clears its approval.
+- **Render job** (`factory-render` queue): one FFmpeg pass — per-clip seek inputs, scale+pad to the template size at 30 fps, intro/outro colour cards with text (`drawtext`, via temp text file, never inline), silent sources get generated silence, `concat`, optional caption burn-in (`subtitles`) and `loudnorm`, libx264 CRF 21 + AAC, faststart. SRT and VTT are built from the transcript mapped onto the edited timeline (shifted by the intro). Output and captions are stored as `media_files` (roles `render`, `subtitle`); the branding is snapshotted on the job so later template edits don't change old renders. Progress, cancel (kills FFmpeg within ~3 s) and retry are supported. Missing FFmpeg filters produce warnings on the job, not silent omissions.
+- **Branding templates**: intro/outro text and length, colours, output size (16:9 pairs only), burn captions, normalize audio, one default. Seeded "Influence TV Standard".
+- **Production approval**: only a production manager (or network admin) approves. Approval requires a completed render of the current EDL **and** full publishability (`assertPublishable`: streaming, derivatives, ad-supported, territory). Rejecting requires a note. A series can be marked approved only when every episode is.
+
+### Compliance gates (enforced in the API and the worker, not just the UI)
+
+- Analysis is refused for assets whose rights are `rejected` or `expired`.
+- Rendering requires `productionBlockers(asset)` to be empty: a copyright record exists, status is an approved status, permission not expired, and `derivative_works = true`. The worker re-checks at render time (rights revoked after queueing → job fails, no retry).
+- Episode approval additionally runs `assertPublishable`.
+- AI output is never trusted as rights evidence and never touches copyright records; it only proposes cut points.
+
+### Files
+
+API (`packages/api/src`):
+- `db/migrations/047_factory_production.sql` (new)
+- `services/factory/analysis.ts` (new): process runner, FFmpeg capability probe, scene/silence detection, whisper.cpp transcription
+- `services/factory/storyPlan.ts` (new): cut points, heuristic planner, plan sanitizer, Claude planner with budget and cost accounting
+- `services/factory/edl.ts` (new): clip validation, timeline caption mapping, SRT/VTT writers
+- `services/factory/render.ts` (new): FFmpeg render plan builder and runner
+- `services/factory/storage.ts` (changed): `renderKey`, `captionKey`, `localCopyOf`
+- `services/factory/copyright.ts` (changed): `productionBlockers`
+- `workers/factoryProductionWorker.ts` (new); `workers/index.ts` (changed: `FACTORY_PRODUCTION_WORKER=true`)
+- `routes/factoryProduction.ts` (new); `index.ts` (changed: mounted at `/api/factory`)
+- `config/queue.ts` (changed): `factory-analysis`, `factory-render` queues
+- `package.json` (changed): `worker:factory-production`
+- `__tests__/factoryProduction.test.ts` (new, 11 tests)
+
+Admin UI (`packages/web/src`): 
+- `app/(admin)/admin/factory/production/page.tsx` (new): production hub — status counts, tool/AI capability strip with reasons, series list, start-from-asset flow (analyze → plan → create series)
+- `app/(admin)/admin/factory/production/[id]/page.tsx` (new): series detail — rights blockers, branding, source player, episode metadata, EDL clip editor (set in/out from player, preview, reorder), version history with restore, render status/cancel/retry, output player with captions, downloads, review
+- `app/(admin)/admin/factory/renders/page.tsx` (new): render queue with status filter and live polling
+- `app/(admin)/admin/factory/settings/page.tsx` (changed): branding templates section (production manager edits)
+- `app/(admin)/layout.tsx` (changed): Production and Render Queue in the sidebar
+- `lib/factory.ts` (changed): types, status tones, `canEdit`/`canApprove`, timecode helpers, stable signed-URL hook
+
+### Migration
+
+`047_factory_production.sql` — purely additive; no existing table altered. One live analysis per file and one live render per episode are enforced with partial unique indexes.
+
+### API endpoints (under `/api/factory`, JWT + factory access)
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/production/capabilities` | any | FFmpeg filters, whisper availability and reason, AI model/budget/spend |
+| GET | `/production/summary` | any | counts by status |
+| POST | `/assets/:id/analyses` | video_editor, production_manager, acquisition_manager | `{sceneThreshold, transcribe}`; 409 if one is running |
+| GET | `/assets/:id/analyses`, `/analyses/:id` | any | scenes, silences, transcript segments, plans |
+| POST | `/analyses/:id/plan` | video_editor, production_manager | `{targetEpisodeSeconds, provider: auto\|anthropic\|heuristic}` |
+| GET | `/plans/:id` | any | |
+| GET/POST/PATCH | `/branding`, `/branding/:id` | read any; write production_manager | |
+| POST | `/series` | editors | from `planId` or `{assetId, title}` |
+| GET | `/series`, `/series/:id` | any | detail includes rights blockers, signed source/render/caption URLs |
+| PATCH | `/series/:id` | editors; `status: approved` production_manager | |
+| POST | `/series/:id/episodes` | editors | |
+| PATCH | `/episodes/:id` | editors | |
+| POST | `/episodes/:id/edl` | editors | new EDL version |
+| GET | `/episodes/:id/edls` | any | version history |
+| POST | `/episodes/:id/render` | editors | 422 `RIGHTS_BLOCKED` with blockers |
+| GET | `/renders` | any | |
+| POST | `/renders/:id/cancel`, `/renders/:id/retry` | editors | |
+| POST | `/episodes/:id/review` | production_manager | approve / reject (note required) |
+
+Every write is audit-logged (`audit_log.action = factory.*`).
+
+### Environment variables (new)
+
+| Var | Default | Purpose |
+|---|---|---|
+| `FACTORY_PRODUCTION_WORKER` | unset | `true` runs analysis + render workers inside `workers/index.ts` |
+| `FACTORY_ANALYSIS_CONCURRENCY` / `FACTORY_RENDER_CONCURRENCY` | 1 / 1 | worker concurrency (CPU bound) |
+| `WHISPER_CPP_BIN` | `whisper-cli` | whisper.cpp binary |
+| `WHISPER_MODEL` | unset | path to a ggml model; unset = transcription skipped with a reason |
+| `WHISPER_LANGUAGE` / `WHISPER_THREADS` | `auto` / 4 | |
+| `FACTORY_AI_MODEL` | `claude-opus-5-5` | only priced models run (opus-5-5, sonnet-5-5, haiku-5-5) so spend can be capped |
+| `FACTORY_AI_EFFORT` | `medium` | Claude effort level |
+| `ANTHROPIC_API_KEY` | existing | reused; absent = AI planning off, heuristic used |
+| `FACTORY_FONT_FILE` | unset | font for intro/outro text (FFmpeg's default font otherwise) |
+| `FACTORY_RENDER_PRESET` | `veryfast` | libx264 preset |
+
+### External services / tools
+
+- FFmpeg (already installed on the droplet via apt; Ubuntu's build has `drawtext` and `libass`).
+- whisper.cpp + a ggml model (not installed on the droplet yet).
+- Claude API (optional; existing key).
+
+### Testing results (local scratch stack, Duck and Cover, 9 min 15 s, public domain, approved)
+
+- `tsc --noEmit` clean. Jest: 31/31 (20 Phase 1 + 11 Phase 2: EDL validation, caption timeline mapping, SRT/VTT output, cut-point merging, heuristic coverage and pause preference, AI-plan sanitizing, render graph, job-id guard).
+- Analysis: 88 scenes, 82 silences in a few seconds; transcript stage reported `skipped: WHISPER_MODEL is not set`. Second request while running → 409.
+- Plan (target 120 s, auto): heuristic used, reason recorded ("No transcript…"), 5 contiguous episodes covering 0–555.2 s. `provider: anthropic` without a transcript → 422 `NO_TRANSCRIPT`.
+- Series from plan: 5 episodes, each with a v1 EDL, default branding attached, no rights blockers.
+- EDL: invalid clip → 422 validation error; two-clip v2 saved (48.3 s).
+- Render: completed in ~5 s; ffprobe shows 1280×720 H.264 30 fps + AAC, 55.3 s (= 3 s intro + 48.3 s + 4 s outro); frames checked visually (intro card, pillarboxed 4:3 clips, outro card); loudness −16.7 LUFS. Warnings correctly listed missing `drawtext` (local Homebrew FFmpeg) and no transcript. Second render request while running → 409.
+- Cancel mid-render → job `cancelled`, episode back to `draft`, work directory empty afterward. Retry → new job completes.
+- Gates: viewer can read but not render (403); acquisition manager cannot render (403); reject without note → 400; approving a draft → 422 `NOT_RENDERED`; approve rendered episode → OK; series approval with unapproved episodes → 422; analysis of NC-rejected asset → 422 `RIGHTS_BLOCKED`; `derivative_works=false` → render 422 with blocker "Derivative works not permitted".
+- semgrep `--config=auto` on all Phase 2 files: 1 ERROR (`spawn` — no shell, fixed binary, array args) and 14 path-join warnings — each reviewed; every joined id is a UUID validated before use (now also inside `transcribe` and `buildRenderPlan`), and storage keys go through the root-escape check. No change needed beyond the added guards.
+- Transcription (whisper.cpp 1.9.5, `ggml-base.en.bin`, SHA-256 matches Hugging Face's published hash): full analysis of the 9:15 film incl. transcript in 21 s on the dev Mac; 161 timed segments, accurate text.
+- Captions: a two-clip render (130–150 s, 200–215 s) produced SRT + VTT stored as `subtitle` media files; 14 cues, first cue at 00:00:03.000 (after the 3 s intro), lines from the second clip continue across the cut; the "no transcript" warning no longer appears.
+- AI fallback with a transcript present: `auto` → heuristic with reason "AI planning unavailable: ANTHROPIC_API_KEY is not set"; `anthropic` → 422 `AI_UNAVAILABLE`. The Claude prompt for this film is ~11k characters (~3.1k tokens): roughly $0.05–0.15 per plan on claude-opus-5-5, worst case reserved by the budget check ≈ $0.33.
+- Heuristic tail fix confirmed live: last two episodes 87.6 s and 93.9 s (was 121 s + 60 s).
+- UI: web `tsc --noEmit` and `next lint` clean; semgrep on the new pages clean. In the browser (signed in as the test admin): hub shows live counts and capability warnings; series page plays the source and the rendered episode; on episode 4 the clip end was edited to 6:40 (length updated live), saved as v2, rendered from the UI (status polled from running to completed with the player appearing), then approved from the review panel (series counter 1 → 2 of 5). Render queue and branding templates pages load with no console errors. Cosmetic: the render queue's timing column is cramped at narrow widths.
+
+### Known limitations
+
+- **Claude planning has not made a live call**: the test environment has no Anthropic API key. Prompt building, budget checks and the fallback path are tested; the request/response path is not. Set `ANTHROPIC_API_KEY` on the API host and run one plan to verify.
+- The installed Anthropic SDK (0.72) lacks the server-side `fallbacks` parameter; a Claude refusal falls back to the heuristic planner instead. Upgrading the SDK is a separate change.
+- Local Homebrew FFmpeg lacks `drawtext`/`subtitles`, so intro text and caption burn-in were not visually verified here; the droplet's apt FFmpeg has both.
+- Compute cost rows are recorded at $0 (self-hosted).
+- Renders are not yet published as `videos`; that link and playout are Phase 3.
+
+### Remaining work before Phase 3
+
+1. Install whisper.cpp + a model on the worker host (`ggml-base.en.bin` worked well here; ~148 MB). Set `ANTHROPIC_API_KEY` and run one Claude plan to verify live.
+2. Add the new env vars to `.env.example` and the deploy config; run migration 047 on staging.
+3. Pilot: produce one full micro-series from an approved title and review it with the production manager.

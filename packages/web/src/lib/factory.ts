@@ -1,4 +1,5 @@
 "use client";
+import { useRef } from "react";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 
@@ -39,6 +40,10 @@ export interface FactoryPermissions {
   canResearch: boolean;
   /** Source edits, settings, role grants. */
   isAdmin: boolean;
+  /** Production: analyses, plans, series, EDLs, renders. */
+  canEdit: boolean;
+  /** Production: episode review, series approval, branding templates. */
+  canApprove: boolean;
 }
 
 export function useFactoryMe(): FactoryPermissions {
@@ -57,6 +62,8 @@ export function useFactoryMe(): FactoryPermissions {
     canAcquire: has("acquisition_manager"),
     canReview: has("copyright_reviewer"),
     canResearch: has("copyright_reviewer") || has("acquisition_manager"),
+    canEdit: has("video_editor") || has("production_manager"),
+    canApprove: has("production_manager"),
   };
 }
 
@@ -299,4 +306,296 @@ export interface FactorySource {
 /** Sort video files first, then by quality. */
 export function sortFiles(files: SourceFile[]): SourceFile[] {
   return [...files].sort((a, b) => Number(b.isVideo) - Number(a.isVideo) || (b.qualityScore ?? 0) - (a.qualityScore ?? 0));
+}
+
+// ─── production (Phase 2) ───
+
+/** Source-time formatter: m:ss.s (h:mm:ss.s past an hour). */
+export function formatTimecode(seconds: number | string | null | undefined): string {
+  const n = Number(seconds);
+  if (seconds === null || seconds === undefined || !Number.isFinite(n) || n < 0) return "—";
+  const tenths = Math.round(n * 10);
+  const h = Math.floor(tenths / 36000);
+  const m = Math.floor((tenths % 36000) / 600);
+  const s = (tenths % 600) / 10;
+  const ss = s.toFixed(1).padStart(4, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** Parses "h:mm:ss.s", "m:ss.s" or plain seconds. Returns null when invalid. */
+export function parseTimecode(input: string): number | null {
+  const t = input.trim();
+  if (!t) return null;
+  const parts = t.split(":");
+  if (parts.length > 3 || parts.some((p) => !/^\d+(\.\d+)?$/.test(p))) return null;
+  const nums = parts.map(Number);
+  const v = nums.reduce((acc, x) => acc * 60 + x, 0);
+  return Number.isFinite(v) ? Math.round(v * 1000) / 1000 : null;
+}
+
+export const ANALYSIS_STATUS_TONES: Record<string, Tone> = {
+  queued: "neutral",
+  running: "accent",
+  completed: "success",
+  failed: "live",
+};
+export const analysisStatusTone = (s: string | null | undefined): Tone => (s ? ANALYSIS_STATUS_TONES[s] ?? "neutral" : "neutral");
+export const LIVE_ANALYSIS_STATUSES = ["queued", "running"];
+
+export const RENDER_STATUS_TONES: Record<string, Tone> = {
+  queued: "neutral",
+  running: "accent",
+  completed: "success",
+  failed: "live",
+  cancelled: "neutral",
+};
+export const renderStatusTone = (s: string | null | undefined): Tone => (s ? RENDER_STATUS_TONES[s] ?? "neutral" : "neutral");
+export const LIVE_RENDER_STATUSES = ["queued", "running"];
+
+export const EPISODE_STATUS_TONES: Record<string, Tone> = {
+  draft: "neutral",
+  rendering: "accent",
+  rendered: "gold",
+  approved: "success",
+  rejected: "live",
+};
+export const episodeStatusTone = (s: string | null | undefined): Tone => (s ? EPISODE_STATUS_TONES[s] ?? "neutral" : "neutral");
+
+export const SERIES_STATUSES = ["draft", "in_production", "approved", "archived"] as const;
+export const SERIES_STATUS_TONES: Record<string, Tone> = {
+  draft: "neutral",
+  in_production: "accent",
+  approved: "success",
+  archived: "neutral",
+};
+export const seriesStatusTone = (s: string | null | undefined): Tone => (s ? SERIES_STATUS_TONES[s] ?? "neutral" : "neutral");
+
+export interface FfmpegCaps {
+  drawtext: boolean;
+  subtitles: boolean;
+  scdet: boolean;
+  silencedetect: boolean;
+  loudnorm: boolean;
+}
+
+export interface ProductionCapabilities {
+  ffmpeg: FfmpegCaps | null;
+  whisper: { available: boolean; reason: string | null; model: string | null };
+  ai: {
+    enabled: boolean;
+    model: string | null;
+    effort: string | null;
+    priced: boolean;
+    budgetCents: number;
+    spentCents: number;
+  };
+}
+
+export interface ProductionSummary {
+  analyses: Record<string, number>;
+  renders: Record<string, number>;
+  episodes: Record<string, number>;
+  series: Record<string, number>;
+}
+
+export interface AnalysisRow {
+  id: string;
+  asset_id: string;
+  status: string;
+  progress: number;
+  stages: Record<string, string> | null;
+  duration_seconds: number | string | null;
+  scene_count: number | null;
+  error: string | null;
+  segment_count: number | null;
+  language: string | null;
+  transcript_model?: string | null;
+  scene_threshold?: number | string | null;
+  transcribe?: boolean;
+  created_at: string;
+}
+
+export interface PlanSummary {
+  id: string;
+  provider: string;
+  model: string | null;
+  target_episode_seconds: number;
+  cost_cents: number | string | null;
+  fallback_reason: string | null;
+  episode_count: number | null;
+  created_at: string;
+}
+
+export interface AnalysisDetail extends AnalysisRow {
+  scenes: Array<{ idx: number; start: number; end: number; cutScore: number | null }>;
+  silences: Array<{ start: number; end: number }>;
+  segments: Array<{ idx: number; start: number; end: number; text: string }>;
+  plans: PlanSummary[];
+}
+
+export interface PlanEpisode {
+  title: string;
+  synopsis: string;
+  hook: string;
+  start: number;
+  end: number;
+}
+
+export interface PlanRow {
+  id: string;
+  provider: string;
+  model: string | null;
+  fallback_reason: string | null;
+  cost_cents: number | string | null;
+  target_episode_seconds?: number;
+  created_at?: string;
+  result: {
+    seriesTitle?: string | null;
+    logline?: string | null;
+    contentNotes?: string[] | null;
+    episodes: PlanEpisode[];
+  };
+  cached?: boolean;
+}
+
+export interface SeriesRow {
+  id: string;
+  title: string;
+  status: string;
+  asset_id: string;
+  asset_title: string;
+  thumbnail_url: string | null;
+  episode_count: number;
+  approved_count: number;
+  rendered_count: number;
+  target_episode_seconds: number;
+  updated_at: string;
+}
+
+export interface Clip {
+  start: number;
+  end: number;
+  label?: string;
+}
+
+export interface LatestRender {
+  id: string;
+  edl_id?: string;
+  status: string;
+  progress: number;
+  warnings: string[] | null;
+  error: string | null;
+  out_duration: number | string | null;
+  out_size: number | string | null;
+  preview_url: string | null;
+  srt_url: string | null;
+  vtt_url: string | null;
+  finished_at: string | null;
+}
+
+export interface EpisodeDetail {
+  id: string;
+  episode_number: number;
+  title: string;
+  synopsis: string | null;
+  hook: string | null;
+  status: string;
+  review_note: string | null;
+  reviewed_at: string | null;
+  current_edl_id?: string | null;
+  edl_version: number | null;
+  clips: Clip[] | null;
+  total_seconds: number | string | null;
+  latest_render: LatestRender | null;
+}
+
+export interface BrandingTemplate {
+  id: string;
+  name: string;
+  intro_text: string | null;
+  outro_text: string | null;
+  intro_seconds: number | string;
+  outro_seconds: number | string;
+  background_color: string;
+  text_color: string;
+  output_width: number;
+  output_height: number;
+  burn_captions: boolean;
+  normalize_audio: boolean;
+  is_default: boolean;
+}
+
+export interface SeriesDetail {
+  id: string;
+  title: string;
+  logline: string | null;
+  description: string | null;
+  status: string;
+  asset_id: string;
+  asset_title: string;
+  asset_year: number | null;
+  target_episode_seconds?: number;
+  branding_template_id: string | null;
+  branding: BrandingTemplate | null;
+  rights_blockers: string[];
+  source: { duration_seconds: number; preview_url: string | null };
+  episodes: EpisodeDetail[];
+}
+
+export interface EdlVersion {
+  id: string;
+  version: number;
+  clips: Clip[];
+  total_seconds: number | string;
+  source: string;
+  note: string | null;
+  created_by_email: string | null;
+  created_at: string;
+}
+
+export interface RenderRow {
+  id: string;
+  episode_id: string;
+  status: string;
+  progress: number;
+  error: string | null;
+  warnings: string[] | null;
+  attempts: number;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  episode_number: number;
+  episode_title: string;
+  series_id: string;
+  series_title: string;
+  edl_version: number;
+  total_seconds: number | string;
+}
+
+/** The 16:9 output sizes the renderer accepts. */
+export const BRANDING_SIZES = [
+  { w: 640, h: 360 },
+  { w: 854, h: 480 },
+  { w: 1280, h: 720 },
+  { w: 1920, h: 1080 },
+] as const;
+
+/**
+ * Signed media URLs are re-issued on every fetch, so a polled page would reload
+ * its <video> each time. Keep the first URL seen for `key` (e.g. a render id)
+ * and only take a fresh one when the key changes or the kept URL is older than
+ * `maxAgeMs` (signatures last 15 minutes). Returns a safeHref-checked URL.
+ */
+export function useStableUrl(key: string | null | undefined, url: string | null | undefined, maxAgeMs = 10 * 60_000): string | undefined {
+  const ref = useRef<{ key: string; url: string; at: number } | null>(null);
+  const safe = safeHref(url);
+  if (!key || !safe) {
+    if (!key) ref.current = null;
+    return ref.current && ref.current.key === key ? ref.current.url : undefined;
+  }
+  const cur = ref.current;
+  if (!cur || cur.key !== key || Date.now() - cur.at > maxAgeMs) {
+    ref.current = { key, url: safe, at: Date.now() };
+  }
+  return ref.current!.url;
 }
