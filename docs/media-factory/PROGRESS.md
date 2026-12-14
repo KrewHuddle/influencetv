@@ -5,7 +5,7 @@ Architecture, roadmap and migration plan: [ARCHITECTURE.md](./ARCHITECTURE.md).
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Dashboard, discovery, Internet Archive / NASA / Wikimedia adapters, media library, download manager, copyright registry, original storage, job queue | **Built and tested locally — not yet deployed** |
-| 2 | Analysis (scene detection, transcripts, AI episode plans), micro-series, versioned EDLs, FFmpeg render with branding and captions, production approval | **Built and tested locally — not yet deployed** (live Claude planning not yet run: no API key in the test environment) |
+| 2 | Analysis (scene detection, transcripts, AI episode plans), micro-series, versioned EDLs, FFmpeg render with branding and captions, production approval | **Built and tested locally — not yet deployed** |
 | 3 | Publish approved episodes as `videos`, programming / scheduling, Transit TV hand-off | Not started |
 | 4 | Source expansion (LoC, NARA, NASA SVS, Blender), manual purchased-media import | Not started |
 | 5 | Automation (scheduled discovery, budgets enforcement, batch pipelines) | Not started |
@@ -239,12 +239,12 @@ Every write is audit-logged (`audit_log.action = factory.*`).
 - Transcription (whisper.cpp 1.9.5, `ggml-base.en.bin`, SHA-256 matches Hugging Face's published hash): full analysis of the 9:15 film incl. transcript in 21 s on the dev Mac; 161 timed segments, accurate text.
 - Captions: a two-clip render (130–150 s, 200–215 s) produced SRT + VTT stored as `subtitle` media files; 14 cues, first cue at 00:00:03.000 (after the 3 s intro), lines from the second clip continue across the cut; the "no transcript" warning no longer appears.
 - AI fallback with a transcript present: `auto` → heuristic with reason "AI planning unavailable: ANTHROPIC_API_KEY is not set"; `anthropic` → 422 `AI_UNAVAILABLE`. The Claude prompt for this film is ~11k characters (~3.1k tokens): roughly $0.05–0.15 per plan on claude-opus-5-5, worst case reserved by the budget check ≈ $0.33.
+- Live Claude plan (claude-opus-5-5, effort medium, target 120 s): 26 s, 5,296 input + 2,443 output tokens, **7.0 cents**, recorded once in `processing_costs` and reflected in the AI spend shown in the admin. Returned a series logline, 5 episodes (82–129 s) with titles and hooks, boundaries on real cut points, and useful content notes (frightening imagery, dated safety advice, possible separate music rights, transcription errors to fix before broadcast). Repeating the same request returned the cached plan at no cost.
 - Heuristic tail fix confirmed live: last two episodes 87.6 s and 93.9 s (was 121 s + 60 s).
 - UI: web `tsc --noEmit` and `next lint` clean; semgrep on the new pages clean. In the browser (signed in as the test admin): hub shows live counts and capability warnings; series page plays the source and the rendered episode; on episode 4 the clip end was edited to 6:40 (length updated live), saved as v2, rendered from the UI (status polled from running to completed with the player appearing), then approved from the review panel (series counter 1 → 2 of 5). Render queue and branding templates pages load with no console errors. Cosmetic: the render queue's timing column is cramped at narrow widths.
 
 ### Known limitations
 
-- **Claude planning has not made a live call**: the test environment has no Anthropic API key. Prompt building, budget checks and the fallback path are tested; the request/response path is not. Set `ANTHROPIC_API_KEY` on the API host and run one plan to verify.
 - The installed Anthropic SDK (0.72) lacks the server-side `fallbacks` parameter; a Claude refusal falls back to the heuristic planner instead. Upgrading the SDK is a separate change.
 - Local Homebrew FFmpeg lacks `drawtext`/`subtitles`, so intro text and caption burn-in were not visually verified here; the droplet's apt FFmpeg has both.
 - Compute cost rows are recorded at $0 (self-hosted).
@@ -252,6 +252,6 @@ Every write is audit-logged (`audit_log.action = factory.*`).
 
 ### Remaining work before Phase 3
 
-1. Install whisper.cpp + a model on the worker host (`ggml-base.en.bin` worked well here; ~148 MB). Set `ANTHROPIC_API_KEY` and run one Claude plan to verify live.
+1. Install whisper.cpp + a model on the worker host (`ggml-base.en.bin` worked well here; ~148 MB). Set `ANTHROPIC_API_KEY` on the API host (Console keys may now start with `sk-ant-usr-`; both formats work).
 2. Add the new env vars to `.env.example` and the deploy config; run migration 047 on staging.
 3. Pilot: produce one full micro-series from an approved title and review it with the production manager.
