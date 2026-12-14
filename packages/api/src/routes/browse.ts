@@ -18,6 +18,16 @@ const SORTS: Record<string, string> = {
 const CHANNEL_OF = `COALESCE(v.channel_id, (
   SELECT cm.channel_id FROM channel_members cm
   WHERE cm.user_id = v.creator_id ORDER BY cm.created_at LIMIT 1))`;
+// ?exclude_channel=<slug> — leave out one channel's titles, including ones an
+// automatic channel (Transit TV) only carries in its playlist. TV apps use it to
+// keep Transit TV's micro dramas in their own app.
+function excludeChannel(raw: unknown): string {
+  const slug = typeof raw === "string" ? raw.trim() : "";
+  if (!/^[a-z0-9-]{1,80}$/.test(slug)) return "";
+  return `AND NOT (${CHANNEL_OF} IS NOT DISTINCT FROM (SELECT id FROM channels WHERE slug = '${slug}')
+    OR EXISTS (SELECT 1 FROM channel_playlist_items xpi JOIN channels xpc ON xpc.id = xpi.channel_id
+               WHERE xpi.video_id = v.id AND xpc.slug = '${slug}'))`;
+}
 const TALL = "(v.is_vertical IS TRUE OR (v.is_vertical IS NULL AND v.title ILIKE '%#shorts%'))";
 const VIDEO_COLUMNS = `
   v.id, v.title, v.thumbnail_url, v.duration_seconds, v.view_count,
@@ -39,6 +49,7 @@ router.get(
     const shape = req.query.shape === "tall" ? `AND ${TALL}` : req.query.shape === "wide" ? `AND NOT ${TALL}` : "";
     // TV apps that can't show YouTube's player (Roku) ask for ?playable=native.
     const native = req.query.playable === "native" ? "AND v.youtube_video_id IS NULL" : "";
+    const exclude = excludeChannel(req.query.exclude_channel);
     const { rows } = await query(
       `SELECT * FROM (
          SELECT ${VIDEO_COLUMNS},
@@ -53,7 +64,7 @@ router.get(
          LEFT JOIN (
            SELECT ch.*, (row_number() OVER (ORDER BY ch.created_at))::int AS number FROM channels ch
          ) c ON c.id = ${CHANNEL_OF}
-         WHERE v.status = 'ready' ${shape} ${native} AND ${videoChannelPublic(CHANNEL_OF)} AND ${notAdVideo()}
+         WHERE v.status = 'ready' ${shape} ${native} ${exclude} AND ${videoChannelPublic(CHANNEL_OF)} AND ${notAdVideo()}
        ) t
        WHERE t.rn <= $1
        ORDER BY t.channel_number NULLS LAST, t.channel_name, t.rn`,
@@ -90,6 +101,7 @@ router.get(
     const q = ((req.query.q as string) ?? "").trim().slice(0, 80);
     if (q.length < 2) return ok(res, { q, channels: [], items: [] });
     const native = req.query.playable === "native" ? "AND v.youtube_video_id IS NULL" : "";
+    const exclude = excludeChannel(req.query.exclude_channel);
     const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
 
     const [channels, videos] = await Promise.all([
@@ -111,7 +123,7 @@ router.get(
          FROM videos v
          JOIN users u ON u.id = v.creator_id
          LEFT JOIN channels c ON c.id = ${CHANNEL_OF}
-         WHERE v.status = 'ready' ${native} AND ${videoChannelPublic(CHANNEL_OF)} AND ${notAdVideo()}
+         WHERE v.status = 'ready' ${native} ${exclude} AND ${videoChannelPublic(CHANNEL_OF)} AND ${notAdVideo()}
            AND (v.title ILIKE $1 OR v.description ILIKE $1 OR u.display_name ILIKE $1
                 OR c.name ILIKE $1 OR v.youtube_channel_title ILIKE $1 OR v.genre ILIKE $1)
          ORDER BY (v.title ILIKE $1) DESC, v.published_at DESC NULLS LAST, v.created_at DESC
@@ -142,6 +154,8 @@ router.get(
     // Clients that can't show YouTube's player (the TV app) ask for titles
     // they can play natively: ?playable=native
     if (req.query.playable === "native") where.push("v.youtube_video_id IS NULL");
+    const exclude = excludeChannel(req.query.exclude_channel);
+    if (exclude) where.push(exclude.replace(/^AND /, ""));
 
     // ?shape=wide | tall — widescreen titles, or portrait ones (Shorts and
     // phone-shot episodes). A title whose shape isn't known yet counts as wide

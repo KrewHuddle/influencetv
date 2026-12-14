@@ -17,7 +17,6 @@ import {
   episodeLabel,
   formatDuration,
   type Channel,
-  type FeedItem,
   type NowPlaying,
   type ShowSummary,
   type VideoSummary,
@@ -27,12 +26,15 @@ type Props = StackScreenProps<RootStackParamList, "Home">;
 
 type Status = "loading" | "ready" | "error";
 
+// TV rows skip vertical videos and Transit TV episodes (they have their own app).
+const tvFriendly = (items: VideoSummary[]) =>
+  items.filter((v) => !v.is_vertical && v.channel_slug !== TRANSIT_SLUG);
+
 export function HomeScreen({ navigation }: Props) {
   const [channels, setChannels] = useState<Channel[]>([]);
   const [fresh, setFresh] = useState<VideoSummary[]>([]);
   const [trending, setTrending] = useState<VideoSummary[]>([]);
   const [shows, setShows] = useState<ShowSummary[]>([]);
-  const [transit, setTransit] = useState<FeedItem[]>([]);
   const [rows, setRows] = useState<{ channel: Channel; items: VideoSummary[] }[]>([]);
   const [resume, setResume] = useState<RecentVideo[]>([]);
   const [now, setNow] = useState<NowPlaying | null>(null);
@@ -40,23 +42,26 @@ export function HomeScreen({ navigation }: Props) {
 
   const load = useCallback(async () => {
     void getContinueWatching().then(setResume);
-    const [ch, nw, tr, sh, tt, bc] = await Promise.allSettled([
+    const [ch, nw, tr, sh, bc] = await Promise.allSettled([
       api.get<{ channels: Channel[] }>("/api/channels"),
       api.get<{ items: VideoSummary[] }>(
-        "/api/browse?sort=new&limit=20",
+        "/api/browse?sort=new&limit=20&exclude_channel=transit-tv",
       ),
       api.get<{ items: VideoSummary[] }>(
-        "/api/browse?sort=trending&limit=20",
+        "/api/browse?sort=trending&limit=20&exclude_channel=transit-tv",
       ),
       api.get<ShowSummary[]>("/api/shows?limit=20"),
-      api.get<{ items: FeedItem[] }>(
-        `/api/channels/slug/${TRANSIT_SLUG}/feed?limit=16`,
-      ),
       api.get<{ channels: { channel: Channel; items: VideoSummary[] }[] }>(
-        "/api/browse/by-channel?limit=16",
+        "/api/browse/by-channel?limit=16&shape=wide&exclude_channel=transit-tv",
       ),
     ]);
-    if (bc.status === "fulfilled") setRows(bc.value.channels ?? []);
+    // Transit TV (vertical micro dramas) lives in its own app; keep it off the TV.
+    if (bc.status === "fulfilled")
+      setRows(
+        (bc.value.channels ?? [])
+          .filter((r) => r.channel.slug !== TRANSIT_SLUG && !r.channel.is_feed)
+          .map((r) => ({ ...r, items: tvFriendly(r.items) })),
+      );
     if (ch.status === "fulfilled") {
       const main = (ch.value.channels ?? []).find((c) => c.slug === MAIN_SLUG || c.is_main);
       if (main) {
@@ -67,11 +72,9 @@ export function HomeScreen({ navigation }: Props) {
       }
     }
     if (sh.status === "fulfilled") setShows(sh.value ?? []);
-    if (tt.status === "fulfilled")
-      setTransit((tt.value.items ?? []).filter((i) => i.hls_url || i.youtube_video_id));
     if (ch.status === "fulfilled") setChannels(ch.value.channels ?? []);
-    if (nw.status === "fulfilled") setFresh(nw.value.items ?? []);
-    if (tr.status === "fulfilled") setTrending(tr.value.items ?? []);
+    if (nw.status === "fulfilled") setFresh(tvFriendly(nw.value.items ?? []));
+    if (tr.status === "fulfilled") setTrending(tvFriendly(tr.value.items ?? []));
     const allFailed = [ch, nw, tr].every((r) => r.status === "rejected");
     // Keep showing what we have if a later refresh fails.
     setStatus((prev) =>
@@ -261,35 +264,6 @@ export function HomeScreen({ navigation }: Props) {
             width={200}
             height={300}
             onSelect={() => navigation.navigate("Show", { slug: s.slug })}
-          />
-        ))}
-      </Rail>
-
-      <Rail title="TRANSIT TV · QUICK WATCHES">
-        {transit.map((t) => (
-          <MediaCard
-            key={t.id}
-            title={t.title}
-            subtitle={
-              t.show_title
-                ? [
-                    t.show_title,
-                    episodeLabel(t.season_number, t.episode_number),
-                  ]
-                    .filter(Boolean)
-                    .join(" \u00B7 ")
-                : (t.from_channel_name ?? "Transit TV")
-            }
-            imageUrl={t.thumbnail_url}
-            corner={formatDuration(t.duration_seconds)}
-            width={320}
-            height={180}
-            onSelect={() =>
-              navigation.navigate("Transit", {
-                slug: TRANSIT_SLUG,
-                startId: t.id,
-              })
-            }
           />
         ))}
       </Rail>

@@ -10,19 +10,16 @@
   </interface>
   <script type="text/brightscript" uri="pkg:/components/HomeScreen.brs" />
   <children>
-    <Poster id="heroArt" width="1920" height="1080" loadDisplayMode="scaleToZoom" opacity="0.35" />
+    <Poster id="heroArt" width="1920" height="1080" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToZoom" opacity="0.35" />
     <Poster id="heroFade" width="1920" height="1080" uri="pkg:/images/hero_fade.png" />
 
-    <Poster id="logo" uri="pkg:/images/logo_wordmark.png" width="300" height="80" translation="[96, 48]" />
+    <Poster id="logo" uri="pkg:/images/logo_wordmark.png" width="318" height="80" translation="[96, 48]" />
 
-    <Group id="searchButton" translation="[1564, 56]">
-      <Rectangle id="searchBg" width="260" height="64" color="0xFFFFFF22" />
-      <Label id="searchLabel" text="Search" width="260" height="64" horizAlign="center" vertAlign="center" font="font:MediumSystemFont" color="0xFFFFFFFF" />
-    </Group>
+    <Button id="searchButton" text="Search" translation="[1564, 52]" minWidth="260" height="72" showFocusFootprint="true" iconUri="" focusedIconUri="" />
 
-    <Label id="heroTitle" translation="[96, 190]" width="1300" maxLines="2" wrap="true" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
-    <Label id="heroMeta" translation="[96, 330]" width="1200" maxLines="1" font="font:MediumSystemFont" color="0xE91E8CFF" />
-    <Label id="heroDesc" translation="[96, 380]" width="1100" maxLines="2" wrap="true" font="font:SmallSystemFont" color="0xD0D0DCFF" />
+    <Label id="heroTitle" translation="[96, 180]" width="1300" maxLines="2" wrap="true" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+    <Label id="heroMeta" translation="[96, 0]" width="1200" maxLines="1" font="font:MediumSystemFont" color="0xE91E8CFF" />
+    <Label id="heroDesc" translation="[96, 0]" width="1100" maxLines="2" wrap="true" font="font:SmallSystemFont" color="0xD0D0DCFF" />
 
     <RowList
       id="rows"

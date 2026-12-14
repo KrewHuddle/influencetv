@@ -66,7 +66,7 @@ async function showTree(showId: string, all: boolean) {
     ),
     query<{ id: string; season_id: string | null; episode_number: number | null }>(
       `SELECT v.id, v.title, v.description, v.thumbnail_url, v.duration_seconds, v.status, v.type,
-              v.season_id, v.episode_number, v.is_premium, v.is_patron_exclusive, v.youtube_video_id,
+              v.season_id, v.episode_number, v.is_premium, v.is_patron_exclusive, v.youtube_video_id, v.is_vertical,
               v.published_at, v.created_at
          FROM videos v
         WHERE v.show_id = $1 ${all ? "" : `AND ${PLAYABLE}`}

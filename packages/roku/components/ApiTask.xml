@@ -9,4 +9,5 @@
   </interface>
   <script type="text/brightscript" uri="pkg:/components/ApiTask.brs" />
   <script type="text/brightscript" uri="pkg:/source/Config.brs" />
+  <script type="text/brightscript" uri="pkg:/source/Progress.brs" />
 </component>
