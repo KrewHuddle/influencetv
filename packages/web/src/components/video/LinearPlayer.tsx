@@ -65,6 +65,7 @@ interface BreakAd {
   hlsUrl: string;
   durationSeconds: number;
   advertiserName: string | null;
+  beaconUrl?: string | null;
 }
 
 // One request per viewer per break, even if the component mounts twice.
@@ -87,7 +88,7 @@ export function usePlaylistBreak(channelId: string, item: NowPlaying, onDone: ()
       if (asked.size > 20) asked.clear();
       asked.set(
         key,
-        apiGet<{ ads: BreakAd[] }>(`/api/ads/playlist-break?channelId=${channelId}`)
+        apiGet<{ ads: BreakAd[] }>(`/api/ads/playlist-break?channelId=${channelId}&count=play`)
           .then((r) => r.ads ?? [])
           .catch(() => [])
       );
@@ -123,7 +124,7 @@ function PlaylistBreak({ channelId, item, onDone }: { channelId: string; item: N
   if (ad) {
     return (
       <div className="relative">
-        <VideoPlayer key={adKey} hlsUrl={ad.hlsUrl} linear onEnded={adEnded} />
+        <VideoPlayer key={adKey} hlsUrl={ad.hlsUrl} linear onEnded={adEnded} beaconUrl={ad.beaconUrl} />
         <div className="pointer-events-none absolute left-3 top-10 bg-itv-gold px-2 py-1 text-[11px] font-extrabold uppercase tracking-[1px] text-black">
           Ad{ad.advertiserName ? ` · ${ad.advertiserName}` : ""}
         </div>

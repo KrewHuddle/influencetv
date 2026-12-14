@@ -10,6 +10,7 @@ import { startWorkerMetricsServer } from "./metricsServer";
 import { logger } from "../config/logger";
 import { enforceNonPayment } from "../services/channelStatus";
 import { runMonthlyPayouts } from "../services/payouts";
+import { pruneBeacons } from "../services/adBeacons";
 import { expireComps } from "../services/billingHub";
 import { enforceAllPlanLimits } from "../services/planLimits";
 import { syncAllAutoPlaylists } from "../services/autoPlaylists";
@@ -67,6 +68,8 @@ async function main(): Promise<void> {
     sendSetupReminders()
       .then((n) => n > 0 && logger.info({ channels: n }, "Setup reminders sent"))
       .catch((err) => logger.warn({ err: (err as Error).message }, "Setup reminders failed"));
+    // Played-ad beacons are single-use for 12h; drop old ones.
+    void pruneBeacons();
     // On the 1st: pay channels their ad share (once a month).
     runMonthlyPayouts()
       .then((r) => r && logger.info({ payouts: r.length, paid: r.filter((x) => x.status === "paid").length }, "Monthly channel payouts"))
