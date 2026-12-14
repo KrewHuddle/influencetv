@@ -1,0 +1,13 @@
+name: Over-the-air update to production
+
+# Sends the current JavaScript to every installed build on the production
+# channel that shares this app version (runtime). Native changes still need a store build.
+on:
+  workflow_dispatch: {}
+
+jobs:
+  publish_update:
+    type: update
+    params:
+      channel: production
+      message: OTA update from main
