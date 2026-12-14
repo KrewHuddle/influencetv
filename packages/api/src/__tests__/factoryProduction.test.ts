@@ -10,7 +10,7 @@ import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { EdlError, cuesForClips, normalizeClips, toSrt, toVtt } from "../services/factory/edl";
-import { cutPoints, heuristicPlan, sanitizePlan, type EpisodePlan } from "../services/factory/storyPlan";
+import { buildPlanPrompt, cutPoints, episodeCeiling, heuristicPlan, sanitizePlan, type EpisodePlan } from "../services/factory/storyPlan";
 import { buildRenderPlan, type BrandingSnapshot } from "../services/factory/render";
 
 describe("EDL normalization", () => {
@@ -70,6 +70,31 @@ describe("episode planning", () => {
     for (let i = 1; i < plan.episodes.length; i++) expect(plan.episodes[i].start).toBe(plan.episodes[i - 1].end);
     expect(plan.episodes[0].end).toBe(118); // prefers the cut inside a pause
     for (const e of plan.episodes) expect(e.end - e.start).toBeGreaterThanOrEqual(120 * 0.5);
+  });
+  it("never runs an episode past the target plus 5%, cutting at an earlier scene instead", () => {
+    // The pilot: a 555 s film planned at 260 s. Scene cuts at 100, 200 and 330 used to
+    // yield a 330 s first episode, longer than the 260 s program segment it aired in.
+    const pilotScenes = [0, 100, 200, 330].map((s, i, a) => ({ idx: i, start: s, end: a[i + 1] ?? 555, cutScore: 10 }));
+    const pts = cutPoints(pilotScenes, [], 555);
+    const ceiling = episodeCeiling(260);
+    expect(ceiling).toBe(273);
+    const plan = heuristicPlan(pts, 555, 260);
+    expect(plan.episodes.map((e) => [e.start, e.end])).toEqual([[0, 200], [200, 330], [330, 555]]);
+    for (const e of plan.episodes) expect(e.end - e.start).toBeLessThanOrEqual(ceiling);
+    for (let i = 1; i < plan.episodes.length; i++) expect(plan.episodes[i].start).toBe(plan.episodes[i - 1].end);
+    expect(plan.episodes[plan.episodes.length - 1].end).toBe(555);
+  });
+  it("falls back to the nearest earlier cut, then a hard cut, when no cut sits inside the window", () => {
+    const pts = cutPoints([{ idx: 0, start: 0, end: 100, cutScore: 10 }, { idx: 1, start: 100, end: 600, cutScore: 10 }], [], 600);
+    const plan = heuristicPlan(pts, 600, 260);
+    expect(plan.episodes[0]).toMatchObject({ start: 0, end: 100 });
+    for (const e of plan.episodes) expect(e.end - e.start).toBeLessThanOrEqual(episodeCeiling(260));
+    expect(plan.episodes[plan.episodes.length - 1].end).toBe(600);
+  });
+  it("states the ceiling in the AI prompt", () => {
+    const prompt = buildPlanPrompt({ title: "T", year: null, duration: 555, target: 260, points, segments: [] });
+    expect(prompt).toContain("Target episode length: 260 seconds");
+    expect(prompt).toContain("Maximum episode length: 273 seconds");
   });
   it("keeps a short source as one episode", () => {
     expect(heuristicPlan(cutPoints([], [], 90), 90, 120).episodes).toHaveLength(1);

@@ -6,9 +6,40 @@ Architecture, roadmap and migration plan: [ARCHITECTURE.md](./ARCHITECTURE.md).
 |---|---|---|
 | 1 | Dashboard, discovery, Internet Archive / NASA / Wikimedia adapters, media library, download manager, copyright registry, original storage, job queue | **Deployed to production 2026-12-14** (PR #100) |
 | 2 | Analysis (scene detection, transcripts, AI episode plans), micro-series, versioned EDLs, FFmpeg render with branding and captions, production approval | **Deployed to production 2026-12-14** (PR #101) |
-| 3 | Publish approved episodes as `videos`, programming / scheduling, Transit TV hand-off | **Deployed to production 2026-12-14** (PR #103; screen management deferred; not yet exercised end to end on production) |
+| 3 | Publish approved episodes as `videos`, programming / scheduling, Transit TV hand-off | **Deployed to production 2026-12-14** (PR #103; screen management deferred). **Pilot exercised on production 2026-12-14** (see [Production pilot](#production-pilot-2026-12-14)) |
 | 4 | Source expansion (LoC, NARA, NASA SVS, Blender), manual purchased-media import | Not started |
 | 5 | Automation (scheduled discovery, budgets enforcement, batch pipelines) | Not started |
+
+---
+
+## Production deployment
+
+Workers run on two DigitalOcean droplets (`itvn-api` and `itvn-streaming`), both managed by pm2 and updated by the GitHub Actions deploys (`deploy.yml` and `deploy-streaming.yml`).
+
+| Host | pm2 process | Command | Role |
+|---|---|---|---|
+| `itvn-streaming` | `apex-factory-acq` | `pnpm --filter @apex/api worker:factory` | acquisition: downloads, thumbnails, originals to Spaces |
+| `itvn-streaming` | `apex-factory-prod` | `nice -n 10 pnpm --filter @apex/api worker:factory-production` | analysis, render, publish (CPU bound; ffmpeg lives here) |
+| `itvn-api` | `apex-api` / `apex-worker` | existing | API, job enqueueing, signed links; no factory workers |
+
+Both factory processes were started by hand on 2026-12-14 (`pm2 save`); since then `deploy-streaming.yml` restarts them on every streaming deploy, or starts them if missing. `apex-factory-prod` is left running when a factory job is in flight (ffmpeg working under the work dir, or a non-`.part` file there changed in the last 30 minutes) and picks the update up on the next idle deploy, the same rule as `apex-transcode`.
+
+Environment on `itvn-streaming` (`/root/apex/.env`):
+
+| Variable | Value |
+|---|---|
+| `FACTORY_WORKER` | `true` |
+| `FACTORY_PRODUCTION_WORKER` | `true` |
+| `FACTORY_STORAGE_DRIVER` | `spaces` |
+| `FACTORY_SPACES_BUCKET` | `itvn-factory` (new private bucket) |
+| `FACTORY_WORK_DIR` | `/var/lib/apex-factory/work` |
+| `FACTORY_FONT_FILE` | `/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf` |
+| `FACTORY_RENDER_CONCURRENCY` | `1` |
+| `FACTORY_DOWNLOAD_CONCURRENCY` | `2` |
+
+Environment on `itvn-api`: `FACTORY_STORAGE_DRIVER=spaces`, `FACTORY_SPACES_BUCKET=itvn-factory` (so the API resolves originals and renders from the same bucket).
+
+Not set on production yet: `WHISPER_MODEL` (and whisper.cpp itself), so transcription is skipped and episodes have no captions; `ANTHROPIC_API_KEY` for the factory, so episode plans come from the heuristic planner only.
 
 ---
 
@@ -260,7 +291,7 @@ Every write is audit-logged (`audit_log.action = factory.*`).
 
 ## Phase 3 report
 
-Acceptance: *an administrator can generate a complete Transit TV programming schedule from approved micro-episodes and distribute it to the appropriate playback system.* Met on the local stack: approved episodes were published through the real transcode pipeline, a schedule was generated from them for a linear channel, and the playout engine picked the generated item and fetched its mezzanine file. Deployed to production 2026-12-14; the same flow has not yet been exercised there.
+Acceptance: *an administrator can generate a complete Transit TV programming schedule from approved micro-episodes and distribute it to the appropriate playback system.* Met on the local stack: approved episodes were published through the real transcode pipeline, a schedule was generated from them for a linear channel, and the playout engine picked the generated item and fetched its mezzanine file. Deployed to production 2026-12-14 and exercised there the same day; see [Production pilot](#production-pilot-2026-12-14).
 
 ### How distribution works
 
@@ -335,6 +366,19 @@ There are two playback systems, and both are existing ones; Phase 3 feeds them r
 - UI: Programming, Transit Schedule and the Publish panel loaded with live data in the browser; preview showed totals and items in the channel's time zone. A misleading "nothing eligible" warning for short gaps (before a manual show or at the window end) was found this way and fixed.
 - Security: semgrep on all changed files: no high-severity findings; path-join warnings only (ids are server-made UUIDs; the publish worker now rejects non-UUID ids). gitleaks: no secrets in the changes (one pre-existing false positive in `AdDecisionEngine.ts`, a SQL column list).
 
+### Production pilot (2026-12-14)
+
+Run end to end on production with the workers above, under the limits noted (no whisper, no Anthropic key).
+
+- One asset was acquired from a source adapter into `itvn-factory`, analysed on `apex-factory-prod` (scene detection; transcription skipped with the "no model" reason), and planned by the heuristic planner into a 2-episode micro-series.
+- Both episodes rendered with the Transit branding template (intro/outro text via `FACTORY_FONT_FILE`, no captions to burn), were approved, and published through the real transcode worker to `ready` videos.
+- A schedule was generated and committed for a linear channel via run `d7205dcc` for 2026-12-21; the rows are in `schedule` and will air through playout on that date. Playout of the generated rows has not yet been watched on air.
+
+Gaps found during the pilot:
+
+1. **Scheduler silently skips an over-long episode.** `nextFit` in `services/factory/programming.ts` drops any candidate whose `durationSeconds` exceeds the clock's program segment budget (`c.durationSeconds > budgetSeconds`) without reporting it. An episode longer than the program segment (4 min 20 s on the default clock) never airs and the dry run gives no warning; the slot is filled from the next candidate or left as a gap. The scheduler should record a per-episode warning ("episode X at Ys does not fit the Zs program segment") in the run's warnings.
+2. **Heuristic planner overshoots the target runtime.** With no Anthropic key the heuristic planner produced a 330 s episode against a 260 s target, which is exactly the case gap 1 then hides. The heuristic should trim or split to the target with the same tolerance the AI planner is asked for.
+
 ### Known limitations
 
 - **Screen management (spec §20) is deferred** to Phase 4 (`screen_devices`, `screen_groups`, playback events). Distribution today is to the Transit TV app and linear channels.
@@ -362,5 +406,7 @@ Consequence for the pilot: run `d7205dcc` was generated while collections defaul
 
 1. ~~Run migration 048~~ (applied on production 2026-12-14 via PR #103). Set `DO_SPACES_UPLOADS_BUCKET` (and optionally `FACTORY_DEFAULT_TERRITORY`) on the API and worker hosts; without it, publish jobs fail and the video is marked `failed`.
 2. Upload a network ID and transition clip, set them on the default clock, and grant `programming_director` to the scheduling staff.
-3. Pilot: publish one series into a collection, generate 24 h on a test linear channel (there is no staging environment, so use a channel that is not yet exposed to viewers) and watch it air through playout, including an ad break with a live campaign.
+3. ~~Pilot: publish one series into a collection, generate a schedule on a linear channel~~ (done 2026-12-14, run `d7205dcc` for 2026-12-21). Still to do: watch it air through playout on 2026-12-21, including an ad break with a live campaign.
+4. Fix the two pilot gaps above (scheduler warning for over-long episodes; heuristic planner runtime).
+5. Install whisper.cpp + a ggml model and set `WHISPER_MODEL`, and set the Anthropic key for the factory, on `itvn-streaming` so captions and AI planning run on production.
 

@@ -24,6 +24,7 @@ async function send<T>(path: string, init: RequestInit, token: string | null): P
     headers: {
       "Content-Type": "application/json",
       "X-Client": "native",
+      "X-App": "transit",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init.headers ?? {}),
     },
