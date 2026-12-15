@@ -85,10 +85,11 @@ jobs:
             # it gets the same "leave it while busy" treatment as transcode.
             # Its ffmpeg children run at nice 10 (set by the worker), the
             # process itself at normal priority, for the same lock reason.
-            # Busy = ffmpeg is working under the factory work dir, or a
+            # Busy = ffmpeg is working under the factory work dir, whisper-cli is
+            # transcribing (it can run 30+ minutes without touching a file), or a
             # finished (non-.part) file there changed in the last 30 minutes.
             pm2_up apex-factory-acq bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker:factory"
-            if pgrep -a -x ffmpeg | grep -q apex-factory || [ -n "$(find /var/lib/apex-factory/work -type f ! -name '*.part' -mmin -30 2>/dev/null | head -1)" ]; then
+            if pgrep -a -x ffmpeg | grep -q apex-factory || pgrep -x whisper-cli >/dev/null || [ -n "$(find /var/lib/apex-factory/work -type f ! -name '*.part' -mmin -30 2>/dev/null | head -1)" ]; then
               echo "A factory job is being processed: leaving apex-factory-prod running."
             else
               if pm2 describe apex-factory-prod 2>/dev/null | grep -q "nice -n"; then pm2 delete apex-factory-prod; fi
