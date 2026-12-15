@@ -7,8 +7,7 @@ import { redisClient, bullConnection } from "../config/redis";
 import { pushNewEpisodes } from "../services/push";
 import { query } from "../config/database";
 import { buckets, cdnUrl } from "../config/storage";
-import { downloadToFile, uploadFile, readFileBytes } from "../utils/s3";
-import { isFrameExplicit } from "../services/moderation";
+import { downloadToFile, uploadFile } from "../utils/s3";
 import { sendEmail } from "../config/email";
 import { getIo, rooms } from "../sockets";
 import { logger } from "../config/logger";
@@ -203,26 +202,10 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
       "-i", original, "-vframes", "1", "-q:v", "3", thumb,
     ], attempt);
 
-    // 5. Content check on three frames (nsfwjs, local). Only explicit frames
-    // count, and it takes two of three to flag a video. A flagged video still
-    // finishes processing but stays hidden until an admin approves it, so a
-    // false alarm costs a click instead of a re-upload.
-    let flagged = 0;
-    for (const at of [0.1, 0.4, 0.7]) {
-      const frame = join(dir, `check-${at}.jpg`);
-      try {
-        await run("ffmpeg", [
-          "-ss", String(Math.max(1, Math.floor(duration * at))),
-          "-i", original, "-vframes", "1", "-q:v", "3", frame,
-        ], attempt);
-        if (await isFrameExplicit(await readFileBytes(frame))) flagged++;
-      } catch {
-        /* a frame we can't grab or read doesn't count either way */
-      }
-    }
-    // Content sent in through "Get on Influence TV" waits for the network too.
+    // 5. No automatic frame check: it kept hiding ordinary podcast clips.
+    // Only content sent in through "Get on Influence TV" waits for review.
     const held = await query<{ held_for_review: boolean }>("SELECT held_for_review FROM videos WHERE id = $1", [videoId]);
-    const needsReview = flagged >= 2 || Boolean(held.rows[0]?.held_for_review);
+    const needsReview = Boolean(held.rows[0]?.held_for_review);
 
     // A newer attempt took this video over (lock lost while encoding): stop
     // before touching S3 or the database, so only one attempt publishes.
