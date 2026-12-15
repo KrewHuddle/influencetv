@@ -422,6 +422,37 @@ The Transit TV app lists shows by `shows.transit_category`, so a show without on
 
 Tests: `__tests__/factoryTransitOnly.test.ts` (schemas, `resolveDestinations`, `assertTransitCategory`, publish refusal against a fake transaction client) and `factoryDistribution.test.ts` updated.
 
+### Bulk approve/render and the batch pipeline (2026-12-15, migration 052)
+
+Running one film by hand takes a dozen clicks per episode. Two additions:
+
+**Bulk routes on a series** (same rules as the single-episode routes; a skipped episode says why):
+
+- `POST /api/factory/series/:id/render-all` (video_editor / production_manager): queues a render for every episode that has an edit and no render queued, running or completed against it. Stops at a rights block or missing branding, since those fail every episode the same way.
+- `POST /api/factory/series/:id/episodes/approve-all` `{ note?, approveSeries = true }` (production_manager): checks `assertPublishable` once, approves every `rendered` episode whose latest render matches its edit, then marks the series approved when nothing is left open. Answers `{ done, skipped, seriesApproved }`.
+- Admin → Production → series: **Render all (n)** and **Approve all rendered (n)** next to "Mark series approved".
+
+The route logic that these share with the single routes moved out of `routes/factoryProduction.ts` into `services/factory/production.ts` (`loadAnalysis`, `createPlan`, `createSeriesFromPlan`, `queueRender`, `approveEpisode`, `renderAll`, `approveAll`, `approveSeriesIfComplete`); the routes are thin wrappers that add the audit rows.
+
+**Batch pipeline** (`services/factory/pipeline.ts`, `routes/factoryPipeline.ts`, table `factory_pipeline_runs`, queue `factory-pipeline` worked by `apex-factory-prod`):
+
+```
+POST /api/factory/pipeline/runs  { assetIds: [...≤50], options: { targetEpisodeSeconds=240, planner=auto|heuristic|anthropic,
+                                   transcribe=false, sceneThreshold=10, collectionId, brandingTemplateId, territory=US, rating, reviewBeforeApproval=false } }
+GET  /api/factory/pipeline/runs[?status=]      GET /api/factory/pipeline/runs/:id (with step log)
+POST /api/factory/pipeline/runs/:id/cancel     POST /api/factory/pipeline/runs/:id/resume
+```
+
+A run walks `acquire → analyze → plan → series → render → approve → publish → done`, one tick per step on the `factory-pipeline` queue; a step waiting on another worker (download, analysis, renders) reschedules itself (60 s / 30 s / 60 s). One live run per asset (partial unique index). `collectionId` is required unless `reviewBeforeApproval` is set, which stops the run after rendering so a human reviews the episodes.
+
+Rights: **the pipeline never approves rights.** Analysis, planning and series creation need no approval; before rendering (and again before approving and publishing) it checks the record and, when it is not approved, parks in `waiting_rights` with no tick scheduled. `POST /assets/:id/copyright/status` to an approved status calls `resumeRunsForAsset`, which wakes the parked runs. Rejected or expired rights fail the run at any step. Every approval the run makes is recorded with `reviewed_by = created_by` (the production manager who started it) and note "Approved by the batch pipeline"; the audit log gets `factory.pipeline.*` rows.
+
+Admin → **Batch Pipeline**: pick acquired assets with approved rights (an asset still downloading is fine), choose the collection and options, start; each run shows a step bar, counts (rendered / approved / live / transcoding), the rights status, its log, and Cancel / "Check again now". A collection without a Transit category is flagged before you start (publish would refuse it).
+
+Tests: `__tests__/factoryPipeline.test.ts` drives `advance()` through every step against fake deps (waiting on a download, reusing a completed analysis, parking on rights without calling render/approve, failing on rejected rights at any step, render polling and failures, `reviewBeforeApproval`, publish errors) and checks the request schemas.
+
+Not yet verified on production: the worker needs this deploy (`apex-factory-prod` restarts on the streaming droplet) before `POST /pipeline/runs` does anything beyond inserting the row; the first real run should be watched end to end.
+
 ### Remaining work before Phase 4
 
 1. ~~Run migration 048~~ (applied on production 2026-12-14 via PR #103). Set `DO_SPACES_UPLOADS_BUCKET` (and optionally `FACTORY_DEFAULT_TERRITORY`) on the API and worker hosts; without it, publish jobs fail and the video is marked `failed`.

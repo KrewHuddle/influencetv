@@ -185,3 +185,14 @@ export const factoryPublishQueue = new Queue<FactoryPublishJob, void, string>(
 export async function enqueuePublish(job: FactoryPublishJob, attempt = 0): Promise<void> {
   await factoryPublishQueue.add("publish", job, { jobId: `${job.videoId}-${job.renderJobId}-${attempt}` });
 }
+
+// ─── Media Factory: batch pipeline runs (one tick advances a run one step) ───
+export const FACTORY_PIPELINE_QUEUE = "factory-pipeline";
+export interface FactoryPipelineJob { runId: string }
+export const factoryPipelineQueue = new Queue<FactoryPipelineJob, void, string>(
+  FACTORY_PIPELINE_QUEUE, { connection: bullConnection, defaultJobOptions: { attempts: 1, removeOnComplete: 1000, removeOnFail: 1000 } }
+);
+/** `tick` is the run's tick counter, so a tick scheduled twice runs once. */
+export async function enqueuePipelineTick(runId: string, tick: number, delayMs = 0): Promise<void> {
+  await factoryPipelineQueue.add("tick", { runId }, { jobId: `${runId}-${tick}`, delay: delayMs });
+}

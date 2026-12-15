@@ -21,6 +21,7 @@ const SECTIONS = [
       { href: "/admin/factory/library", label: "Media Library" },
       { href: "/admin/factory/production", label: "Production" },
       { href: "/admin/factory/renders", label: "Render Queue" },
+      { href: "/admin/factory/pipeline", label: "Batch Pipeline" },
       { href: "/admin/factory/programming", label: "Programming" },
       { href: "/admin/factory/schedule", label: "Transit Schedule" },
       { href: "/admin/factory/rights", label: "Copyright & Rights" },

@@ -55,6 +55,7 @@ import orderRoutes from "./routes/orders";
 import factoryRoutes from "./routes/factory";
 import factoryProductionRoutes from "./routes/factoryProduction";
 import factoryProgrammingRoutes from "./routes/factoryProgramming";
+import factoryPipelineRoutes from "./routes/factoryPipeline";
 
 async function bootstrap(): Promise<void> {
   await assertDbConnection();
@@ -143,6 +144,7 @@ async function bootstrap(): Promise<void> {
   app.use("/api/factory", factoryRoutes);
   app.use("/api/factory", factoryProductionRoutes);
   app.use("/api/factory", factoryProgrammingRoutes);
+  app.use("/api/factory", factoryPipelineRoutes);
   // liveShops + schedule use full /api/* paths (live-shops, channels/:id/schedule,
   // channels/:id/now-playing, flash-sales). Mounted AFTER /api/channels so the
   // list/guide/slug routes win; the :id/* sub-paths fall through to here.
