@@ -13,7 +13,7 @@ export default function AppPage() {
       <img src="/icon.png" alt="" className="mx-auto h-24 w-24 rounded-[22px]" />
       <h1 className="mt-6 font-display text-4xl font-extrabold">Transit TV in your pocket</h1>
       <p className="mt-3 text-tt-muted">
-        Swipe through short shows, pick up where you left off, and unlock episodes free with a short ad. Your coins and Transit Pass
+        Swipe through short shows, pick up where you left off, and earn free coins by watching short ads. Your coins and Transit Pass
         work on the web and in the app.
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-3">

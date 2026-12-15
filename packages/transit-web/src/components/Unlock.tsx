@@ -10,7 +10,7 @@ import { Button, Coin } from "./ui";
 
 /**
  * A locked episode on the web: its price in coins, buying coins or the
- * Transit Pass (Stripe), or the app for a free ad unlock.
+ * Transit Pass (Stripe), or the app for free coins from ads.
  */
 export function Unlock({ videoId, episode, price, onUnlocked }: { videoId: string; episode: number; price: number; onUnlocked: () => void }) {
   const path = usePathname();
@@ -60,7 +60,7 @@ export function Unlock({ videoId, episode, price, onUnlocked }: { videoId: strin
         <>
           <p className="mt-3 text-sm text-tt-muted">Sign in to unlock with coins or the Transit Pass. Free accounts get coins every day.</p>
           <Button href={`/login?next=${encodeURIComponent(path)}`} className="mt-5 w-full">Sign in or create a free account</Button>
-          <Button href="/app" kind="quiet" className="mt-3 w-full">Unlock free with an ad in the app</Button>
+          <Button href="/app" kind="quiet" className="mt-3 w-full">Earn free coins with ads in the app</Button>
         </>
       ) : step === "choose" ? (
         <>
@@ -90,7 +90,7 @@ export function Unlock({ videoId, episode, price, onUnlocked }: { videoId: strin
             </div>
           ) : null}
           <Link href="/app" className="mt-4 block text-center text-sm font-semibold text-tt-amber hover:underline">
-            Or unlock free with a short ad in the app
+            Or earn free coins with short ads in the app
           </Link>
         </>
       ) : (

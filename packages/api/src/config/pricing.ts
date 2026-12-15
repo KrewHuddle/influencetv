@@ -140,10 +140,15 @@ export const TRANSIT = {
   /** New dramas: this many free episodes and this price per episode after. */
   defaultFreeEpisodes: 6,
   defaultCoinPrice: 40,
-  /** Episodes a viewer can unlock by watching an ad, per day. */
+  /** Episodes a viewer can unlock with one ad, per day. Only builds before 1.0.1 offer this. */
   adUnlocksPerDay: 5,
-  /** Coins for opening the app once a day while signed in. */
-  dailyBonusCoins: 10,
+  /** Coins for each rewarded ad watched, and how many ads pay per day. */
+  adRewardCoins: 10,
+  adRewardsPerDay: 20,
+  /** Daily check-in: coins for day 1 to 7 of a streak. Missing a day starts over at day 1. */
+  checkInCoins: [5, 5, 10, 10, 15, 15, 30],
+  /** First day's check-in, kept for builds before 1.0.1. */
+  dailyBonusCoins: 5,
 } as const;
 
 export const coinPackById = (id: string) => TRANSIT.coinPacks.find((p) => p.id === id);

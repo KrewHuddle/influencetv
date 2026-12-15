@@ -142,7 +142,7 @@ export default function Show() {
           {show.free_episodes !== null ? (
             <View style={styles.note}>
               <Coin size={14} />
-              <Text style={text.caption}>Locked episodes: {show.coin_price} coins, a short ad, or free with the Transit Pass.</Text>
+              <Text style={text.caption}>Locked episodes: {show.coin_price} coins (earn them free with short ads), or free with the Transit Pass.</Text>
             </View>
           ) : null}
         </View>

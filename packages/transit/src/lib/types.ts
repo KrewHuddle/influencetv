@@ -92,6 +92,9 @@ export interface TransitConfig {
   pass: Record<"weekly" | "monthly" | "yearly", { name: string; cents: number; storeProductId: string }>;
   adUnlocksPerDay: number;
   dailyBonusCoins: number;
+  adRewardCoins?: number;
+  adRewardsPerDay?: number;
+  checkInCoins?: number[];
   webCheckout: boolean;
 }
 
@@ -100,6 +103,11 @@ export interface Wallet {
   bonusAvailable: boolean;
   pass: { plan: string; source: string; current_period_end: string; cancel_at_period_end: boolean } | null;
   adUnlocksLeft: number;
+  /** Rewarded ads that still pay coins today, and what each pays. */
+  adRewardsLeft?: number;
+  adRewardCoins?: number;
+  /** The 7-day check-in. */
+  checkIn?: { coins: number[]; daysDone: number; claimedToday: boolean; nextDay: number | null };
 }
 
 export const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;

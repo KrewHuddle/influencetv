@@ -121,9 +121,26 @@ withDb("Transit TV wallet and unlocks", () => {
     expect((await t.lockedFor(other, eps)).has(eps[1])).toBe(true);
   });
 
-  it("gives the daily bonus once a day", async () => {
-    expect(await t.claimDailyBonus(viewer)).toBe(10);
+  it("gives the daily check-in once a day, and grows it over a streak", async () => {
+    expect(await t.claimDailyBonus(viewer)).toBe(5);
     expect(await t.claimDailyBonus(viewer)).toBe(0);
+    expect((await t.walletSummary(viewer)).checkIn).toMatchObject({ daysDone: 1, claimedToday: true });
+    // Pretend day 3 was claimed yesterday: today is day 4.
+    await db.query("UPDATE coin_wallets SET last_bonus_on = CURRENT_DATE - 1, bonus_streak = 3 WHERE user_id = $1", [viewer]);
+    expect((await t.walletSummary(viewer)).checkIn).toMatchObject({ nextDay: 4, claimedToday: false });
+    expect(await t.claimDailyBonus(viewer)).toBe(10);
+    // A missed day starts over.
+    await db.query("UPDATE coin_wallets SET last_bonus_on = CURRENT_DATE - 2, bonus_streak = 5 WHERE user_id = $1", [viewer]);
+    expect(await t.claimDailyBonus(viewer)).toBe(5);
+  });
+
+  it("pays coins for a confirmed ad, once per ad", async () => {
+    await expect(t.claimAdReward(viewer)).rejects.toMatchObject({ code: "NO_AD_REWARD" });
+    const before = (await t.walletSummary(viewer)).coins;
+    await db.query("INSERT INTO ad_rewards (transaction_id, user_id) VALUES ('ad-coins-1', $1)", [viewer]);
+    expect(await t.claimAdReward(viewer)).toEqual({ given: 10, coins: before + 10 });
+    await expect(t.claimAdReward(viewer)).rejects.toMatchObject({ code: "NO_AD_REWARD" });
+    expect((await t.walletSummary(viewer)).adRewardsLeft).toBe(19);
   });
 
   it("needs a confirmed ad before an ad unlock, and uses it up", async () => {

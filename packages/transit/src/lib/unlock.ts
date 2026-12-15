@@ -11,15 +11,19 @@ export const unlockWithCoins = (videoId: string) => api.post<UnlockResult>("/api
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Watch a rewarded ad, then unlock once Google has told the server it was watched. */
-export async function unlockWithAd(userId: string, videoId: string): Promise<UnlockResult> {
-  await watchRewardedAd(userId, videoId);
-  // Google's confirmation reaches the server a moment after the ad closes.
+export interface AdReward {
+  given: number;
+  coins: number;
+}
+
+/** Watch a rewarded ad for coins. Resolves once Google has told the server it was watched. */
+export async function earnCoinsWithAd(userId: string): Promise<AdReward> {
+  await watchRewardedAd(userId, "coins");
   for (let i = 0; ; i++) {
     try {
-      return await api.post<UnlockResult>("/api/transit/me/unlock", { videoId, method: "ad" });
+      return await api.post<AdReward>("/api/transit/me/ad-reward");
     } catch (e) {
-      if (e instanceof ApiError && e.code === "NO_AD_REWARD" && i < 6) {
+      if (e instanceof ApiError && e.code === "NO_AD_REWARD" && i < 8) {
         await wait(1500);
         continue;
       }

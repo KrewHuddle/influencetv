@@ -5,6 +5,7 @@ import * as WebBrowser from "expo-web-browser";
 import Constants from "expo-constants";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, Coin, text } from "@/components/ui";
+import { Rewards } from "@/components/Rewards";
 import { ApiError, api } from "@/lib/api";
 import { INFLUENCE_SITE_URL, SITE_URL } from "@/lib/config";
 import { C, F, PAD, R } from "@/lib/theme";
@@ -123,7 +124,8 @@ interface LedgerRow {
 const REASON: Record<string, string> = {
   purchase: "Bought coins",
   unlock: "Unlocked",
-  daily_bonus: "Daily bonus",
+  daily_bonus: "Daily check-in",
+  ad_reward: "Watched an ad",
   grant: "Gift from Transit TV",
   refund: "Refund",
 };
@@ -131,9 +133,8 @@ const REASON: Record<string, string> = {
 function SignedIn({ user }: { user: User }) {
   const signOut = useAuth((s) => s.signOut);
   const refreshToken = useAuth((s) => s.refreshToken);
-  const { wallet, config, refresh } = useWallet();
+  const { wallet, refresh } = useWallet();
   const [history, setHistory] = useState<LedgerRow[]>([]);
-  const [claiming, setClaiming] = useState(false);
   const [closing, setClosing] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -144,18 +145,6 @@ function SignedIn({ user }: { user: User }) {
       void api.get<LedgerRow[]>("/api/transit/me/history").then(setHistory).catch(() => undefined);
     }, [refresh])
   );
-
-  const claim = async () => {
-    setClaiming(true);
-    try {
-      const r = await api.post<{ given: number }>("/api/transit/me/daily-bonus");
-      await refresh();
-      void api.get<LedgerRow[]>("/api/transit/me/history").then(setHistory);
-      if (r.given) Alert.alert("Daily bonus", `+${r.given} coins. Come back tomorrow for more.`);
-    } finally {
-      setClaiming(false);
-    }
-  };
 
   const logout = async () => {
     try {
@@ -197,11 +186,6 @@ function SignedIn({ user }: { user: User }) {
           </View>
           <Button label="Get coins" onPress={() => router.push("/wallet")} style={{ minHeight: 40, paddingHorizontal: 16 }} />
         </View>
-        {wallet?.bonusAvailable ? (
-          <Button kind="quiet" label={`Claim today's ${config?.dailyBonusCoins ?? 10} free coins`} icon="gift" onPress={claim} busy={claiming} />
-        ) : (
-          <Text style={text.caption}>Today's bonus is claimed. More tomorrow.</Text>
-        )}
         <View style={styles.divider} />
         <Text style={text.heading}>Transit Pass</Text>
         {pass ? (
@@ -212,6 +196,8 @@ function SignedIn({ user }: { user: User }) {
           <Text style={text.muted}>Every episode, no ads. From the Coins & Pass screen.</Text>
         )}
       </View>
+
+      <Rewards userId={user.id} onChange={() => void api.get<LedgerRow[]>("/api/transit/me/history").then(setHistory).catch(() => undefined)} />
 
       {history.length ? (
         <View style={styles.card}>

@@ -99,7 +99,7 @@ async function lockWallet(c: PoolClient, userId: string): Promise<{ balance: num
 export interface CreditInput {
   userId: string;
   delta: number;
-  reason: "purchase" | "daily_bonus" | "grant" | "refund";
+  reason: "purchase" | "daily_bonus" | "grant" | "refund" | "ad_reward";
   source?: "stripe" | "apple" | "google" | "admin" | null;
   amountCents?: number | null;
   /** Unique per purchase: a second credit with the same ref is ignored. */
@@ -126,23 +126,67 @@ export async function creditCoins(input: CreditInput): Promise<boolean> {
   });
 }
 
-/** Today's coins for opening the app. Returns the coins given (0 if already claimed). */
+/** Today's check-in coins. Returns the coins given (0 if already claimed) and the streak day. */
 export async function claimDailyBonus(userId: string): Promise<number> {
   return transaction(async (c) => {
+    const { rows } = await c.query<{ today: string; yesterday: string }>(
+      "SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS today, to_char(CURRENT_DATE - 1, 'YYYY-MM-DD') AS yesterday"
+    );
+    const { today, yesterday } = rows[0];
     const w = await lockWallet(c, userId);
-    const today = (await c.query<{ d: string }>("SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS d")).rows[0].d;
     if (w.last_bonus_on === today) return 0;
-    const coins = TRANSIT.dailyBonusCoins;
+    const streak = (await c.query<{ bonus_streak: number }>("SELECT bonus_streak FROM coin_wallets WHERE user_id = $1", [userId])).rows[0].bonus_streak;
+    const day = w.last_bonus_on === yesterday ? (streak % TRANSIT.checkInCoins.length) + 1 : 1;
+    const coins = TRANSIT.checkInCoins[day - 1];
     await c.query(
-      `INSERT INTO coin_ledger (user_id, delta, reason, ref) VALUES ($1, $2, 'daily_bonus', $3)
+      `INSERT INTO coin_ledger (user_id, delta, reason, ref, note) VALUES ($1, $2, 'daily_bonus', $3, $4)
        ON CONFLICT (ref) DO NOTHING`,
-      [userId, coins, `bonus:${userId}:${today}`]
+      [userId, coins, `bonus:${userId}:${today}`, `Check-in day ${day}`]
     );
     await c.query(
-      "UPDATE coin_wallets SET balance = balance + $2, last_bonus_on = CURRENT_DATE, updated_at = NOW() WHERE user_id = $1",
-      [userId, coins]
+      `UPDATE coin_wallets SET balance = balance + $2, last_bonus_on = CURRENT_DATE, bonus_streak = $3, updated_at = NOW()
+        WHERE user_id = $1`,
+      [userId, coins, day]
     );
     return coins;
+  });
+}
+
+export async function adRewardsToday(userId: string): Promise<number> {
+  const { rows } = await query<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM coin_ledger
+      WHERE user_id = $1 AND reason = 'ad_reward' AND created_at >= date_trunc('day', NOW())`,
+    [userId]
+  );
+  return rows[0].n;
+}
+
+/**
+ * Coins for a rewarded ad the ad network confirmed in the last hour (see
+ * services/admobSsv). Capped per day. Returns the new balance.
+ */
+export async function claimAdReward(userId: string): Promise<{ given: number; coins: number }> {
+  if ((await adRewardsToday(userId)) >= TRANSIT.adRewardsPerDay) {
+    throw badRequest(`That's today's ${TRANSIT.adRewardsPerDay} ads. Come back tomorrow for more coins.`, "AD_LIMIT");
+  }
+  return transaction(async (c) => {
+    const reward = await c.query<{ transaction_id: string }>(
+      `SELECT transaction_id FROM ad_rewards
+        WHERE user_id = $1 AND used_at IS NULL AND video_id IS NULL AND created_at > NOW() - interval '1 hour'
+        ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`,
+      [userId]
+    );
+    if (!reward.rows[0]) throw badRequest("We didn't get word that the ad finished. Try again in a moment.", "NO_AD_REWARD");
+    const tx = reward.rows[0].transaction_id;
+    await c.query("UPDATE ad_rewards SET used_at = NOW() WHERE transaction_id = $1", [tx]);
+    const w = await lockWallet(c, userId);
+    const given = TRANSIT.adRewardCoins;
+    await c.query(
+      `INSERT INTO coin_ledger (user_id, delta, reason, ref, note) VALUES ($1, $2, 'ad_reward', $3, 'Watched an ad')`,
+      [userId, given, `ad:${tx}`]
+    );
+    await c.query("UPDATE coin_wallets SET balance = $2, updated_at = NOW() WHERE user_id = $1", [userId, w.balance + given]);
+    return { given, coins: w.balance + given };
   });
 }
 
@@ -156,20 +200,38 @@ export async function adUnlocksToday(userId: string): Promise<number> {
 }
 
 export async function walletSummary(userId: string) {
-  const [w, pass, used] = await Promise.all([
-    query<{ balance: number; last_bonus_on: string | null }>(
-      "SELECT balance, to_char(last_bonus_on, 'YYYY-MM-DD') AS last_bonus_on FROM coin_wallets WHERE user_id = $1",
+  const [w, pass, used, ads] = await Promise.all([
+    query<{ balance: number; last_bonus_on: string | null; bonus_streak: number; today: string; yesterday: string }>(
+      `SELECT balance, to_char(last_bonus_on, 'YYYY-MM-DD') AS last_bonus_on, bonus_streak,
+              to_char(CURRENT_DATE, 'YYYY-MM-DD') AS today, to_char(CURRENT_DATE - 1, 'YYYY-MM-DD') AS yesterday
+         FROM coin_wallets WHERE user_id = $1`,
       [userId]
     ),
     activePass(userId),
     adUnlocksToday(userId),
+    adRewardsToday(userId),
   ]);
-  const today = new Date().toISOString().slice(0, 10);
+  const row = w.rows[0];
+  const today = row?.today ?? new Date().toISOString().slice(0, 10);
+  const claimedToday = row?.last_bonus_on === today;
+  const onStreak = claimedToday || row?.last_bonus_on === row?.yesterday;
+  const streak = onStreak ? row?.bonus_streak ?? 0 : 0;
+  const days = TRANSIT.checkInCoins.length;
   return {
-    coins: w.rows[0]?.balance ?? 0,
-    bonusAvailable: w.rows[0]?.last_bonus_on !== today,
+    coins: row?.balance ?? 0,
+    bonusAvailable: !claimedToday,
     pass,
     adUnlocksLeft: Math.max(0, TRANSIT.adUnlocksPerDay - used),
+    /** Rewarded ads that still pay coins today, and what each pays. */
+    adRewardsLeft: Math.max(0, TRANSIT.adRewardsPerDay - ads),
+    adRewardCoins: TRANSIT.adRewardCoins,
+    /** The 7-day check-in: days done in the current run, and today's day if not claimed yet. */
+    checkIn: {
+      coins: TRANSIT.checkInCoins,
+      daysDone: claimedToday ? ((streak - 1) % days) + 1 : streak % days,
+      claimedToday,
+      nextDay: claimedToday ? null : (streak % days) + 1,
+    },
   };
 }
 

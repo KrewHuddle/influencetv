@@ -138,7 +138,7 @@ export default function Play() {
                   <View style={styles.lockedBox}>
                     <Ionicons name="lock-closed" size={36} color={C.ink} />
                     <Text style={[text.title, { marginTop: 10 }]}>Episode {item.episode_index}</Text>
-                    <Text style={[text.muted, { marginTop: 4 }]}>{item.coin_price} coins, a short ad, or free with the Transit Pass</Text>
+                    <Text style={[text.muted, { marginTop: 4 }]}>{item.coin_price} coins (earn them free with short ads), or free with the Transit Pass</Text>
                     <Button label="Unlock" icon="lock-open" onPress={() => setPaywall(item)} style={{ marginTop: 16, alignSelf: "stretch" }} />
                   </View>
                 ) : (

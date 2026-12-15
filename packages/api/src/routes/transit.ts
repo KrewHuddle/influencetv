@@ -14,6 +14,7 @@ import { publicChannel } from "../services/channelStatus";
 import { priceIdFor } from "../services/stripeCatalog";
 import {
   EPISODE_ORDER,
+  claimAdReward,
   claimDailyBonus,
   creditCoins,
   hideLocked,
@@ -57,6 +58,9 @@ router.get(
       pass: TRANSIT.pass,
       adUnlocksPerDay: TRANSIT.adUnlocksPerDay,
       dailyBonusCoins: TRANSIT.dailyBonusCoins,
+      adRewardCoins: TRANSIT.adRewardCoins,
+      adRewardsPerDay: TRANSIT.adRewardsPerDay,
+      checkInCoins: TRANSIT.checkInCoins,
       webCheckout: stripeEnabled,
     });
   })
@@ -359,6 +363,15 @@ me.post(
   asyncHandler(async (req: AuthedRequest, res) => {
     const given = await claimDailyBonus(req.user!.id);
     ok(res, { given, ...(await walletSummary(req.user!.id)) });
+  })
+);
+
+// POST /api/transit/me/ad-reward — coins for a rewarded ad Google confirmed.
+me.post(
+  "/ad-reward",
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const r = await claimAdReward(req.user!.id);
+    ok(res, { given: r.given, ...(await walletSummary(req.user!.id)) });
   })
 );
 
