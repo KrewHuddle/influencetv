@@ -32,6 +32,7 @@ export interface Home {
   newReleases: ShowCard[];
   hiddenGems: ShowCard[];
   shelves: Array<{ id: Category; name: string; shows: ShowCard[] }>;
+  genreShelves?: Array<{ id: string; name: string; shows: ShowCard[] }>;
 }
 
 export interface Episode {

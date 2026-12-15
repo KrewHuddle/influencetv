@@ -113,6 +113,19 @@ export const TRANSIT = {
     { id: "cooking", name: "Quick kitchen" },
     { id: "faith", name: "Daily faith" },
   ] as Array<{ id: TransitCategory; name: string }>,
+  // Genres picked per show in the admin (Browse chips and genre rows).
+  genres: [
+    { id: "romance", name: "Romance" },
+    { id: "marriage-family", name: "Marriage & Family" },
+    { id: "second-chances", name: "Second Chances" },
+    { id: "revenge", name: "Revenge & Betrayal" },
+    { id: "rags-to-riches", name: "Rags to Riches" },
+    { id: "comedy", name: "Comedy" },
+    { id: "suspense", name: "Suspense" },
+    { id: "faith-journey", name: "Faith Journey" },
+    { id: "hustle", name: "Hustle & Grind" },
+    { id: "real-talk", name: "Real Talk" },
+  ] as Array<{ id: string; name: string }>,
   coinPacks: [
     { id: "coins_300", coins: 300, bonus: 0, cents: 299, storeProductId: "transittv.coins.300" },
     { id: "coins_600", coins: 600, bonus: 60, cents: 599, storeProductId: "transittv.coins.600" },

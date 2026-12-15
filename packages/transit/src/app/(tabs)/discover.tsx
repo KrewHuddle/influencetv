@@ -95,6 +95,15 @@ export default function Discover() {
           </Pressable>
         </View>
       ))}
+
+      {(home.genreShelves ?? []).map((g) => (
+        <View key={g.id}>
+          <Shelf title={g.name} data={g.shows} keyOf={(s) => s.id} render={(s) => <ShowPoster show={s} width={posterW} />} />
+          <Pressable onPress={() => router.push({ pathname: "/browse", params: { tag: g.name } })} style={styles.more}>
+            <Text style={styles.moreText}>More {g.name} ›</Text>
+          </Pressable>
+        </View>
+      ))}
     </ScrollView>
   );
 }

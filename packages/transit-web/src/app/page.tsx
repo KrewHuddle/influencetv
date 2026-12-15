@@ -22,6 +22,9 @@ export default async function HomePage() {
       {home.shelves.map((s) => (
         <Row key={s.id} title={s.name} shows={s.shows} more={`/browse?category=${s.id}`} />
       ))}
+      {(home.genreShelves ?? []).map((g) => (
+        <Row key={g.id} title={g.name} shows={g.shows} more={`/browse?tag=${encodeURIComponent(g.name)}`} />
+      ))}
     </>
   );
 }

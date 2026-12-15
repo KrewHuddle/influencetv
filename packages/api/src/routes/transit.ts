@@ -41,7 +41,7 @@ const IN_APP = `s.transit_category IS NOT NULL AND s.status = 'published'
   AND EXISTS (SELECT 1 FROM videos v WHERE v.show_id = s.id AND v.status = 'ready')`;
 
 const SHOW_CARD = `s.id, s.slug, s.title, s.description, s.transit_category AS category, s.poster_url, s.banner_url,
-  s.free_episodes, s.coin_price, s.featured_rank, s.tags, s.hidden_gem, s.updated_at,
+  s.free_episodes, s.coin_price, s.featured_rank, s.tags, s.genres, s.hidden_gem, s.updated_at,
   (SELECT COUNT(*)::int FROM videos v WHERE v.show_id = s.id AND v.status = 'ready') AS episode_count,
   COALESCE(s.poster_url, (SELECT v.thumbnail_url FROM videos v LEFT JOIN show_seasons se ON se.id = v.season_id
      WHERE v.show_id = s.id AND v.status = 'ready' ORDER BY ${EPISODE_ORDER} LIMIT 1)) AS image_url`;
@@ -52,6 +52,7 @@ router.get(
   asyncHandler(async (_req, res) => {
     ok(res, {
       categories: TRANSIT.categories,
+      genres: TRANSIT.genres,
       coinPacks: TRANSIT.coinPacks,
       pass: TRANSIT.pass,
       adUnlocksPerDay: TRANSIT.adUnlocksPerDay,
@@ -66,6 +67,14 @@ const TRENDING = `COALESCE((SELECT SUM(tv.views) FROM transit_show_views tv
   WHERE tv.show_id = s.id AND tv.day > CURRENT_DATE - 7), 0)::int`;
 // When the newest episode came out, for New.
 const LATEST = `(SELECT MAX(COALESCE(v.published_at, v.created_at)) FROM videos v WHERE v.show_id = s.id AND v.status = 'ready')`;
+
+const GENRE_IDS = new Set(TRANSIT.genres.map((g) => g.id));
+const genreByKey = (v: string) =>
+  TRANSIT.genres.find((g) => g.id === v.toLowerCase() || g.name.toLowerCase() === v.toLowerCase()) ?? null;
+// Tags that are not worth a Browse chip: the categories again, words too
+// vague to browse by, and the network's own internal markers.
+const HIDDEN_TAGS = new Set(["series", "quick", "daily", "morning", "podcast", "inspiring", ...TRANSIT.categories.map((c) => c.id)]);
+const showTag = (t: string) => !HIDDEN_TAGS.has(t.toLowerCase()) && !/^influence-/i.test(t) && !genreByKey(t);
 
 // GET /api/transit/home — the carousel, then Must-sees, Trending, New,
 // Hidden Gems, and one shelf per category.
@@ -90,6 +99,10 @@ router.get(
       shelves: TRANSIT.categories
         .map((c) => ({ ...c, shows: rows.filter((r) => r.category === c.id).slice(0, 20) }))
         .filter((sh) => sh.shows.length),
+      // One row per genre with at least two shows.
+      genreShelves: TRANSIT.genres
+        .map((g) => ({ ...g, shows: rows.filter((r) => (r as unknown as { genres: string[] }).genres?.includes(g.id)).slice(0, 20) }))
+        .filter((sh) => sh.shows.length >= 2),
     });
   })
 );
@@ -98,11 +111,29 @@ router.get(
 router.get(
   "/tags",
   asyncHandler(async (_req, res) => {
-    const { rows } = await query(
-      `SELECT t AS tag, COUNT(*)::int AS shows FROM shows s, unnest(s.tags) t
-        WHERE ${IN_APP} GROUP BY t ORDER BY shows DESC, t LIMIT 100`
-    );
-    ok(res, { categories: TRANSIT.categories, tags: rows });
+    const [tagRows, genreRows] = await Promise.all([
+      query<{ tag: string; shows: number }>(
+        `SELECT t AS tag, COUNT(*)::int AS shows FROM shows s, unnest(s.tags) t
+          WHERE ${IN_APP} GROUP BY t ORDER BY shows DESC, t LIMIT 200`
+      ),
+      query<{ genre: string; shows: number }>(
+        `SELECT g AS genre, COUNT(*)::int AS shows FROM shows s, unnest(s.genres) g
+          WHERE ${IN_APP} GROUP BY g`
+      ),
+    ]);
+    const counts = new Map(genreRows.rows.map((r) => [r.genre, r.shows]));
+    const genres = TRANSIT.genres.filter((g) => counts.get(g.id)).map((g) => ({ ...g, shows: counts.get(g.id)! }));
+    // Same tag typed two ways ("second chance", "Second Chance") shows once.
+    const merged = new Map<string, { tag: string; shows: number }>();
+    for (const r of tagRows.rows.filter((r) => showTag(r.tag))) {
+      const k = r.tag.toLowerCase().replace(/s$/, "");
+      const cur = merged.get(k);
+      if (cur) cur.shows += r.shows;
+      else merged.set(k, { ...r });
+    }
+    // Genres lead the chip list, so app builds that only know "tags" show them too.
+    const tags = [...genres.map((g) => ({ tag: g.name, shows: g.shows })), ...[...merged.values()].slice(0, 40)];
+    ok(res, { categories: TRANSIT.categories, genres, tags });
   })
 );
 
@@ -113,15 +144,23 @@ router.get(
     const per = 24;
     const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
     const category = typeof req.query.category === "string" && TRANSIT.categories.some((c) => c.id === req.query.category) ? req.query.category : null;
-    const tag = typeof req.query.tag === "string" && req.query.tag.trim() ? req.query.tag.trim().slice(0, 40) : null;
+    let tag = typeof req.query.tag === "string" && req.query.tag.trim() ? req.query.tag.trim().slice(0, 40) : null;
+    // ?genre=romance, or a genre chip sent as a tag by older app builds.
+    const genreParam = typeof req.query.genre === "string" ? genreByKey(req.query.genre) : null;
+    const genre = genreParam?.id ?? (tag && genreByKey(tag)?.id) ?? null;
+    if (genre && tag && genreByKey(tag)) tag = null;
     const sort = req.query.sort === "new" ? `${LATEST} DESC NULLS LAST` : `${TRENDING} DESC, s.featured_rank NULLS LAST, s.updated_at DESC`;
     const where = `${IN_APP} AND ($1::text IS NULL OR s.transit_category = $1)
-      AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM unnest(s.tags) t WHERE lower(t) = lower($2)))`;
+      AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM unnest(s.tags) t WHERE lower(t) = lower($2) OR lower(t) = lower($2) || 's' OR lower(t) || 's' = lower($2)))
+      AND ($4::text IS NULL OR $4 = ANY(s.genres))`;
     const [list, count] = await Promise.all([
-      query(`SELECT ${SHOW_CARD} FROM shows s WHERE ${where} ORDER BY ${sort} LIMIT ${per} OFFSET $3`, [category, tag, (page - 1) * per]),
-      query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM shows s WHERE ${where}`, [category, tag]),
+      query(`SELECT ${SHOW_CARD} FROM shows s WHERE ${where} ORDER BY ${sort} LIMIT ${per} OFFSET $3`, [category, tag, (page - 1) * per, genre]),
+      query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM shows s WHERE ${where}`, [category, tag, 0, genre]),
     ]);
-    ok(res, { shows: list.rows, page, pages: Math.max(1, Math.ceil(count.rows[0].n / per)), total: count.rows[0].n, category, tag });
+    ok(res, {
+      shows: list.rows, page, pages: Math.max(1, Math.ceil(count.rows[0].n / per)), total: count.rows[0].n,
+      category, tag: tag ?? (genre ? genreByKey(genre)!.name : null), genre,
+    });
   })
 );
 
@@ -137,9 +176,10 @@ router.get(
     const { rows } = await query(
       `SELECT ${SHOW_CARD} FROM shows s WHERE ${IN_APP}
           AND (s.title ILIKE '%' || $1 || '%' OR s.description ILIKE '%' || $1 || '%'
-               OR EXISTS (SELECT 1 FROM unnest(s.tags) t WHERE t ILIKE '%' || $1 || '%'))
+               OR EXISTS (SELECT 1 FROM unnest(s.tags) t WHERE t ILIKE '%' || $1 || '%')
+               OR s.genres && $2::text[])
         ORDER BY (s.title ILIKE $1 || '%') DESC, ${TRENDING} DESC LIMIT 40`,
-      [q.replace(/[%_\\]/g, "")]
+      [q.replace(/[%_\\]/g, ""), TRANSIT.genres.filter((g) => g.name.toLowerCase().includes(q.toLowerCase())).map((g) => g.id)]
     );
     ok(res, { q, shows: rows, trending: [] });
   })
@@ -498,7 +538,7 @@ admin.get(
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const { rows } = await query(
       `SELECT s.id, s.title, s.slug, s.status, s.poster_url, s.transit_category, s.free_episodes, s.coin_price,
-              s.featured_rank, s.tags, s.hidden_gem, c.name AS channel_name,
+              s.featured_rank, s.tags, s.genres, s.hidden_gem, c.name AS channel_name,
               (SELECT COUNT(*)::int FROM videos v WHERE v.show_id = s.id AND v.status = 'ready') AS episode_count,
               (SELECT COUNT(*)::int FROM videos v WHERE v.show_id = s.id AND v.status = 'ready' AND v.is_vertical IS NOT TRUE) AS not_vertical
          FROM shows s JOIN channels c ON c.id = s.channel_id
@@ -507,7 +547,7 @@ admin.get(
         LIMIT 500`,
       [q]
     );
-    ok(res, { shows: rows, categories: TRANSIT.categories, defaults: { freeEpisodes: TRANSIT.defaultFreeEpisodes, coinPrice: TRANSIT.defaultCoinPrice } });
+    ok(res, { shows: rows, categories: TRANSIT.categories, genres: TRANSIT.genres, defaults: { freeEpisodes: TRANSIT.defaultFreeEpisodes, coinPrice: TRANSIT.defaultCoinPrice } });
   })
 );
 
@@ -523,13 +563,14 @@ admin.patch(
       featuredRank: z.number().int().min(1).max(999).nullable().optional(),
       tags: z.array(z.string().trim().min(1).max(30)).max(12).optional(),
       hiddenGem: z.boolean().optional(),
+      genres: z.array(z.string()).max(4).optional(),
     }).strict()
   ),
   asyncHandler(async (req, res) => {
     if (!isUuid(req.params.id)) throw notFound("Show not found");
     const b = req.body as {
       category?: string | null; freeEpisodes?: number | null; coinPrice?: number; featuredRank?: number | null;
-      tags?: string[]; hiddenGem?: boolean;
+      tags?: string[]; hiddenGem?: boolean; genres?: string[];
     };
     const sets: string[] = [];
     const vals: unknown[] = [req.params.id];
@@ -544,10 +585,15 @@ admin.patch(
     // Tags read as typed ("Second Chances"); the same tag twice is kept once.
     if (b.tags !== undefined) set("tags", [...new Map(b.tags.map((t) => [t.toLowerCase(), t.replace(/\s+/g, " ")])).values()]);
     if (b.hiddenGem !== undefined) set("hidden_gem", b.hiddenGem);
+    if (b.genres !== undefined) {
+      const bad = b.genres.filter((g) => !GENRE_IDS.has(g));
+      if (bad.length) throw badRequest(`Unknown genre: ${bad.join(", ")}`);
+      set("genres", [...new Set(b.genres)]);
+    }
     if (!sets.length) throw badRequest("Nothing to update");
     const { rows } = await query(
       `UPDATE shows SET ${sets.join(", ")}, updated_at = NOW() WHERE id = $1
-       RETURNING id, title, slug, transit_category, free_episodes, coin_price, featured_rank, tags, hidden_gem`,
+       RETURNING id, title, slug, transit_category, free_episodes, coin_price, featured_rank, tags, genres, hidden_gem`,
       vals
     );
     if (!rows[0]) throw notFound("Show not found");

@@ -22,6 +22,7 @@ interface ShowRow {
   coin_price: number;
   featured_rank: number | null;
   tags: string[];
+  genres?: string[];
   hidden_gem: boolean;
   channel_name: string;
   episode_count: number;
@@ -31,6 +32,7 @@ interface ShowRow {
 interface ShowsData {
   shows: ShowRow[];
   categories: Array<{ id: Category; name: string }>;
+  genres?: Array<{ id: string; name: string }>;
   defaults: { freeEpisodes: number; coinPrice: number };
 }
 
@@ -164,6 +166,9 @@ function ShowEditor({ show, data, onSaved }: { show: ShowRow; data: ShowsData; o
   const [rank, setRank] = useState(show.featured_rank ? String(show.featured_rank) : "");
   const [tags, setTags] = useState(show.tags.join(", "));
   const [gem, setGem] = useState(show.hidden_gem);
+  const [genres, setGenres] = useState<string[]>(show.genres ?? []);
+  const toggleGenre = (id: string) =>
+    setGenres((g) => (g.includes(id) ? g.filter((x) => x !== id) : g.length >= 4 ? g : [...g, id]));
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
 
@@ -178,6 +183,7 @@ function ShowEditor({ show, data, onSaved }: { show: ShowRow; data: ShowsData; o
         featuredRank: rank.trim() ? Math.max(1, Number(rank) || 1) : null,
         tags: tags.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 12),
         hiddenGem: gem,
+        genres,
       });
       setSaved(true);
       onSaved();
@@ -240,9 +246,29 @@ function ShowEditor({ show, data, onSaved }: { show: ShowRow; data: ShowsData; o
           <input className={field} type="number" min={1} max={999} placeholder="Not featured" value={rank} onChange={(e) => setRank(e.target.value)} />
         </label>
       </div>
+      {data.genres?.length ? (
+        <div className="mt-3">
+          <span className={lbl}>Genres (up to 4; each gets a Browse chip and a row in the app)</span>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {data.genres.map((g) => {
+              const on = genres.includes(g.id);
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => toggleGenre(g.id)}
+                  className={`rounded-full border px-3 py-1 text-xs ${on ? "border-itv-accent bg-itv-accent text-white" : "border-itv-border text-itv-muted hover:text-white"}`}
+                >
+                  {g.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
       <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
         <label className="block">
-          <span className={lbl}>Tags (comma separated, shown as Browse chips)</span>
+          <span className={lbl}>Extra tags (optional, comma separated; searchable and shown on the show)</span>
           <input className={field} value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Marriage, Second Chances, Faith Journey" />
         </label>
         <label className="flex items-center gap-2 pb-2 text-sm">
