@@ -24,14 +24,16 @@ router.post(
   asyncHandler(async (req, res) => {
     const { token, platform, notifyLive, notifyEpisodes } = req.body as z.infer<typeof body>;
     if (!isExpoToken(token)) throw badRequest("Not a push token", "BAD_TOKEN");
+    // The Transit TV app says so in its X-App header; everything else is the Influence TV app.
+    const app = req.get("x-app") === "transit" ? "transit" : "influence";
     await query(
-      `INSERT INTO push_tokens (token, platform, notify_live, notify_episodes)
-       VALUES ($1, $2, COALESCE($3, TRUE), COALESCE($4, TRUE))
-       ON CONFLICT (token) DO UPDATE SET platform = EXCLUDED.platform,
+      `INSERT INTO push_tokens (token, platform, notify_live, notify_episodes, app)
+       VALUES ($1, $2, COALESCE($3, TRUE), COALESCE($4, TRUE), $5)
+       ON CONFLICT (token) DO UPDATE SET platform = EXCLUDED.platform, app = EXCLUDED.app,
          notify_live = COALESCE($3, push_tokens.notify_live),
          notify_episodes = COALESCE($4, push_tokens.notify_episodes),
          updated_at = NOW()`,
-      [token, platform, notifyLive ?? null, notifyEpisodes ?? null]
+      [token, platform, notifyLive ?? null, notifyEpisodes ?? null, app]
     );
     ok(res, { saved: true });
   })

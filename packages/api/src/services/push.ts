@@ -8,6 +8,8 @@ const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 const BATCH = 100;
 
 export type PushTopic = "live" | "episodes";
+/** Which phone app: the Influence TV app or Transit TV. */
+export type PushApp = "influence" | "transit";
 
 interface PushMessage {
   title: string;
@@ -19,10 +21,10 @@ interface PushMessage {
 export const isExpoToken = (t: string) => /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,200}\]$/.test(t);
 
 /** Send to every device that wants this topic. Never throws. */
-export async function pushToAll(topic: PushTopic, msg: PushMessage): Promise<number> {
+export async function pushToAll(topic: PushTopic, msg: PushMessage, app: PushApp = "influence"): Promise<number> {
   try {
     const column = topic === "live" ? "notify_live" : "notify_episodes";
-    const { rows } = await query<{ token: string }>(`SELECT token FROM push_tokens WHERE ${column}`);
+    const { rows } = await query<{ token: string }>(`SELECT token FROM push_tokens WHERE ${column} AND app = $1`, [app]);
     let sent = 0;
     for (let i = 0; i < rows.length; i += BATCH) {
       const tokens = rows.slice(i, i + BATCH).map((r) => r.token);
@@ -40,9 +42,9 @@ export async function pushToAll(topic: PushTopic, msg: PushMessage): Promise<num
  * At most one push per key in `seconds` (e.g. a channel that goes live,
  * drops and reconnects should not notify everyone three times).
  */
-export async function pushOnce(key: string, seconds: number, topic: PushTopic, msg: PushMessage): Promise<void> {
+export async function pushOnce(key: string, seconds: number, topic: PushTopic, msg: PushMessage, app: PushApp = "influence"): Promise<void> {
   const first = await redisClient.set(`push:once:${key}`, "1", "EX", seconds, "NX").catch(() => "OK");
-  if (first === "OK") await pushToAll(topic, msg);
+  if (first === "OK") await pushToAll(topic, msg, app);
 }
 
 async function sendBatch(tokens: string[], msg: PushMessage): Promise<number> {
@@ -66,8 +68,8 @@ async function sendBatch(tokens: string[], msg: PushMessage): Promise<number> {
 /** "New episode" pushes for ready videos just filed into a published show. */
 export async function pushNewEpisodes(showId: string, videoIds: string[]): Promise<void> {
   if (!videoIds.length) return;
-  const { rows } = await query<{ id: string; title: string; show_title: string; slug: string }>(
-    `SELECT v.id, v.title, s.title AS show_title, s.slug
+  const { rows } = await query<{ id: string; title: string; show_title: string; slug: string; on_transit: boolean }>(
+    `SELECT v.id, v.title, s.title AS show_title, s.slug, (s.transit_category IS NOT NULL) AS on_transit
        FROM videos v JOIN shows s ON s.id = v.show_id
       WHERE s.id = $1 AND s.status = 'published' AND v.status = 'ready' AND v.id = ANY($2)
       ORDER BY v.episode_number NULLS LAST`,
@@ -76,10 +78,8 @@ export async function pushNewEpisodes(showId: string, videoIds: string[]): Promi
   if (!rows.length) return;
   const first = rows[0];
   const body = rows.length === 1 ? first.title : `${rows.length} new episodes, starting with "${first.title}"`;
-  // One push per video, ever.
-  await pushOnce(`episode:${first.id}`, 30 * 86400, "episodes", {
-    title: `New on ${first.show_title}`,
-    body,
-    data: { path: `/show/${first.slug}` },
-  });
+  const msg = { title: `New on ${first.show_title}`, body, data: { path: `/show/${first.slug}` } };
+  // One push per video, ever, per app. Shows on Transit TV also alert the Transit TV app.
+  await pushOnce(`episode:${first.id}`, 30 * 86400, "episodes", msg, "influence");
+  if (first.on_transit) await pushOnce(`transit-episode:${first.id}`, 30 * 86400, "episodes", msg, "transit");
 }
