@@ -253,7 +253,7 @@ router.get(
                  ('x' || substr(md5(id::text || $3), 1, 8))::bit(32)::int::float8 / 4294967296.0
                    - CASE WHEN featured_rank IS NOT NULL THEN 0.35 ELSE 0 END
                    -- Episodes added in the last 7 days come up near the top too.
-                   - CASE WHEN COALESCE(published_at, created_at) > NOW() - interval '7 days' THEN 0.6 ELSE 0 END
+                   - CASE WHEN COALESCE(published_at, created_at) > NOW() - interval '7 days' THEN 1.0 ELSE 0 END
         LIMIT $1 OFFSET $2`,
       [limit + 1, offset, seed]
     );
