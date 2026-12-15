@@ -4,9 +4,15 @@ on:
   workflow_dispatch: {}
 
 jobs:
+  build_android:
+    type: build
+    params:
+      platform: android
+      profile: production
   submit_android:
+    needs: [build_android]
     type: submit
     params:
       platform: android
-      build_id: 3995b27d-4c35-4087-9837-b3d268edf27e
+      build_id: ${{ needs.build_android.outputs.build_id }}
       profile: play-production-draft
