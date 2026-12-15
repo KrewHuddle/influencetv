@@ -1,19 +1,38 @@
 /**
- * Where a factory series airs. Chosen before it goes live: a collection lists
- * the destinations its series may go to, and a series can narrow that when it
- * is published (or later, from its publish panel).
+ * Where a factory series airs. Micro-series are made for the Transit TV app
+ * and air nowhere else: a collection's `destinations` and a series' override
+ * may name `transit_app` only (migration 051 enforces it in the database, and
+ * `resolveDestinations` / the zod schemas refuse anything else).
  *
  *   transit_app   Transit TV app: the show gets a Transit category.
  *   influence_tv  Influence TV On Demand: browse, search, show pages and the
  *                 Transit TV channel feed on Roku, Fire TV, web and mobile.
  *   linear        eligible for scheduled (live) channels.
  *
+ * `influence_tv` and `linear` stay as names so the catalogue gates
+ * (`factoryVideoAllowed` / `factoryShowAllowed`) and the linear scheduler keep
+ * asking for them; no factory collection can hold them any more, so those
+ * surfaces never list a factory series.
+ *
  * The Transit TV app reads only /api/transit, which lists shows by their
- * Transit category. Every other public catalogue endpoint is an Influence TV
- * surface and applies `factoryVideoAllowed` / `factoryShowAllowed`.
+ * Transit category; a show without one is invisible there, so a collection
+ * going to the app must have a category (TRANSIT_CATEGORY_REQUIRED).
  */
 export const DESTINATIONS = ["transit_app", "influence_tv", "linear"] as const;
 export type Destination = (typeof DESTINATIONS)[number];
+
+/** The destinations a factory collection or series may actually use. */
+export const FACTORY_DESTINATIONS = ["transit_app"] as const;
+export type FactoryDestination = (typeof FACTORY_DESTINATIONS)[number];
+
+export const TRANSIT_CATEGORIES = ["drama", "motivation", "business", "cooking", "faith"] as const;
+export type TransitCategory = (typeof TRANSIT_CATEGORIES)[number];
+
+export const TRANSIT_CATEGORY_REQUIRED = "TRANSIT_CATEGORY_REQUIRED";
+export const TRANSIT_CATEGORY_MESSAGE = "A collection in the Transit TV app needs a Transit category (drama, motivation, business, cooking or faith); set it under Programming";
+
+/** True when these destinations put the show in the Transit TV app, which needs a category. */
+export const needsTransitCategory = (destinations: readonly string[]): boolean => destinations.includes("transit_app");
 
 export const DESTINATION_LABELS: Record<Destination, string> = {
   transit_app: "Transit TV app",
@@ -29,10 +48,12 @@ export class DestinationError extends Error {
 
 /**
  * The destinations a series goes to: the ones chosen, checked against what its
- * collection allows; nothing chosen means the collection's own list.
+ * collection allows; nothing chosen means the collection's own list. Only
+ * `transit_app` can come out: a collection row that still names another
+ * destination (before migration 051) is read as if it did not.
  */
 export function resolveDestinations(chosen: readonly string[] | null | undefined, allowed: readonly string[] | null | undefined): Destination[] {
-  const ok = (allowed ?? []).filter((d): d is Destination => (DESTINATIONS as readonly string[]).includes(d));
+  const ok = (allowed ?? []).filter((d): d is FactoryDestination => (FACTORY_DESTINATIONS as readonly string[]).includes(d));
   if (chosen == null) {
     if (!ok.length) throw new DestinationError("NO_DESTINATION", "The collection has no destinations; edit it under Programming first");
     return ok;
@@ -40,7 +61,13 @@ export function resolveDestinations(chosen: readonly string[] | null | undefined
   const picked = [...new Set(chosen)];
   const bad = picked.filter((d) => !(DESTINATIONS as readonly string[]).includes(d));
   if (bad.length) throw new DestinationError("DESTINATION_NOT_ALLOWED", `Unknown destination: ${bad.join(", ")}`);
-  const denied = picked.filter((d) => !ok.includes(d as Destination));
+  const offApp = picked.filter((d) => !(FACTORY_DESTINATIONS as readonly string[]).includes(d));
+  if (offApp.length) {
+    throw new DestinationError("DESTINATION_NOT_ALLOWED",
+      `Micro-series air only in the Transit TV app, not ${offApp.map((d) => DESTINATION_LABELS[d as Destination]).join(", ")}`,
+      { denied: offApp, allowed: ok });
+  }
+  const denied = picked.filter((d) => !(ok as readonly string[]).includes(d));
   if (denied.length) {
     throw new DestinationError("DESTINATION_NOT_ALLOWED",
       `The collection does not go to ${denied.map((d) => DESTINATION_LABELS[d as Destination]).join(", ")}; allow it under Programming first`,

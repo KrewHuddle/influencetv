@@ -21,7 +21,10 @@ import { validateBody } from "../utils/validate";
 import { factoryAudit, requireFactoryAccess, requireFactoryRole, type FactoryRequest } from "../services/factory/roles";
 import { NotPublishableError, assertPublishable } from "../services/factory/copyright";
 import { PublishError, RATINGS, TRANSIT_PLATFORM, publishEpisode } from "../services/factory/publish";
-import { DESTINATIONS, DestinationError, effectiveDestinations, resolveDestinations, showStateFor } from "../services/factory/distribution";
+import {
+  FACTORY_DESTINATIONS, TRANSIT_CATEGORIES, TRANSIT_CATEGORY_MESSAGE, TRANSIT_CATEGORY_REQUIRED,
+  DestinationError, effectiveDestinations, needsTransitCategory, resolveDestinations, showStateFor,
+} from "../services/factory/distribution";
 import {
   MAX_WINDOW_DAYS, generateSchedule, isTimeZone, segmentsSchema,
   type Candidate, type ClipRef, type CollectionRules, type GenerateResult, type ProgrammingBlock, type ProgrammingClock,
@@ -71,7 +74,10 @@ function pgError(err: unknown): never {
 }
 
 // ───────────────────────── collections ─────────────────────────
-const collectionSchema = z.object({
+// Micro-series air only in the Transit TV app: a collection may name that
+// destination and nothing else (DB CHECK in migration 051 agrees).
+const factoryDestinations = z.array(z.enum(FACTORY_DESTINATIONS)).min(1).max(FACTORY_DESTINATIONS.length);
+export const collectionSchema = z.object({
   name: z.string().trim().min(2).max(120),
   slug: z.string().trim().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(120),
   description: z.string().trim().max(4000).nullable().optional(),
@@ -82,12 +88,26 @@ const collectionSchema = z.object({
   max_rating: z.enum(RATINGS).optional(),
   ads_allowed: z.boolean().optional(),
   max_ad_seconds: z.number().int().min(0).max(300).optional(),
-  destinations: z.array(z.enum(DESTINATIONS)).max(DESTINATIONS.length).optional(),
-  transit_category: z.enum(["drama", "motivation", "business", "cooking", "faith"]).nullable().optional(),
+  destinations: factoryDestinations.optional(),
+  transit_category: z.enum(TRANSIT_CATEGORIES).nullable().optional(),
   channel_id: uuid.nullable().optional(),
   status: z.enum(["active", "archived"]).optional(),
 });
 const COLLECTION_COLS = Object.keys(collectionSchema.shape);
+
+/**
+ * A collection going to the Transit TV app must have a Transit category, or
+ * its shows are published yet never listed. `current` is the stored row for a
+ * PATCH; a create has none. Exported for tests.
+ */
+export function assertTransitCategory(
+  body: { destinations?: readonly string[]; transit_category?: string | null },
+  current?: { destinations: readonly string[]; transit_category: string | null } | null,
+): void {
+  const destinations = body.destinations ?? current?.destinations ?? [...FACTORY_DESTINATIONS];
+  const category = body.transit_category === undefined ? current?.transit_category ?? null : body.transit_category;
+  if (needsTransitCategory(destinations) && !category) throw unprocessable(TRANSIT_CATEGORY_MESSAGE, TRANSIT_CATEGORY_REQUIRED);
+}
 
 router.get("/collections", asyncHandler(async (_req, res) => {
   const { rows } = await query(
@@ -105,7 +125,8 @@ router.get("/collections", asyncHandler(async (_req, res) => {
 }));
 
 router.post("/collections", requireFactoryRole(DIRECTOR), validateBody(collectionSchema), asyncHandler(async (req: FactoryRequest, res: Response) => {
-  const body = req.body as Record<string, unknown>;
+  const body = req.body as z.infer<typeof collectionSchema> & Record<string, unknown>;
+  assertTransitCategory(body);
   const cols = COLLECTION_COLS.filter((k) => body[k] !== undefined);
   try {
     const { rows } = await query(
@@ -120,6 +141,11 @@ router.post("/collections", requireFactoryRole(DIRECTOR), validateBody(collectio
 
 router.patch("/collections/:id", requireFactoryRole(DIRECTOR), validateBody(collectionSchema.partial()), asyncHandler(async (req: FactoryRequest, res: Response) => {
   const id = idParam(req);
+  const current = await query<{ destinations: string[]; transit_category: string | null }>(
+    `SELECT destinations, transit_category FROM programming_collections WHERE id = $1`, [id]
+  );
+  if (!current.rows[0]) throw notFound("Collection not found");
+  assertTransitCategory(req.body as z.infer<typeof collectionSchema>, current.rows[0]);
   try {
     const row = await patchRow(null, "programming_collections", id, req.body, COLLECTION_COLS);
     if (!row) throw notFound("Collection not found");
@@ -343,7 +369,7 @@ const publishSchema = z.object({
   territory: z.string().trim().regex(/^[A-Za-z]{2}$/).optional(),
   // Where the series airs; within its collection's destinations. Remembered on
   // the series. Left out: the series' earlier choice, else the collection's.
-  destinations: z.array(z.enum(DESTINATIONS)).min(1).max(DESTINATIONS.length).optional(),
+  destinations: factoryDestinations.optional(),
 });
 
 function rethrowPublish(err: unknown): never {
@@ -383,7 +409,7 @@ router.post("/series/:id/publish", requireFactoryRole(...PUBLISHERS), validateBo
         if (!(err instanceof PublishError)) throw err;
         results.push({ episodeId: e.id, episodeNumber: e.episode_number, error: { code: err.code, message: err.message } });
         // A gate on the whole series fails every episode the same way: stop.
-        if (["RIGHTS_BLOCKED", "NO_COLLECTION", "COLLECTION_ARCHIVED", "PUBLISH_UNAVAILABLE", "NO_CHANNEL", "RATING_ABOVE_COLLECTION", "NO_DESTINATION", "DESTINATION_NOT_ALLOWED"].includes(err.code)) break;
+        if (["RIGHTS_BLOCKED", "NO_COLLECTION", "COLLECTION_ARCHIVED", "PUBLISH_UNAVAILABLE", "NO_CHANNEL", "RATING_ABOVE_COLLECTION", "NO_DESTINATION", "DESTINATION_NOT_ALLOWED", TRANSIT_CATEGORY_REQUIRED].includes(err.code)) break;
       }
     }
     ok(res, { requested: rows.length, published: results.filter((r) => r.videoId).length, results });
@@ -412,7 +438,7 @@ router.get("/series/:id/publication", asyncHandler(async (req: FactoryRequest, r
 
 // PUT /api/factory/series/:id/destinations { destinations } — where the series
 // airs, within its collection's list; takes effect at once for a published show.
-const destinationsSchema = z.object({ destinations: z.array(z.enum(DESTINATIONS)).min(1).max(DESTINATIONS.length) });
+const destinationsSchema = z.object({ destinations: factoryDestinations });
 router.put("/series/:id/destinations", requireFactoryRole(...PUBLISHERS), validateBody(destinationsSchema),
   asyncHandler(async (req: FactoryRequest, res: Response) => {
     const id = idParam(req);
@@ -429,6 +455,9 @@ router.put("/series/:id/destinations", requireFactoryRole(...PUBLISHERS), valida
     } catch (err) {
       if (err instanceof DestinationError) throw new AppError(422, err.message, err.code, err.extra);
       throw err;
+    }
+    if (needsTransitCategory(destinations) && !s.rows[0].transit_category) {
+      throw unprocessable(TRANSIT_CATEGORY_MESSAGE, TRANSIT_CATEGORY_REQUIRED, { collectionId: s.rows[0].collection_id });
     }
     await query(`UPDATE micro_series SET destinations = $2, updated_at = NOW() WHERE id = $1`, [id, destinations]);
     if (s.rows[0].show_id) {

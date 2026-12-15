@@ -1,14 +1,15 @@
 import { DestinationError, factoryShowAllowed, factoryVideoAllowed, resolveDestinations, showStateFor } from "../services/factory/distribution";
 
 describe("factory destinations", () => {
-  it("defaults to the collection's list when nothing is chosen", () => {
+  it("defaults to the collection's list when nothing is chosen (Transit-only since migration 051)", () => {
     expect(resolveDestinations(null, ["transit_app"])).toEqual(["transit_app"]);
-    expect(resolveDestinations(undefined, ["transit_app", "linear"])).toEqual(["transit_app", "linear"]);
+    expect(resolveDestinations(undefined, ["transit_app", "linear"])).toEqual(["transit_app"]);
   });
 
-  it("keeps a choice inside the collection's list", () => {
+  it("keeps a choice inside the collection's list; only the Transit TV app can be chosen", () => {
     expect(resolveDestinations(["transit_app"], ["transit_app", "influence_tv", "linear"])).toEqual(["transit_app"]);
-    expect(resolveDestinations(["linear", "linear"], ["transit_app", "linear"])).toEqual(["linear"]);
+    expect(resolveDestinations(["transit_app", "transit_app"], ["transit_app", "linear"])).toEqual(["transit_app"]);
+    expect(() => resolveDestinations(["linear", "linear"], ["transit_app", "linear"])).toThrow(/only in the Transit TV app/);
   });
 
   it("refuses a destination the collection does not allow", () => {

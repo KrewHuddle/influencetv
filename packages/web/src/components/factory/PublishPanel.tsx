@@ -6,7 +6,7 @@ import { api, swrFetcher } from "@/lib/api";
 import { Badge, Button } from "@/components/ui";
 import { ErrorLine, Section } from "@/components/factory/FactoryUI";
 import {
-  DESTINATIONS,
+  FACTORY_DESTINATIONS,
   DESTINATION_LABELS,
   FACTORY_API,
   RATINGS,
@@ -36,10 +36,9 @@ function errDetail(e: unknown): PublishError {
  * (HLS, moderation) and appears under a show in the Transit TV app. Rights are
  * checked again on the server before anything is created.
  *
- * Where the series airs is chosen here, before it goes live: the Transit TV
- * app, Influence TV On Demand and/or linear channels, within what the
- * collection allows. The choice is saved on the series and can be changed
- * later; a published show follows it at once.
+ * Micro-series air only in the Transit TV app, listed under the collection's
+ * Transit category; the server refuses to publish a series whose collection
+ * has none (TRANSIT_CATEGORY_REQUIRED) rather than create a hidden show.
  */
 export function PublishPanel({ seriesId, perms }: { seriesId: string; perms: FactoryPermissions }) {
   const pubKey = `${FACTORY_API}/series/${seriesId}/publication`;
@@ -130,7 +129,7 @@ export function PublishPanel({ seriesId, perms }: { seriesId: string; perms: Fac
           <fieldset className="min-w-[260px]">
             <legend className={labelCls}>Airs on</legend>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-              {DESTINATIONS.map((d) => {
+              {FACTORY_DESTINATIONS.map((d) => {
                 const may = allowed.includes(d);
                 return (
                   <label key={d} className={`flex items-center gap-1.5 ${may ? "" : "text-itv-muted"}`} title={may ? undefined : "Not allowed by the collection; change that under Programming"}>
@@ -149,7 +148,7 @@ export function PublishPanel({ seriesId, perms }: { seriesId: string; perms: Fac
             <p className="mt-1 text-[11px] text-itv-muted">
               {s.show_id ? <>Show {s.show_status === "published" ? "is live" : `is ${s.show_status}`}; now on {current.map(destinationLabel).join(", ") || "nothing"}. </> : null}
               {!dest.length ? "Pick at least one place to air." : null}
-              {dest.includes("linear") ? "Linear airing still needs a daypart and a generated schedule." : null}
+              {s.collection_id && !s.transit_category ? <span className="text-itv-gold">The collection has no Transit category: publishing is refused until one is set under Programming.</span> : null}
             </p>
           </fieldset>
         ) : null}
@@ -243,9 +242,8 @@ export function PublishPanel({ seriesId, perms }: { seriesId: string; perms: Fac
         </tbody>
       </table>
       <p className="mt-3 text-[11px] text-itv-muted">
-        Nothing reaches Influence TV On Demand or a linear channel unless it is ticked above. Linear airing is then set up under{" "}
-        <Link href="/admin/factory/programming" className="underline">Programming</Link> and{" "}
-        <Link href="/admin/factory/schedule" className="underline">Schedule</Link>.
+        Micro-series air in the Transit TV app only, listed under their collection&apos;s Transit category, set under{" "}
+        <Link href="/admin/factory/programming" className="underline">Programming</Link>.
       </p>
     </Section>
   );

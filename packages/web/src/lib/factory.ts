@@ -699,6 +699,20 @@ export const DESTINATION_LABELS: Record<Destination, string> = {
   linear: "Linear channels",
 };
 export const destinationLabel = (d: string): string => DESTINATION_LABELS[d as Destination] ?? d;
+/** Micro-series air only in the Transit TV app; the API refuses anything else. */
+export const FACTORY_DESTINATIONS = ["transit_app"] as const;
+
+/** Transit TV app categories; a show without one is not listed in the app. */
+export const TRANSIT_CATEGORIES = ["drama", "motivation", "business", "cooking", "faith"] as const;
+export type TransitCategory = (typeof TRANSIT_CATEGORIES)[number];
+export const TRANSIT_CATEGORY_LABELS: Record<TransitCategory, string> = {
+  drama: "Drama",
+  motivation: "Motivation",
+  business: "Business",
+  cooking: "Cooking",
+  faith: "Faith",
+};
+export const transitCategoryLabel = (c: string | null): string => (c ? TRANSIT_CATEGORY_LABELS[c as TransitCategory] ?? c : "No category");
 
 export interface Publication {
   series: {
