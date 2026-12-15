@@ -240,7 +240,8 @@ router.get(
                 v.thumbnail_url, v.duration_seconds, v.is_vertical, v.published_at, v.created_at,
                 s.id AS show_id, s.slug AS show_slug, s.title AS show_title, s.transit_category AS category,
                 s.featured_rank, s.free_episodes, s.updated_at AS show_updated,
-                row_number() OVER (PARTITION BY s.id ORDER BY ${EPISODE_ORDER})::int AS episode_index
+                row_number() OVER (PARTITION BY s.id ORDER BY ${EPISODE_ORDER})::int AS episode_index,
+                v.show_added_at
            FROM videos v JOIN shows s ON s.id = v.show_id
            LEFT JOIN show_seasons se ON se.id = v.season_id
           WHERE v.status = 'ready' AND ${IN_APP}
@@ -252,8 +253,8 @@ router.get(
                  -- they usually land in the first screens, but not in a fixed order.
                  ('x' || substr(md5(id::text || $3), 1, 8))::bit(32)::int::float8 / 4294967296.0
                    - CASE WHEN featured_rank IS NOT NULL THEN 0.35 ELSE 0 END
-                   -- Episodes added in the last 7 days come up near the top too.
-                   - CASE WHEN COALESCE(published_at, created_at) > NOW() - interval '7 days' THEN 1.0 ELSE 0 END
+                   -- Episodes added to their show in the last 7 days lead the shuffle.
+                   - CASE WHEN show_added_at > NOW() - interval '7 days' THEN 1.0 ELSE 0 END
         LIMIT $1 OFFSET $2`,
       [limit + 1, offset, seed]
     );
