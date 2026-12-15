@@ -7,7 +7,8 @@
  * any other video.
  *
  * Gates (all server-side): the episode is approved with a completed render, the
- * series is in an active programming collection, the source asset is
+ * series is in an active programming collection that has a Transit category
+ * (a show without one is invisible in the Transit TV app), the source asset is
  * publishable for edited, ad-supported streaming in the territory
  * (assertPublishable), and the rating does not exceed the collection's.
  */
@@ -28,7 +29,7 @@ export const ratingRank = (r: string): number => RATINGS.indexOf(r as Rating);
 /** Platform name used for license restrictions on Transit TV distribution. */
 export const TRANSIT_PLATFORM = "transit_tv";
 
-import { DestinationError, resolveDestinations, showStateFor, type Destination } from "./distribution";
+import { DestinationError, TRANSIT_CATEGORY_MESSAGE, TRANSIT_CATEGORY_REQUIRED, needsTransitCategory, resolveDestinations, showStateFor, type Destination } from "./distribution";
 
 export class PublishError extends Error {
   constructor(public status: number, public code: string, message: string, public extra?: Record<string, unknown>) {
@@ -101,6 +102,11 @@ export async function publishEpisode(
     } catch (err) {
       if (err instanceof DestinationError) throw new PublishError(422, err.code, err.message, err.extra);
       throw err;
+    }
+    // Refuse before anything is written: a show without a category would be
+    // published yet never listed by /api/transit.
+    if (needsTransitCategory(destinations) && !e.transit_category) {
+      throw new PublishError(422, TRANSIT_CATEGORY_REQUIRED, TRANSIT_CATEGORY_MESSAGE, { collectionId: e.collection_id });
     }
     if (opts.destinations || !e.series_destinations) {
       await c.query(`UPDATE micro_series SET destinations = $2, updated_at = NOW() WHERE id = $1`, [e.series_id, destinations]);

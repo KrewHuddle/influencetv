@@ -410,6 +410,18 @@ Migration `049_factory_destinations.sql`: collections default to `{transit_app}`
 
 Consequence for the pilot: run `d7205dcc` was generated while collections defaulted to `{transit_app,linear}`; after migration 049 no collection goes to linear, so regenerate (or undo) that run unless the collection is deliberately opened to linear.
 
+### Transit-only, and a category before publish (2026-12-14, migration 051)
+
+Micro-series are for the Transit TV app only. Migration `051_factory_transit_only.sql` resets every collection to `{transit_app}`, tightens both CHECKs (`programming_collections.destinations` and `micro_series.destinations` ⊆ `{transit_app}`, non-empty) and keeps the default. The zod schemas (`collections`, `/episodes/:id/publish`, `/series/:id/publish`, `/series/:id/destinations`) accept `["transit_app"]` only, and `resolveDestinations` refuses `linear` / `influence_tv` even when a stale row lists them. The linear scheduler still asks for collections including `linear` (`loadInputs`), so it simply never finds a factory collection; the Influence TV gates stay in place for the same reason.
+
+The Transit TV app lists shows by `shows.transit_category`, so a show without one is published yet invisible. The pilot collection "Influence QuickPlay" had no category and its show was created hidden with no warning. Now:
+
+- `POST /collections` and `PATCH /collections/:id` answer **422 `TRANSIT_CATEGORY_REQUIRED`** when the collection would go to the app without a category (`assertTransitCategory`; a PATCH keeps the stored category, but cannot clear it or leave a category-less collection without one).
+- `publishEpisode` and `PUT /series/:id/destinations` refuse with the same code before writing anything, instead of creating a hidden show; `/series/:id/publish` stops at the first such error.
+- Admin → Factory → Programming: a collection without a category shows **"Not visible in Transit app: no category"** and the form has a required Transit category picker; the Influence TV / linear checkboxes are gone (series publish panel shows the app only).
+
+Tests: `__tests__/factoryTransitOnly.test.ts` (schemas, `resolveDestinations`, `assertTransitCategory`, publish refusal against a fake transaction client) and `factoryDistribution.test.ts` updated.
+
 ### Remaining work before Phase 4
 
 1. ~~Run migration 048~~ (applied on production 2026-12-14 via PR #103). Set `DO_SPACES_UPLOADS_BUCKET` (and optionally `FACTORY_DEFAULT_TERRITORY`) on the API and worker hosts; without it, publish jobs fail and the video is marked `failed`.

@@ -11,11 +11,14 @@ import {
   RATINGS,
   SEGMENT_KINDS,
   SEGMENT_LABELS,
+  TRANSIT_CATEGORIES,
+  TRANSIT_CATEGORY_LABELS,
   destinationLabel,
   errMsg,
   fieldCls,
   formatDuration,
   labelCls,
+  transitCategoryLabel,
   useFactoryMe,
   type ClockSegment,
   type Collection,
@@ -37,7 +40,7 @@ export default function ProgrammingPage() {
     <div className="px-6 py-6">
       <PageHeader
         title="Programming"
-        subtitle="Collections group series for Transit TV. Clocks set the order and length of each segment. Dayparts decide which collections air on a linear channel, and when."
+        subtitle="Collections group series for the Transit TV app; each needs a Transit category or its shows are not listed. Clocks set the order and length of each segment. Dayparts decide which collections air on a linear channel, and when."
       />
       <Tabs items={TABS} value={tab} onChange={setTab} className="mb-4" />
       {tab === "collections" ? <Collections /> : tab === "clocks" ? <Clocks /> : <Dayparts />}
@@ -78,6 +81,7 @@ function Collections() {
               <th className="px-3 py-2 font-medium">Runtime</th>
               <th className="px-3 py-2 font-medium">Max rating</th>
               <th className="px-3 py-2 font-medium">Ads</th>
+              <th className="px-3 py-2 font-medium">Transit category</th>
               <th className="px-3 py-2 font-medium">Destinations</th>
               <th className="px-3 py-2 font-medium">Series / published</th>
               <th className="px-3 py-2" />
@@ -93,6 +97,11 @@ function Collections() {
                 <td className="px-3 py-2.5 tabular-nums">{formatDuration(c.default_runtime_seconds)}</td>
                 <td className="px-3 py-2.5">{c.max_rating}</td>
                 <td className="px-3 py-2.5">{c.ads_allowed ? `Up to ${c.max_ad_seconds}s` : "None"}</td>
+                <td className="px-3 py-2.5 text-xs">
+                  {c.transit_category ? transitCategoryLabel(c.transit_category) : (
+                    <span title="Shows in this collection are not listed in the Transit TV app until a category is set"><Badge tone="warn">Not visible in Transit app: no category</Badge></span>
+                  )}
+                </td>
                 <td className="px-3 py-2.5 text-xs">{c.destinations.map(destinationLabel).join(", ") || "Nowhere yet"}</td>
                 <td className="px-3 py-2.5 tabular-nums">{c.series_count} / {c.published_episodes}</td>
                 <td className="px-3 py-2.5 text-right">
@@ -117,9 +126,7 @@ function CollectionForm({ initial, onDone }: { initial: Collection | null; onDon
     max_rating: initial?.max_rating ?? "G",
     ads_allowed: initial?.ads_allowed ?? true,
     max_ad_seconds: initial?.max_ad_seconds ?? 30,
-    transit_app: initial ? initial.destinations.includes("transit_app") : true,
-    influence_tv: initial ? initial.destinations.includes("influence_tv") : false,
-    linear: initial ? initial.destinations.includes("linear") : false,
+    transit_category: initial?.transit_category ?? "",
     channel_id: initial?.channel_id ?? "",
     status: initial?.status ?? "active",
   });
@@ -139,7 +146,9 @@ function CollectionForm({ initial, onDone }: { initial: Collection | null; onDon
       max_rating: f.max_rating,
       ads_allowed: f.ads_allowed,
       max_ad_seconds: Number(f.max_ad_seconds),
-      destinations: [f.transit_app ? "transit_app" : null, f.influence_tv ? "influence_tv" : null, f.linear ? "linear" : null].filter(Boolean),
+      // Micro-series air only in the Transit TV app.
+      destinations: ["transit_app"],
+      transit_category: f.transit_category || null,
       channel_id: f.channel_id || null,
       status: f.status,
     };
@@ -201,13 +210,15 @@ function CollectionForm({ initial, onDone }: { initial: Collection | null; onDon
           <label className={labelCls} htmlFor="c-ads">Ad seconds per break, at most</label>
           <input id="c-ads" type="number" min={0} max={300} disabled={!f.ads_allowed} className={fieldCls} value={f.max_ad_seconds} onChange={(e) => set("max_ad_seconds", Number(e.target.value))} />
         </div>
-        <fieldset className="flex flex-wrap items-center gap-4 text-sm md:col-span-2">
-          <legend className={labelCls}>May air on</legend>
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={f.transit_app} onChange={(e) => set("transit_app", e.target.checked)} /> Transit TV app</label>
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={f.influence_tv} onChange={(e) => set("influence_tv", e.target.checked)} /> Influence TV On Demand</label>
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={f.linear} onChange={(e) => set("linear", e.target.checked)} /> Linear channels</label>
-          <span className="basis-full text-[11px] text-itv-muted">Each series picks from these when it is published. Nothing reaches Influence TV or a linear channel unless it is ticked here and on the series.</span>
-        </fieldset>
+        <div>
+          <label className={labelCls} htmlFor="c-category">Transit category</label>
+          <select id="c-category" className={fieldCls} required value={f.transit_category} onChange={(e) => set("transit_category", e.target.value)}>
+            <option value="">Pick a category…</option>
+            {TRANSIT_CATEGORIES.map((c) => <option key={c} value={c}>{TRANSIT_CATEGORY_LABELS[c]}</option>)}
+          </select>
+          <p className="mt-1 text-[11px] text-itv-muted">The Transit TV app lists shows by category; without one the collection&apos;s shows are not visible there.</p>
+        </div>
+        <p className="self-end text-[11px] text-itv-muted">Airs on the Transit TV app only. Micro-series do not go to Influence TV On Demand or linear channels.</p>
         <div className="flex items-center gap-2 md:col-span-3">
           <Button type="submit" size="sm" variant="primary" isLoading={busy}>{initial ? "Save" : "Create"}</Button>
           <Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
