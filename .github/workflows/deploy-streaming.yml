@@ -11,6 +11,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# One streaming deploy at a time (see deploy.yml for the 2026-12-14 incident:
+# two concurrent `pnpm install`s here failed with ENOENT on a chmod).
+concurrency:
+  group: deploy-streaming
+  cancel-in-progress: false
+
 jobs:
   deploy-streaming:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
@@ -22,9 +28,25 @@ jobs:
           host: ${{ secrets.DO_STREAMING_DROPLET_IP }}
           username: root
           key: ${{ secrets.DEPLOY_SSH_KEY }}
+          # The action's default is 10 minutes; installs and builds on this box
+          # run behind two live encoders.
+          command_timeout: 30m
           script: |
             set -e
             cd /root/apex
+            # Restart a pm2 process by name, or start it if it does not exist,
+            # never leaving two copies (the old `restart || start` fallback did,
+            # and the extra copy crash-looped on a busy port).
+            pm2_up() {
+              name=$1; shift
+              n=$(pm2 jlist 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let l=[];try{l=JSON.parse(s)}catch{};console.log(l.filter(p=>p.name===process.argv[1]).length)})' "$name")
+              if [ "$n" = "1" ]; then
+                pm2 restart "$name" --update-env
+              else
+                [ "$n" = "0" ] || pm2 delete "$name"
+                pm2 start --name "$name" "$@"
+              fi
+            }
             git pull origin main
             cp streaming/nginx.conf /etc/nginx/nginx.conf
             cp streaming/apex-create-master.sh /usr/local/bin/apex-create-master.sh
@@ -41,7 +63,7 @@ jobs:
             pnpm install --frozen-lockfile
             pnpm --filter @apex/shared build
             pnpm --filter @apex/api build
-            pm2 restart apex-playout || pm2 start bash --name apex-playout --cwd /root/apex -- -c "pnpm --filter @apex/api playout"
+            pm2_up apex-playout bash --cwd /root/apex -- -c "pnpm --filter @apex/api playout"
             # Restarting it would throw away the video being processed (hours of
             # work for a film). While one is in progress it is left running and
             # picks this update up on the next deploy that finds it idle.
@@ -54,9 +76,9 @@ jobs:
               # A process first started under `nice -n 19` keeps that wrapper
               # across `pm2 restart`: drop it once so it starts as below.
               if pm2 describe apex-transcode 2>/dev/null | grep -q "nice -n"; then pm2 delete apex-transcode; fi
-              pm2 restart apex-transcode || TRANSCODE_CONCURRENCY=1 pm2 start bash --name apex-transcode --cwd /root/apex -- -c "pnpm --filter @apex/api worker:transcode"
+              TRANSCODE_CONCURRENCY=1 pm2_up apex-transcode bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker:transcode"
             fi
-            pm2 restart apex-webcam || pm2 start bash --name apex-webcam --cwd /root/apex -- -c "pnpm --filter @apex/api webcam-relay"
+            pm2_up apex-webcam bash --cwd /root/apex -- -c "pnpm --filter @apex/api webcam-relay"
             # Media Factory workers (docs/media-factory). Acquisition only
             # downloads: a restart loses at most a partial .part file, which
             # the job retries. Production analyses and renders with ffmpeg, so
@@ -65,11 +87,11 @@ jobs:
             # process itself at normal priority, for the same lock reason.
             # Busy = ffmpeg is working under the factory work dir, or a
             # finished (non-.part) file there changed in the last 30 minutes.
-            pm2 restart apex-factory-acq || pm2 start bash --name apex-factory-acq --cwd /root/apex -- -c "pnpm --filter @apex/api worker:factory"
+            pm2_up apex-factory-acq bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker:factory"
             if pgrep -a -x ffmpeg | grep -q apex-factory || [ -n "$(find /var/lib/apex-factory/work -type f ! -name '*.part' -mmin -30 2>/dev/null | head -1)" ]; then
               echo "A factory job is being processed: leaving apex-factory-prod running."
             else
               if pm2 describe apex-factory-prod 2>/dev/null | grep -q "nice -n"; then pm2 delete apex-factory-prod; fi
-              pm2 restart apex-factory-prod || pm2 start bash --name apex-factory-prod --cwd /root/apex -- -c "pnpm --filter @apex/api worker:factory-production"
+              pm2_up apex-factory-prod bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker:factory-production"
             fi
             pm2 save
