@@ -3,7 +3,7 @@
     "name": "Transit TV",
     "slug": "transit-tv",
     "scheme": "transittv",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -53,6 +53,13 @@
           "androidAppId": "ca-app-pub-8283929441443746~1902178834",
           "iosAppId": "ca-app-pub-8283929441443746~7948391635",
           "userTrackingUsageDescription": "We use this to show you ads that are more relevant. Saying no doesn't change what you can watch."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#FFB020",
+          "icon": "./assets/notification-icon.png"
         }
       ]
     ],
