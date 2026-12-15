@@ -5,6 +5,9 @@ import { api } from "@/lib/api";
 import { CATEGORY, episodeHref, showHref, type Category, type Episode } from "@/lib/types";
 import { Player } from "@/components/Player";
 
+// A new shuffle on each visit; the same one while scrolling.
+const FEED_SEED = Math.random().toString(36).slice(2, 12);
+
 type Item = Episode & { show_slug: string; show_title: string; category: Category };
 
 /** For You: each show's opening episode and the free ones, one per screen. */
@@ -19,7 +22,7 @@ export default function ForYou() {
     if (busy.current || next.current === null) return;
     busy.current = true;
     try {
-      const d = await api.get<{ items: Item[]; nextOffset: number | null }>(`/api/transit/feed?offset=${next.current}&limit=10`);
+      const d = await api.get<{ items: Item[]; nextOffset: number | null }>(`/api/transit/feed?offset=${next.current}&limit=10&seed=${FEED_SEED}`);
       next.current = d.nextOffset;
       setItems((p) => [...p, ...d.items.filter((i) => i.hls_url && !p.some((x) => x.id === i.id))]);
     } finally {

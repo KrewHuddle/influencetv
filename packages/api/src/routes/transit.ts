@@ -175,14 +175,19 @@ router.get(
   })
 );
 
-// GET /api/transit/feed?offset=&limit= — the swipe feed: every show's first
-// episode (the hook), then the rest of the free episodes, newest first.
+// GET /api/transit/feed?offset=&limit=&seed= — the swipe feed: every show's
+// first episode (the hook), then the rest of the free episodes. The order is
+// shuffled per viewer: the app sends a new seed each time it opens, so the feed
+// is fresh every visit but stays put while scrolling. Without a seed (older
+// builds) the shuffle changes once a day per viewer.
 router.get(
   "/feed",
   maybeAuth,
   asyncHandler(async (req: AuthedRequest, res) => {
     const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 10));
     const offset = Math.max(0, Number(req.query.offset) || 0);
+    const given = typeof req.query.seed === "string" ? req.query.seed.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) : "";
+    const seed = given || `${req.user?.id ?? req.ip ?? "anon"}:${new Date().toISOString().slice(0, 10)}`;
     const { rows } = await query<{ id: string; hls_url: string | null; youtube_video_id: string | null }>(
       `WITH eps AS (
          SELECT v.id, v.title, LEFT(v.description, 300) AS description, v.hls_url, v.youtube_video_id,
@@ -196,11 +201,13 @@ router.get(
        )
        SELECT * FROM eps
         WHERE episode_index = 1 OR (free_episodes IS NULL OR episode_index <= free_episodes)
-        ORDER BY (episode_index = 1) DESC, featured_rank NULLS LAST,
-                 CASE WHEN episode_index = 1 THEN show_updated END DESC NULLS LAST,
-                 COALESCE(published_at, created_at) DESC
+        ORDER BY (episode_index = 1) DESC,
+                 -- Shuffle by viewer and visit. Featured shows get a head start so
+                 -- they usually land in the first screens, but not in a fixed order.
+                 ('x' || substr(md5(id::text || $3), 1, 8))::bit(32)::int::float8 / 4294967296.0
+                   - CASE WHEN featured_rank IS NOT NULL THEN 0.35 ELSE 0 END
         LIMIT $1 OFFSET $2`,
-      [limit + 1, offset]
+      [limit + 1, offset, seed]
     );
     const items = await hideLocked(req.user?.id ?? null, rows.slice(0, limit));
     ok(res, { items, nextOffset: rows.length > limit ? offset + limit : null });

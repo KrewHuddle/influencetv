@@ -11,6 +11,9 @@ import { C, F, PAD } from "@/lib/theme";
 import { minutes, type FeedItem } from "@/lib/types";
 import { useWallet } from "@/store/wallet";
 
+// A new shuffle each time the app opens; the same one while scrolling.
+const FEED_SEED = Math.random().toString(36).slice(2, 12);
+
 interface Feed {
   items: FeedItem[];
   nextOffset: number | null;
@@ -37,7 +40,7 @@ export default function ForYou() {
     if (busy.current || next.current === null) return;
     busy.current = true;
     try {
-      const d = await api.get<Feed>(`/api/transit/feed?offset=${next.current}&limit=10`);
+      const d = await api.get<Feed>(`/api/transit/feed?offset=${next.current}&limit=10&seed=${FEED_SEED}`);
       next.current = d.nextOffset;
       setItems((prev) => {
         const seen = new Set(prev.map((i) => i.id));
