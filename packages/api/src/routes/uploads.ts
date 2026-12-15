@@ -3,7 +3,10 @@ import { Router, type Router as ExpressRouter } from "express";
 import multer from "multer";
 import multerS3 from "multer-s3";
 import { spacesClient, buckets } from "../config/storage";
-import { query } from "../config/database";
+import { z } from "zod";
+import { query, transaction } from "../config/database";
+import { validateBody } from "../utils/validate";
+import { fileEpisode } from "../services/episodeFiling";
 import { redisClient } from "../config/redis";
 import { enqueueTranscode } from "../config/queue";
 import { authenticate, authenticateOrKey } from "../middleware/auth";
@@ -201,6 +204,33 @@ router.post(
     if (!ownsKey(key, req.user!.id) || typeof uploadId !== "string") throw badRequest("Unknown upload");
     await abortMultipartUpload(buckets.uploads, key, uploadId).catch(() => undefined);
     ok(res, { aborted: true });
+  })
+);
+
+// ─────────── POST /file-episode (put an upload in a Transit TV show) ───────────
+// For the production studio that uploads with an access key: files the video
+// as season S episode N of the show it names by its own stable key, making the
+// show (published, in the Transit TV channel) the first time. Episodes then
+// play in order in the app, each one leading to the next.
+const fileEpisodeBody = z.object({
+  videoId: z.string().uuid(),
+  showKey: z.string().trim().min(1).max(100),
+  showTitle: z.string().trim().min(1).max(200),
+  showDescription: z.string().trim().max(4000).nullable().optional(),
+  category: z.enum(["drama", "motivation", "business", "cooking", "faith"]).default("drama"),
+  seasonNumber: z.number().int().min(1).max(999).default(1),
+  episodeNumber: z.number().int().min(1).max(9999),
+  freeEpisodes: z.number().int().min(0).max(9999).nullable().optional(),
+}).strict();
+
+router.post(
+  "/file-episode",
+  authenticateOrKey,
+  creatorRoles,
+  validateBody(fileEpisodeBody),
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const filed = await transaction((c) => fileEpisode(c, req.user!, req.body as z.infer<typeof fileEpisodeBody>));
+    ok(res, filed, filed.createdShow ? 201 : 200);
   })
 );
 
