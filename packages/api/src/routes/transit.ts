@@ -74,7 +74,13 @@ const genreByKey = (v: string) =>
 // Tags that are not worth a Browse chip: the categories again, words too
 // vague to browse by, and the network's own internal markers.
 const HIDDEN_TAGS = new Set(["series", "quick", "daily", "morning", "podcast", "inspiring", ...TRANSIT.categories.map((c) => c.id)]);
-const showTag = (t: string) => !HIDDEN_TAGS.has(t.toLowerCase()) && !/^influence-/i.test(t) && !genreByKey(t);
+// Tags that mean a genre are shown as that genre's chip instead.
+const TAG_GENRE: Record<string, string> = {
+  marriage: "marriage-family", relationships: "marriage-family", family: "marriage-family",
+  entrepreneur: "hustle", "mental health": "real-talk", "second chance": "second-chances",
+};
+const showTag = (t: string) =>
+  !HIDDEN_TAGS.has(t.toLowerCase()) && !/^influence-/i.test(t) && !genreByKey(t) && !TAG_GENRE[t.toLowerCase()];
 
 // GET /api/transit/home — the carousel, then Must-sees, Trending, New,
 // Hidden Gems, and one shelf per category.
@@ -152,10 +158,10 @@ router.get(
     const sort = req.query.sort === "new" ? `${LATEST} DESC NULLS LAST` : `${TRENDING} DESC, s.featured_rank NULLS LAST, s.updated_at DESC`;
     const where = `${IN_APP} AND ($1::text IS NULL OR s.transit_category = $1)
       AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM unnest(s.tags) t WHERE lower(t) = lower($2) OR lower(t) = lower($2) || 's' OR lower(t) || 's' = lower($2)))
-      AND ($4::text IS NULL OR $4 = ANY(s.genres))`;
+      AND ($3::text IS NULL OR $3 = ANY(s.genres))`;
     const [list, count] = await Promise.all([
-      query(`SELECT ${SHOW_CARD} FROM shows s WHERE ${where} ORDER BY ${sort} LIMIT ${per} OFFSET $3`, [category, tag, (page - 1) * per, genre]),
-      query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM shows s WHERE ${where}`, [category, tag, 0, genre]),
+      query(`SELECT ${SHOW_CARD} FROM shows s WHERE ${where} ORDER BY ${sort} LIMIT ${per} OFFSET $4`, [category, tag, genre, (page - 1) * per]),
+      query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM shows s WHERE ${where}`, [category, tag, genre]),
     ]);
     ok(res, {
       shows: list.rows, page, pages: Math.max(1, Math.ceil(count.rows[0].n / per)), total: count.rows[0].n,
