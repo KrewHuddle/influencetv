@@ -5,6 +5,17 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# One deploy at a time. On 2026-12-14 four PRs merged within two minutes and
+# four runs deployed the same droplet at once: concurrent `pnpm install`s
+# collided, one run's `next build` emptied .next while another restarted
+# apex-web (it crash-looped and the site returned 502 for an hour), and the
+# `pm2 restart || pm2 start` fallback left duplicate pm2 processes. With the
+# group, GitHub runs one and keeps only the newest pending run; the skipped
+# ones are redundant anyway, since every run deploys the current main.
+concurrency:
+  group: deploy-apex
+  cancel-in-progress: false
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -42,15 +53,52 @@ jobs:
           username: root
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           envs: NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+          # The action's default is 10 minutes. Three builds on a loaded box
+          # take longer; a run cut off mid `next build` once left an orphaned,
+          # hung build and no BUILD_ID for apex-web to start from.
+          command_timeout: 30m
           script: |
             cd /root/apex
+            # Restart a pm2 process by name, or start it if it does not exist.
+            # Never leaves two copies: the old `pm2 restart X || pm2 start X`
+            # started a second one whenever restart failed (or two deploys
+            # ran at once), and the extra copy crash-looped on a busy port.
+            pm2_up() {
+              name=$1; shift
+              n=$(pm2 jlist 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let l=[];try{l=JSON.parse(s)}catch{};console.log(l.filter(p=>p.name===process.argv[1]).length)})' "$name")
+              if [ "$n" = "1" ]; then
+                pm2 restart "$name" --update-env
+              else
+                [ "$n" = "0" ] || pm2 delete "$name"
+                pm2 start --name "$name" "$@"
+              fi
+            }
             git pull origin main
             pnpm install --frozen-lockfile
             pnpm --filter @apex/api build
             # Apply any new DB migrations (idempotent — tracked in _migrations).
             pnpm --filter @apex/api db:migrate
             export NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY="${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY}"
-            pnpm --filter @apex/web build
+            # Keep the previous web build (without its cache) so a failed or
+            # interrupted build can be rolled back instead of leaving apex-web
+            # with no BUILD_ID, which is a crash loop and a 502 on the site.
+            rm -rf packages/web/.next.prev
+            if [ -f packages/web/.next/BUILD_ID ]; then
+              mkdir -p packages/web/.next.prev
+              (cd packages/web/.next && tar cf - --exclude=./cache .) | (cd packages/web/.next.prev && tar xf -)
+            fi
+            if pnpm --filter @apex/web build && [ -f packages/web/.next/BUILD_ID ]; then
+              WEB_BUILD_OK=1
+              rm -rf packages/web/.next.prev
+            else
+              WEB_BUILD_OK=0
+              echo "::error::web build failed; keeping the previous build and not restarting apex-web"
+              if [ -d packages/web/.next.prev ]; then
+                mkdir -p packages/web/.next.prev/cache
+                [ -d packages/web/.next/cache ] && rm -rf packages/web/.next.prev/cache && mv packages/web/.next/cache packages/web/.next.prev/cache
+                rm -rf packages/web/.next && mv packages/web/.next.prev packages/web/.next
+              fi
+            fi
             # Keep the streaming proxy rules current (only where the snippet is
             # already in use); undo the change if nginx rejects it.
             if [ -f /etc/nginx/snippets/itvn-hls.conf ]; then
@@ -58,22 +106,25 @@ jobs:
               cp infrastructure/nginx/itvn-streaming-proxy.conf /etc/nginx/snippets/itvn-hls.conf
               if nginx -t; then systemctl reload nginx; else cp /root/itvn-hls.conf.bak /etc/nginx/snippets/itvn-hls.conf; fi
             fi
-            pm2 restart apex-api || pm2 start packages/api/dist/index.js --name apex-api
+            pm2_up apex-api packages/api/dist/index.js
             # Exactly one web process. A stray copy left holding :3001 kept serving
             # an old build while pm2's copies crash-looped, so free the port first.
-            pm2 delete apex-web >/dev/null 2>&1 || true
-            for pid in $(ss -ltnpH 'sport = :3001' 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do kill "$pid" 2>/dev/null || true; done
-            sleep 2
-            pm2 start "pnpm --filter @apex/web start" --name apex-web
-            pm2 save >/dev/null 2>&1 || true
+            # Only when there is a build to start from (see WEB_BUILD_OK above).
+            if [ "$WEB_BUILD_OK" = "1" ]; then
+              pm2 delete apex-web >/dev/null 2>&1 || true
+              for pid in $(ss -ltnpH 'sport = :3001' 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do kill "$pid" 2>/dev/null || true; done
+              sleep 2
+              pm2 start --name apex-web "pnpm --filter @apex/web start"
+            fi
             # Flash-sale worker runs here (transcode moved to the streaming droplet,
             # gated off via RUN_TRANSCODE_IN_MAIN_WORKER=false in .env).
-            pm2 restart apex-worker || pm2 start bash --name apex-worker --cwd /root/apex -- -c "pnpm --filter @apex/api worker"
+            pm2_up apex-worker bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker"
             # Transit TV website (gettransittv.com), served on :3002 and talking to
             # the API on this machine.
             export API_ORIGIN=http://127.0.0.1:3000
             pnpm --filter @apex/transit-web build
-            pm2 restart apex-transit --update-env || pm2 start "pnpm --filter @apex/transit-web start" --name apex-transit
+            pm2_up apex-transit "pnpm --filter @apex/transit-web start"
+            pm2 save >/dev/null 2>&1 || true
             # gettransittv.com certificate: once the domain points at this server,
             # serve it over plain HTTP, ask Let's Encrypt for a certificate, then
             # switch to the HTTPS site below. Retries on every deploy until it works.
@@ -97,3 +148,5 @@ jobs:
               ln -sf /etc/nginx/sites-available/gettransittv.conf /etc/nginx/sites-enabled/gettransittv.conf
               if nginx -t; then systemctl reload nginx; else rm -f /etc/nginx/sites-enabled/gettransittv.conf; fi
             fi
+            # Everything else is deployed; a failed web build still fails the run.
+            [ "$WEB_BUILD_OK" = "1" ]
