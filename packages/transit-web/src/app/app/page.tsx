@@ -1,12 +1,20 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 
 export const metadata: Metadata = { title: "Get the app" };
 
-// Store links go live when the apps are published.
-const IOS = process.env.NEXT_PUBLIC_APP_STORE_URL || "";
-const ANDROID = process.env.NEXT_PUBLIC_PLAY_STORE_URL || "";
+// Live store listings. The env vars can still override them.
+const IOS = process.env.NEXT_PUBLIC_APP_STORE_URL || "https://apps.apple.com/app/id6846221358";
+const ANDROID =
+  process.env.NEXT_PUBLIC_PLAY_STORE_URL || "https://play.google.com/store/apps/details?id=com.gettransittv.app";
 
+// Smart link: phones go straight to their store; computers see both buttons.
 export default function AppPage() {
+  const ua = headers().get("user-agent") || "";
+  if (/iPhone|iPad|iPod/i.test(ua)) redirect(IOS);
+  if (/Android/i.test(ua)) redirect(ANDROID);
+
   return (
     <div className="mx-auto max-w-2xl px-4 py-16 text-center">
       {/* eslint-disable-next-line @next/next/no-img-element */}
