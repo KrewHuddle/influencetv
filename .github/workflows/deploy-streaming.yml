@@ -10,6 +10,11 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      force_transcode_restart:
+        description: "Restart video processing even if a video looks busy (use when uploads are stuck)"
+        type: boolean
+        default: false
 
 # One streaming deploy at a time (see deploy.yml for the 2026-12-14 incident:
 # two concurrent `pnpm install`s here failed with ENOENT on a chmod).
@@ -70,12 +75,14 @@ jobs:
             # Busy = ffmpeg is working on an upload, or its work folder was
             # written to in the last 30 minutes (covers the gaps between
             # steps and the upload of the finished files).
-            if pgrep -a -x ffmpeg | grep -q apex-transcoding || [ -n "$(find /tmp/apex-transcoding -type f -mmin -30 2>/dev/null | head -1)" ]; then
+            if [ "${{ github.event.inputs.force_transcode_restart }}" != "true" ] && { pgrep -a -x ffmpeg | grep -q apex-transcoding || [ -n "$(find /tmp/apex-transcoding -type f -mmin -30 2>/dev/null | head -1)" ]; }; then
               echo "A video is being processed: leaving apex-transcode running."
             else
               # A process first started under `nice -n 19` keeps that wrapper
               # across `pm2 restart`: drop it once so it starts as below.
               if pm2 describe apex-transcode 2>/dev/null | grep -q "nice -n"; then pm2 delete apex-transcode; fi
+              # A forced restart also stops a hung ffmpeg left from the old worker.
+              if [ "${{ github.event.inputs.force_transcode_restart }}" = "true" ]; then pkill -9 -f "ffmpeg.*apex-transcoding" || true; fi
               TRANSCODE_CONCURRENCY=1 pm2_up apex-transcode bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker:transcode"
             fi
             pm2_up apex-webcam bash --cwd /root/apex -- -c "pnpm --filter @apex/api webcam-relay"

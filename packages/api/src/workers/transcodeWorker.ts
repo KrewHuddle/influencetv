@@ -23,6 +23,8 @@ const LADDER: Array<[string, number, string]> = [
   ["360p", 360, "400k"],
 ];
 
+const STALL_MS = 15 * 60 * 1000;
+
 function run(cmd: string, args: string[], attempt?: Attempt): Promise<void> {
   return new Promise((resolve, reject) => {
     // ffmpeg shares the droplet with the live playout encoder, so it runs at
@@ -33,13 +35,30 @@ function run(cmd: string, args: string[], attempt?: Attempt): Promise<void> {
     if (attempt) trackChild(attempt, p);
     let stderr = "";
     // Keep only the tail: hours of progress lines would otherwise pile up in memory.
-    p.stderr.on("data", (d) => (stderr = (stderr + d.toString()).slice(-4000)));
-    p.on("error", reject);
-    p.on("close", (code) =>
-      code === 0
-        ? resolve()
-        : reject(new Error(`${cmd} exited ${code}: ${stderr.slice(-500)}`))
-    );
+    // ffmpeg prints progress every second or so. If it goes silent for
+    // STALL_MS it has hung (2026-12-16: one job sat for 7 hours and blocked
+    // every upload behind it), so stop it and let the job fail or retry.
+    let stalled = false;
+    let watchdog = setTimeout(() => kill(), STALL_MS);
+    const kill = () => {
+      stalled = true;
+      p.kill("SIGKILL");
+    };
+    p.stderr.on("data", (d) => {
+      stderr = (stderr + d.toString()).slice(-4000);
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => kill(), STALL_MS);
+    });
+    p.on("error", (e) => {
+      clearTimeout(watchdog);
+      reject(e);
+    });
+    p.on("close", (code) => {
+      clearTimeout(watchdog);
+      if (code === 0) resolve();
+      else if (stalled) reject(new Error(`${cmd} made no progress for ${STALL_MS / 60000} minutes and was stopped`));
+      else reject(new Error(`${cmd} exited ${code}: ${stderr.slice(-500)}`));
+    });
   });
 }
 
