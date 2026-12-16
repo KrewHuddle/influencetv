@@ -1,5 +1,6 @@
 "use client";
 import { Suspense, useState } from "react";
+import { readSource } from "@/lib/haggleSource";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, X } from "lucide-react";
@@ -81,6 +82,8 @@ function CheckoutContent() {
         {
           items: items.map((i) => ({ productId: i.productId, variantId: i.variantId, quantity: i.quantity })),
           shippingAddress: address,
+          sourceVideoId: readSource().videoId,
+          sourceChannelId: readSource().channelId,
         }
       );
       setClientSecret(res.clientSecret);

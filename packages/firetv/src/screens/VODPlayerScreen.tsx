@@ -121,7 +121,7 @@ export function VODPlayerScreen({ route, navigation }: Props) {
     }
     return false;
   };
-  const shopLayer = shop.length ? shopOpen ? <ShopPanel items={shop} /> : <ShopTag count={shop.length} /> : null;
+  const shopLayer = shop.length ? shopOpen ? <ShopPanel items={shop} videoId={videoId} /> : <ShopTag count={shop.length} /> : null;
 
   const subtitle = video?.episode
     ? [video.episode.showTitle, episodeLabel(video.episode.seasonNumber, video.episode.episodeNumber)]

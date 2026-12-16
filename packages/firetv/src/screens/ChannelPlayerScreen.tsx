@@ -159,7 +159,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
           <Text style={styles.productPrice}>${(product.price / 100).toFixed(2)}</Text>
           {product.productId ? (
             <View style={styles.productQr}>
-              <QRCode value={productUrl(product.productId)} size={120} backgroundColor="#fff" color="#000" />
+              <QRCode value={productUrl(product.productId, { c: channelId })} size={120} backgroundColor="#fff" color="#000" />
               <Text style={styles.productScan}>Scan to buy</Text>
             </View>
           ) : null}

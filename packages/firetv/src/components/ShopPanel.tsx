@@ -6,7 +6,11 @@ import { COLORS, SAFE } from "../lib/constants";
 // Haggle on the TV: scan the code with a phone to buy on the website.
 
 export const SITE_URL = "https://influencetvnetwork.com";
-export const productUrl = (id: string) => `${SITE_URL}/shop/product/${id}`;
+/** Product page link; v/c say which video or channel sold it (for the creator's credit). */
+export const productUrl = (id: string, from?: { v?: string | null; c?: string | null }) => {
+  const q = [from?.v ? `v=${from.v}` : "", from?.c ? `c=${from.c}` : "", "src=firetv"].filter(Boolean).join("&");
+  return `${SITE_URL}/shop/product/${id}?${q}`;
+};
 
 export interface ShopItem {
   id: string;
@@ -29,7 +33,7 @@ export function ShopTag({ count }: { count: number }) {
 }
 
 /** Products with a QR code each, over the right side of the video. */
-export function ShopPanel({ items }: { items: ShopItem[] }) {
+export function ShopPanel({ items, videoId }: { items: ShopItem[]; videoId?: string }) {
   return (
     <View style={styles.panel} pointerEvents="none">
       <Text style={styles.kicker}>SHOP THIS VIDEO</Text>
@@ -37,7 +41,7 @@ export function ShopPanel({ items }: { items: ShopItem[] }) {
       {items.slice(0, 3).map((p) => (
         <View key={p.id} style={styles.row}>
           <View style={styles.qr}>
-            <QRCode value={productUrl(p.id)} size={132} backgroundColor="#fff" color="#000" />
+            <QRCode value={productUrl(p.id, { v: videoId })} size={132} backgroundColor="#fff" color="#000" />
           </View>
           <View style={styles.info}>
             {p.thumbnail ? <Image source={{ uri: p.thumbnail }} style={styles.thumb} resizeMode="cover" /> : null}

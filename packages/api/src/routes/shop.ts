@@ -8,6 +8,8 @@ import { ok } from "../utils/response";
 import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
 import { parsePagination, paginate } from "../utils/pagination";
 import { sendEmail } from "../config/email";
+import { env } from "../config/env";
+import QRCode from "qrcode";
 import { isRemoteImageNSFW } from "../services/moderation";
 import type { AuthedRequest } from "../types";
 
@@ -20,6 +22,20 @@ interface CartItem {
 }
 
 const sellerRoles = requireRole("seller", "creator", "super_admin");
+
+const isHttpsUrl = (u: string): boolean => {
+  try {
+    return new URL(u).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+/** A paused shop can't list or change products. */
+async function assertCanSell(userId: string): Promise<void> {
+  const { rows } = await query<{ seller_status: string }>("SELECT seller_status FROM users WHERE id = $1", [userId]);
+  if (rows[0]?.seller_status === "suspended") throw forbidden("Your shop is paused");
+}
+const isUuidish = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 
 // ─────────────────────── product management ───────────────────────
 
@@ -35,8 +51,13 @@ router.post(
       trackInventory?: boolean; imageUrls?: string[]; tags?: string[];
       weightGrams?: number; requiresShipping?: boolean;
       variants?: Array<{ name: string; sku?: string; priceCents?: number; inventoryCount?: number; option1Name?: string; option1Value?: string }>;
+      affiliateUrl?: string; affiliateNetwork?: string;
     };
-    if (!b.title || !b.basePriceCents || b.basePriceCents <= 0) {
+    await assertCanSell(req.user!.id);
+    // Affiliate products are bought at the retailer through a tracked link.
+    const affiliateUrl = typeof b.affiliateUrl === "string" && b.affiliateUrl.trim() ? b.affiliateUrl.trim() : null;
+    if (affiliateUrl && !isHttpsUrl(affiliateUrl)) throw badRequest("Affiliate link must be an https:// link");
+    if (!b.title || (!affiliateUrl && (!b.basePriceCents || b.basePriceCents <= 0))) {
       throw badRequest("title and basePriceCents required");
     }
     if (!b.imageUrls || b.imageUrls.length === 0) {
@@ -66,14 +87,16 @@ router.post(
         `INSERT INTO products
            (seller_id, title, description, category, is_digital, base_price_cents,
             compare_at_price_cents, inventory_count, track_inventory, thumbnail_url,
-            image_urls, tags, weight_grams, requires_shipping, status, rejection_reason)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+            image_urls, tags, weight_grams, requires_shipping, status, rejection_reason,
+            kind, affiliate_url, affiliate_network)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
         [
           req.user!.id, b.title, b.description ?? null, b.category ?? null,
-          b.isDigital ?? false, b.basePriceCents, b.compareAtPriceCents ?? null,
-          b.inventoryCount ?? 0, b.trackInventory ?? true, imageUrls[0],
+          b.isDigital ?? false, Math.max(0, Math.round(b.basePriceCents ?? 0)), b.compareAtPriceCents ?? null,
+          affiliateUrl ? 0 : b.inventoryCount ?? 0, affiliateUrl ? false : b.trackInventory ?? true, imageUrls[0],
           imageUrls, b.tags ?? null, b.weightGrams ?? null,
-          b.requiresShipping ?? !b.isDigital, moderationStatus, rejectionReason,
+          affiliateUrl ? false : b.requiresShipping ?? !b.isDigital, moderationStatus, rejectionReason,
+          affiliateUrl ? "affiliate" : "sold", affiliateUrl, b.affiliateNetwork?.slice(0, 60) ?? null,
         ]
       );
       for (const v of b.variants ?? []) {
@@ -108,7 +131,7 @@ router.get(
     const countParams = [...params];
     params.push(p.limit, p.offset);
     const items = await query(
-      `SELECT p.id, p.title, p.thumbnail_url, p.base_price_cents, p.compare_at_price_cents, p.category,
+      `SELECT p.id, p.title, p.thumbnail_url, p.base_price_cents, p.compare_at_price_cents, p.category, p.kind,
               u.username AS seller_username, u.display_name AS seller_name
        FROM products p JOIN users u ON u.id = p.seller_id WHERE ${where} ORDER BY p.created_at DESC
        LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -127,11 +150,13 @@ router.get(
   "/products/:productId",
   asyncHandler(async (req, res) => {
     const { rows } = await query(
-      `SELECT p.*, u.display_name AS seller_name
+      `SELECT p.*, u.display_name AS seller_name, p.affiliate_url IS NOT NULL AS has_affiliate_link
        FROM products p JOIN users u ON u.id=p.seller_id WHERE p.id=$1`,
       [req.params.productId]
     );
     if (!rows[0]) throw notFound("Product not found");
+    // The retailer link is only handed out through the tracked /out redirect.
+    delete (rows[0] as Record<string, unknown>).affiliate_url;
     const variants = await query(
       "SELECT id, name, sku, price_cents, inventory_count, option1_name, option1_value FROM product_variants WHERE product_id=$1",
       [req.params.productId]
@@ -157,9 +182,12 @@ router.patch(
     const b = req.body as {
       title?: string; description?: string; basePriceCents?: number;
       inventoryCount?: number; imageUrls?: string[]; tags?: string[];
+      affiliateUrl?: string; affiliateNetwork?: string;
     };
-    // Re-review if title/images changed.
-    const reReview = b.title != null || b.imageUrls != null;
+    await assertCanSell(req.user!.id);
+    if (b.affiliateUrl != null && !isHttpsUrl(b.affiliateUrl.trim())) throw badRequest("Affiliate link must be an https:// link");
+    // Re-review if title/images/retailer link changed.
+    const reReview = b.title != null || b.imageUrls != null || b.affiliateUrl != null;
     // Re-scan changed images (same policy as create): flagged → auto-reject.
     let nsfwRejected = false;
     let rejectionReason: string | null = null;
@@ -183,13 +211,14 @@ router.patch(
          thumbnail_url=COALESCE($7,thumbnail_url),
          status=CASE WHEN $8 THEN 'rejected' WHEN $9 THEN 'pending' ELSE status END,
          rejection_reason=CASE WHEN $8 THEN $10 WHEN $9 THEN NULL ELSE rejection_reason END,
+         affiliate_url=COALESCE($12,affiliate_url), affiliate_network=COALESCE($13,affiliate_network),
          updated_at=NOW()
        WHERE id=$11 RETURNING id, title, status`,
       [
         b.title ?? null, b.description ?? null, b.basePriceCents ?? null,
         b.inventoryCount ?? null, b.imageUrls ?? null, b.tags ?? null,
         b.imageUrls?.[0] ?? null, nsfwRejected, reReview, rejectionReason,
-        req.params.productId,
+        req.params.productId, b.affiliateUrl?.trim() ?? null, b.affiliateNetwork?.slice(0, 60) ?? null,
       ]
     );
     ok(res, { product: rows[0] });
@@ -269,9 +298,11 @@ router.post(
   // Anyone with an account can buy; a paid plan is not needed to shop.
   authenticate,
   asyncHandler(async (req: AuthedRequest, res) => {
-    const { items, shippingAddress } = req.body as {
+    const { items, shippingAddress, sourceVideoId, sourceChannelId } = req.body as {
       items: CartItem[];
       shippingAddress?: unknown;
+      sourceVideoId?: string;
+      sourceChannelId?: string;
     };
     if (!Array.isArray(items) || items.length === 0) {
       throw badRequest("No items");
@@ -285,8 +316,9 @@ router.post(
       inventory_count: number;
       track_inventory: boolean;
       status: string;
+      kind: string;
     }>(
-      `SELECT id, seller_id, base_price_cents, inventory_count, track_inventory, status
+      `SELECT id, seller_id, base_price_cents, inventory_count, track_inventory, status, kind
        FROM products WHERE id = ANY($1::uuid[])`,
       [ids]
     );
@@ -296,13 +328,17 @@ router.post(
     if (sellerIds.size > 1) throw badRequest("All items must be from one seller");
 
     const sellerId = products[0].seller_id;
-    const seller = await query<{ stripe_account_id: string | null }>(
-      "SELECT stripe_account_id FROM users WHERE id = $1",
+    if (products.some((p) => p.kind === "affiliate")) {
+      throw badRequest("This item is sold by the retailer; use its Buy link", "AFFILIATE_ITEM");
+    }
+    const seller = await query<{ stripe_account_id: string | null; seller_status: string; role: string }>(
+      "SELECT stripe_account_id, seller_status, role FROM users WHERE id = $1",
       [sellerId]
     );
     if (!seller.rows[0]?.stripe_account_id) {
       throw badRequest("Seller cannot accept payments yet");
     }
+    if (seller.rows[0].seller_status === "suspended") throw badRequest("This shop is paused", "SELLER_SUSPENDED");
 
     let subtotal = 0;
     for (const item of items) {
@@ -319,9 +355,13 @@ router.post(
     const orderId = await transaction(async (c) => {
       const o = await c.query<{ id: string }>(
         `INSERT INTO orders
-           (buyer_id, seller_id, status, subtotal_cents, platform_fee_cents, shipping_address)
-         VALUES ($1,$2,'pending',$3,$4,$5) RETURNING id`,
-        [req.user!.id, sellerId, subtotal, platformFee, shippingAddress ? JSON.stringify(shippingAddress) : null]
+           (buyer_id, seller_id, status, subtotal_cents, platform_fee_cents, shipping_address,
+            source_video_id, source_channel_id)
+         VALUES ($1,$2,'pending',$3,$4,$5,$6,$7) RETURNING id`,
+        [
+          req.user!.id, sellerId, subtotal, platformFee, shippingAddress ? JSON.stringify(shippingAddress) : null,
+          isUuidish(sourceVideoId) ? sourceVideoId : null, isUuidish(sourceChannelId) ? sourceChannelId : null,
+        ]
       );
       for (const item of items) {
         const p = products.find((x) => x.id === item.productId)!;
@@ -363,8 +403,9 @@ router.post(
       trackingNumber: string;
       carrier: string;
     };
-    const { rows } = await query<{ buyer_id: string; seller_id: string }>(
-      "SELECT buyer_id, seller_id FROM orders WHERE id=$1",
+    if (!trackingNumber?.trim()) throw badRequest("Tracking number required");
+    const { rows } = await query<{ buyer_id: string; seller_id: string; status: string }>(
+      "SELECT buyer_id, seller_id, status FROM orders WHERE id=$1",
       [req.params.orderId]
     );
     const order = rows[0];
@@ -372,6 +413,7 @@ router.post(
     if (order.seller_id !== req.user!.id && req.user!.role !== "super_admin") {
       throw forbidden("Not your order");
     }
+    if (!["paid", "processing", "shipped"].includes(order.status)) throw badRequest(`Can't ship a ${order.status} order`);
 
     await query(
       `UPDATE orders SET status='shipped', tracking_number=$1, shipping_carrier=$2,
@@ -385,9 +427,9 @@ router.post(
     if (buyer.rows[0]) {
       await sendEmail(
         buyer.rows[0].email,
-        "Your Apex order shipped",
-        `<p>Your order is on its way. ${carrier} tracking: ${trackingNumber}</p>`,
-        `Your Apex order shipped. ${carrier}: ${trackingNumber}`
+        "Your Haggle TV order shipped",
+        `<p>Your order is on its way. ${escapeHtml(carrier)} tracking: ${escapeHtml(trackingNumber)}</p><p>See your orders: <a href="${env.FRONTEND_URL}/account/orders">${env.FRONTEND_URL}/account/orders</a></p>`,
+        `Your Haggle TV order shipped. ${carrier}: ${trackingNumber}`
       );
     }
     ok(res, { success: true });
@@ -410,7 +452,11 @@ router.get(
     }
     params.push(p.limit, p.offset);
     const items = await query(
-      `SELECT id, order_number, buyer_id, status, subtotal_cents, tracking_number, created_at
+      `SELECT id, order_number, buyer_id, status, subtotal_cents, refunded_cents, tracking_number, shipping_carrier,
+              shipping_address, created_at,
+              (SELECT u.display_name FROM users u WHERE u.id = orders.buyer_id) AS buyer_name,
+              (SELECT string_agg(oi.quantity || ' × ' || p.title, ', ') FROM order_items oi JOIN products p ON p.id = oi.product_id
+                WHERE oi.order_id = orders.id) AS items_summary
        FROM orders WHERE ${where}
        ORDER BY created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
       params
@@ -420,6 +466,170 @@ router.get(
       params.slice(0, statusFilter ? 2 : 1)
     );
     ok(res, paginate(items.rows, Number(count.rows[0].n), p));
+  })
+);
+
+// ─────────────────────── Haggle TV additions ───────────────────────
+
+function escapeHtml(v: string): string {
+  return String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+// GET /api/shop/products/:productId/out?v=&c=&src= — tracked jump to an
+// affiliate product's retailer page (the network earns the retailer's commission).
+router.get(
+  "/products/:productId/out",
+  asyncHandler(async (req, res) => {
+    if (!isUuidish(req.params.productId)) throw notFound("Product not found");
+    const { rows } = await query<{ affiliate_url: string | null; status: string }>(
+      "SELECT affiliate_url, status FROM products WHERE id = $1",
+      [req.params.productId]
+    );
+    const p = rows[0];
+    if (!p?.affiliate_url || p.status !== "approved" || !isHttpsUrl(p.affiliate_url)) throw notFound("Product not found");
+    const v = isUuidish(req.query.v) ? req.query.v : null;
+    const c = isUuidish(req.query.c) ? req.query.c : null;
+    const src = typeof req.query.src === "string" ? req.query.src.slice(0, 30) : "web";
+    await query(
+      `INSERT INTO affiliate_clicks (product_id, video_id, channel_id, source)
+       SELECT $1, (SELECT id FROM videos WHERE id = $2), (SELECT id FROM channels WHERE id = $3), $4`,
+      [req.params.productId, v, c, src]
+    ).catch(() => undefined);
+    await query("UPDATE products SET click_count = click_count + 1 WHERE id = $1", [req.params.productId]).catch(() => undefined);
+    res.redirect(302, p.affiliate_url);
+  })
+);
+
+// GET /api/shop/qr.png?u= — QR code image for TV apps that can't draw one
+// (Roku). Only encodes links to this site.
+router.get(
+  "/qr.png",
+  asyncHandler(async (req, res) => {
+    const u = typeof req.query.u === "string" ? req.query.u : "";
+    let ok2 = false;
+    try {
+      const url = new URL(u);
+      const site = new URL(env.FRONTEND_URL);
+      ok2 = url.protocol === "https:" && (url.host === site.host || url.host.endsWith(`.${site.host}`));
+    } catch {
+      ok2 = false;
+    }
+    if (!ok2 || u.length > 500) throw badRequest("Only links to this site");
+    const png = await QRCode.toBuffer(u, { margin: 1, width: 320, errorCorrectionLevel: "M" });
+    res.set("Content-Type", "image/png").set("Cache-Control", "public, max-age=86400").send(png);
+  })
+);
+
+/** An order the caller may see: its buyer, its seller, or network staff. */
+async function loadOrder(orderId: string) {
+  if (!isUuidish(orderId)) throw notFound("Order not found");
+  const { rows } = await query<{
+    id: string; order_number: string; buyer_id: string; seller_id: string; status: string;
+    subtotal_cents: number; refunded_cents: number; stripe_payment_intent_id: string | null;
+  }>(
+    `SELECT id, order_number, buyer_id, seller_id, status, subtotal_cents, refunded_cents, stripe_payment_intent_id
+     FROM orders WHERE id = $1`,
+    [orderId]
+  );
+  if (!rows[0]) throw notFound("Order not found");
+  return rows[0];
+}
+
+// GET /api/shop/my-orders — the buyer's orders.
+router.get(
+  "/my-orders",
+  authenticate,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const { rows } = await query(
+      `SELECT o.id, o.order_number, o.status, o.subtotal_cents, o.refunded_cents, o.tracking_number, o.shipping_carrier,
+              o.created_at, o.shipped_at, o.delivered_at,
+              u.display_name AS seller_name,
+              COALESCE(json_agg(json_build_object('title', p.title, 'quantity', oi.quantity,
+                'thumbnail_url', p.thumbnail_url, 'unit_price_cents', oi.unit_price_cents))
+                FILTER (WHERE oi.id IS NOT NULL), '[]') AS items
+       FROM orders o
+       JOIN users u ON u.id = o.seller_id
+       LEFT JOIN order_items oi ON oi.order_id = o.id
+       LEFT JOIN products p ON p.id = oi.product_id
+       WHERE o.buyer_id = $1 AND o.status <> 'pending'
+       GROUP BY o.id, u.display_name
+       ORDER BY o.created_at DESC LIMIT 100`,
+      [req.user!.id]
+    );
+    ok(res, { items: rows });
+  })
+);
+
+// POST /api/shop/orders/:orderId/delivered (seller or admin)
+router.post(
+  "/orders/:orderId/delivered",
+  authenticate,
+  requireRole("seller", "creator", "super_admin"),
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const o = await loadOrder(req.params.orderId);
+    if (o.seller_id !== req.user!.id && req.user!.role !== "super_admin") throw forbidden("Not your order");
+    if (o.status !== "shipped") throw badRequest("Only shipped orders can be marked delivered");
+    await query("UPDATE orders SET status='delivered', delivered_at=NOW(), updated_at=NOW() WHERE id=$1", [o.id]);
+    ok(res, { status: "delivered" });
+  })
+);
+
+// POST /api/shop/orders/:orderId/refund { amountCents?, reason? } (seller or admin)
+// Refunds through Stripe; the seller's share and the network fee are both
+// taken back in proportion.
+router.post(
+  "/orders/:orderId/refund",
+  authenticate,
+  requireRole("seller", "creator", "super_admin"),
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const o = await loadOrder(req.params.orderId);
+    if (o.seller_id !== req.user!.id && req.user!.role !== "super_admin") throw forbidden("Not your order");
+    if (!["paid", "processing", "shipped", "delivered"].includes(o.status)) throw badRequest(`Can't refund a ${o.status} order`);
+    if (!o.stripe_payment_intent_id) throw badRequest("This order has no payment to refund");
+    const left = (o.subtotal_cents ?? 0) - (o.refunded_cents ?? 0);
+    const b = (req.body ?? {}) as { amountCents?: number; reason?: string };
+    const amount = b.amountCents == null ? left : Math.round(Number(b.amountCents));
+    if (!Number.isFinite(amount) || amount <= 0 || amount > left) throw badRequest(`Refund must be between $0.01 and $${(left / 100).toFixed(2)}`);
+    await stripe.refunds.create(
+      {
+        payment_intent: o.stripe_payment_intent_id,
+        amount,
+        reverse_transfer: true,
+        refund_application_fee: true,
+        metadata: { orderId: o.id },
+      },
+      { idempotencyKey: `refund-${o.id}-${o.refunded_cents}-${amount}` }
+    );
+    const full = amount === left;
+    await query(
+      `UPDATE orders SET refunded_cents = refunded_cents + $2, refund_reason = $3, refunded_at = NOW(),
+         status = CASE WHEN $4 THEN 'refunded'::order_status ELSE status END, updated_at = NOW()
+       WHERE id = $1`,
+      [o.id, amount, b.reason?.slice(0, 500) ?? null, full]
+    );
+    const buyer = await query<{ email: string }>("SELECT email FROM users WHERE id=$1", [o.buyer_id]);
+    if (buyer.rows[0]) {
+      const msg = `We refunded $${(amount / 100).toFixed(2)} for order ${o.order_number}. It can take 5 to 10 business days to show on your statement.`;
+      await sendEmail(buyer.rows[0].email, "Your Haggle TV refund", `<p>${msg}</p>`, msg).catch(() => undefined);
+    }
+    ok(res, { refundedCents: amount, status: full ? "refunded" : o.status });
+  })
+);
+
+// POST /api/shop/orders/:orderId/cancel — drop an order that was never paid (buyer, seller or admin).
+router.post(
+  "/orders/:orderId/cancel",
+  authenticate,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const o = await loadOrder(req.params.orderId);
+    const mine = o.buyer_id === req.user!.id || o.seller_id === req.user!.id || req.user!.role === "super_admin";
+    if (!mine) throw forbidden("Not your order");
+    if (o.status !== "pending") throw badRequest("Paid orders are refunded, not cancelled");
+    if (o.stripe_payment_intent_id) {
+      await stripe.paymentIntents.cancel(o.stripe_payment_intent_id).catch(() => undefined);
+    }
+    await query("UPDATE orders SET status='cancelled', cancelled_at=NOW(), updated_at=NOW() WHERE id=$1", [o.id]);
+    ok(res, { status: "cancelled" });
   })
 );
 
