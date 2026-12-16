@@ -82,7 +82,13 @@ jobs:
               # across `pm2 restart`: drop it once so it starts as below.
               if pm2 describe apex-transcode 2>/dev/null | grep -q "nice -n"; then pm2 delete apex-transcode; fi
               # A forced restart also stops a hung ffmpeg left from the old worker.
-              if [ "${{ github.event.inputs.force_transcode_restart }}" = "true" ]; then pkill -9 -f "ffmpeg.*apex-transcoding" || true; fi
+              if [ "${{ github.event.inputs.force_transcode_restart }}" = "true" ]; then
+                # Match ffmpeg by name, then check its arguments: `pkill -f` on
+                # the pattern also matched (and killed) this deploy script.
+                for pid in $(pgrep -x ffmpeg || true); do
+                  if tr '\0' ' ' < /proc/$pid/cmdline 2>/dev/null | grep -q apex-transcoding; then kill -9 "$pid" || true; fi
+                done
+              fi
               TRANSCODE_CONCURRENCY=1 pm2_up apex-transcode bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker:transcode"
             fi
             pm2_up apex-webcam bash --cwd /root/apex -- -c "pnpm --filter @apex/api webcam-relay"
