@@ -5,6 +5,7 @@ import { Image } from "expo-image";
 import * as WebBrowser from "expo-web-browser";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { HlsPlayer } from "@/components/HlsPlayer";
+import { Preroll } from "@/components/Preroll";
 import { YouTubePlayer } from "@/components/YouTubePlayer";
 import { Kicker, Loading, Message } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -72,7 +73,9 @@ export default function Watch() {
       {video.youtube_video_id ? (
         <YouTubePlayer videoId={video.youtube_video_id} startAt={startAt} onProgress={onProgress} onEnd={onEnd} style={styles.player} />
       ) : video.hls_url ? (
-        <HlsPlayer url={video.hls_url} title={video.title} image={video.thumbnail_url} startAt={startAt} onProgress={onProgress} onEnd={onEnd} style={styles.player} />
+        <Preroll videoId={video.id} style={styles.player}>
+          <HlsPlayer url={video.hls_url} title={video.title} image={video.thumbnail_url} startAt={startAt} onProgress={onProgress} onEnd={onEnd} style={styles.player} />
+        </Preroll>
       ) : (
         <View style={[styles.player, styles.center]}>
           {video.thumbnail_url ? <Image source={video.thumbnail_url} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
