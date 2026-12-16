@@ -28,6 +28,17 @@ export async function enqueueTranscode(job: TranscodeJob): Promise<void> {
   await transcodeQueue.add("transcode", job, { jobId: job.videoId });
 }
 
+// ─── Copying videos in from Google Drive ───
+export const DRIVE_IMPORT_QUEUE = "drive-import";
+export interface DriveImportJob { videoId: string; driveFileId: string; size: number; key: string; userId: string }
+export const driveImportQueue = new Queue<DriveImportJob, void, string>(DRIVE_IMPORT_QUEUE, {
+  connection: bullConnection,
+  defaultJobOptions: { attempts: 3, backoff: { type: "exponential", delay: 30_000 }, removeOnComplete: 200, removeOnFail: 500 },
+});
+export async function enqueueDriveImport(job: DriveImportJob): Promise<void> {
+  await driveImportQueue.add("import", job, { jobId: job.videoId });
+}
+
 // ─── Flash-sale scheduling ───
 export const FLASH_SALE_QUEUE = "flash-sale";
 

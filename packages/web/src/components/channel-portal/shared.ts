@@ -27,7 +27,9 @@ export interface PortalChannel {
 export interface LibraryVideo {
   id: string;
   title: string | null;
-  status: "uploading" | "processing" | "ready" | "failed" | "rejected";
+  status: "uploading" | "processing" | "ready" | "scheduled" | "failed" | "rejected";
+  /** Waiting to be released: when it goes out, if a time is set. */
+  release_at?: string | null;
   rejection_reason: string | null;
   duration_seconds: number | null;
   thumbnail_url: string | null;

@@ -6,7 +6,7 @@ import { api, swrFetcher } from "@/lib/api";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
-import { apiError, formatLength, type LibraryVideo } from "./shared";
+import { apiError, formatDateTime, formatLength, type LibraryVideo } from "./shared";
 import { YouTubeImport } from "./YouTubeImport";
 import { SwapYouTubeFiles } from "./SwapYouTubeFiles";
 
@@ -15,6 +15,7 @@ const STATUS: Record<
   { label: string; tone: "success" | "warn" | "live" | "neutral" }
 > = {
   ready: { label: "Ready to air", tone: "success" },
+  scheduled: { label: "Waiting to release", tone: "warn" },
   processing: { label: "Processing", tone: "warn" },
   uploading: { label: "Uploading", tone: "neutral" },
   failed: { label: "Failed", tone: "live" },
@@ -174,6 +175,11 @@ export function LibraryTab({ channelId }: { channelId: string }) {
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
+                {v.status === "scheduled" ? (
+                  <p className="mt-1 text-[12px] text-itv-warn">
+                    Hidden from viewers. {v.release_at ? `Goes out ${formatDateTime(v.release_at)}.` : "Waiting for someone to release it."}
+                  </p>
+                ) : null}
                 {v.replacing_since ? (
                   <p className="mt-1 text-[12px] text-itv-warn">
                     Processing your file… YouTube keeps playing until it&rsquo;s ready.

@@ -7,82 +7,15 @@
  * can do exactly what that person can do in the admin or channel portal, with
  * the same checks (channel access, overlap protection, library ownership).
  */
-import { env } from "../config/env";
 import { query } from "../config/database";
-import { signAccessToken } from "../utils/tokens";
 import type { AuthUser } from "../types";
-
-export interface AiTool {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-  /** Changes something (logged to ai_actions). */
-  writes?: boolean;
-  run: (ctx: ToolContext, args: Record<string, unknown>) => Promise<unknown>;
-}
-
-export interface ToolContext {
-  user: AuthUser;
-  api: (method: string, path: string, body?: unknown) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-}
-
-export class ToolError extends Error {}
-
-export function toolContext(user: AuthUser): ToolContext {
-  const token = signAccessToken({ id: user.id, role: user.role, plan: user.plan });
-  return {
-    user,
-    api: async (method, path, body) => {
-      const res = await fetch(`http://127.0.0.1:${env.PORT}${path}`, {
-        method,
-        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(30_000),
-      });
-      const json = (await res.json().catch(() => null)) as { data?: unknown; error?: { message?: string } } | null;
-      if (!res.ok) throw new ToolError(json?.error?.message ?? `The platform refused that (${res.status})`);
-      return json?.data ?? null;
-    },
-  };
-}
-
-const str = (description: string) => ({ type: "string", description });
-const TIME = "ISO 8601 date-time with a UTC offset, e.g. 2026-12-08T19:00:00-05:00";
-const CHANNEL = str("Channel slug or id, from list_channels");
-const obj = (properties: Record<string, unknown>, required: string[]) => ({
-  type: "object",
-  properties,
-  required,
-  additionalProperties: false,
-});
-
-const need = (args: Record<string, unknown>, key: string): string => {
-  const v = args[key];
-  if (v === undefined || v === null || v === "") throw new ToolError(`${key} is required`);
-  return String(v);
-};
-const time = (args: Record<string, unknown>, key: string): Date => {
-  const d = new Date(need(args, key));
-  if (isNaN(+d)) throw new ToolError(`${key} must be a date-time like 2026-12-08T19:00:00-05:00`);
-  return d;
-};
-
-interface ChannelRow { id: string; name: string; slug: string; number: number; genre: string | null; status: string }
-
-async function channels(): Promise<ChannelRow[]> {
-  const { rows } = await query<ChannelRow>(
-    `SELECT id, name, slug, genre, status, (row_number() OVER (ORDER BY created_at))::int AS number
-     FROM channels ORDER BY created_at`
-  );
-  return rows;
-}
-async function channelOf(args: Record<string, unknown>): Promise<ChannelRow> {
-  const ref = need(args, "channel").toLowerCase();
-  const all = await channels();
-  const hit = all.find((c) => c.id === ref || c.slug.toLowerCase() === ref || c.name.toLowerCase() === ref);
-  if (!hit) throw new ToolError(`No channel "${ref}". Channels: ${all.map((c) => c.slug).join(", ")}`);
-  return hit;
-}
+import { aiAdsTools } from "./aiToolsAds";
+import { aiContentTools } from "./aiToolsContent";
+import type { KeyArea } from "./accessKeys";
+import {
+  CHANNEL, TIME, ToolError, channelOf, channels, inArea, need, obj, str, time, toolContext,
+  type AiTool, type AreaTool, type ToolContext,
+} from "./aiToolKit";
 
 interface Slot { id: string; title: string; start_time: string; end_time: string; is_ad_break: boolean; is_live: boolean; video_id: string | null }
 const kind = (s: Slot) => (s.is_ad_break ? "ad_break" : s.is_live ? "live_show" : "program");
@@ -118,7 +51,7 @@ function gaps(items: Slot[], from: Date, to: Date, minMinutes: number) {
   return out;
 }
 
-export const AI_TOOLS: AiTool[] = [
+const scheduleTools: AiTool[] = [
   {
     name: "list_channels",
     description: "List the network's channels: name, slug, channel number, genre, and whether each is on air.",
@@ -301,6 +234,7 @@ export const AI_TOOLS: AiTool[] = [
     name: "remove_slot",
     description: "Remove one slot that has not started yet. Slots already on air or aired cannot be removed.",
     writes: true,
+    destructive: true,
     inputSchema: obj({ slotId: str("Slot id from get_schedule") }, ["slotId"]),
     run: async (ctx, a) => ctx.api("DELETE", `/api/schedule/${need(a, "slotId")}`),
   },
@@ -313,14 +247,21 @@ export const AI_TOOLS: AiTool[] = [
   },
 ];
 
-/** Run one tool by name, logging anything that changes the schedule. */
+export const AI_TOOLS: AreaTool[] = [
+  ...inArea("schedule", scheduleTools),
+  ...inArea("content", aiContentTools),
+  ...inArea("ads", aiAdsTools),
+];
+
+/** Run one tool by name, if its area is allowed, logging anything that changes something. */
 export async function runAiTool(
   user: AuthUser,
   source: "mcp" | "assistant",
+  areas: readonly KeyArea[],
   name: string,
   args: Record<string, unknown>
 ): Promise<{ ok: boolean; result: unknown }> {
-  const tool = AI_TOOLS.find((t) => t.name === name);
+  const tool = AI_TOOLS.find((t) => t.name === name && areas.includes(t.area));
   if (!tool) return { ok: false, result: { error: `Unknown tool: ${name}` } };
   let ok = true;
   let result: unknown;

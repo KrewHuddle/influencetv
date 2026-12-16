@@ -4,6 +4,8 @@ import { backfillYouTubeOrientation } from "../services/youtube";
 import { startTranscodeWorker } from "./transcodeWorker";
 import { startFlashSaleWorker } from "./flashSaleWorker";
 import { startHaggleWorkers } from "./haggleWorker";
+import { startDriveImportWorker } from "./driveImportWorker";
+import { releaseDue } from "../services/releases";
 import { startFactoryAcquisitionWorker } from "./factoryAcquisitionWorker";
 import { startFactoryProductionWorkers } from "./factoryProductionWorker";
 import { startWorkerMetricsServer } from "./metricsServer";
@@ -25,7 +27,7 @@ import { sendSetupReminders } from "../services/onboardingReminders";
 async function main(): Promise<void> {
   await assertDbConnection();
 
-  const workers: Worker[] = [startFlashSaleWorker(), ...startHaggleWorkers()];
+  const workers: Worker[] = [startFlashSaleWorker(), ...startHaggleWorkers(), startDriveImportWorker()];
   const transcodeHere = process.env.RUN_TRANSCODE_IN_MAIN_WORKER !== "false";
   if (transcodeHere) workers.push(startTranscodeWorker());
   // Media Factory downloads: opt-in, since they use disk and bandwidth.
@@ -76,12 +78,21 @@ async function main(): Promise<void> {
       .catch((err) => logger.warn({ err: (err as Error).message }, "Monthly payouts failed"));
   }, 60 * 60 * 1000);
 
+  // Every 30 seconds: release videos whose time has come.
+  const release = () =>
+    releaseDue()
+      .then((n) => n > 0 && logger.info({ videos: n }, "Scheduled videos released"))
+      .catch((err) => logger.warn({ err: (err as Error).message }, "Scheduled release failed"));
+  void release();
+  const releases = setInterval(() => void release(), 30_000);
+
   let shuttingDown = false;
   const shutdown = async (sig: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info({ sig }, "Draining workers");
     clearInterval(nonPayment);
+    clearInterval(releases);
     await Promise.all(workers.map((w) => w.close()));
     process.exit(0);
   };
