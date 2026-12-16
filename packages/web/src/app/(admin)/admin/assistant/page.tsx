@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 
 interface Status { chatEnabled: boolean; mcpUrl: string; tools: { name: string; description: string; writes: boolean }[] }
-interface Key { id: string; name: string; key_hint: string; created_at: string; last_used_at: string | null }
+type Area = "schedule" | "content" | "ads";
+interface Key { id: string; name: string; key_hint: string; areas: Area[]; created_at: string; last_used_at: string | null }
 interface NewKey extends Key { key: string; mcpUrl: string; mcpUrlWithKey: string }
 interface Action { id: string; source: string; tool: string; ok: boolean; created_at: string; by: string | null }
 interface Msg { role: "user" | "assistant"; content: string; actions?: { tool: string; ok: boolean; writes: boolean }[] }
@@ -17,6 +18,11 @@ const IDEAS = [
   "What's empty on every channel tomorrow?",
   "Fill tomorrow on Dreamers & Winners TV with its newest videos, with an ad break every 30 minutes.",
   "Schedule a live show called Good Morning Dreamers at 7am every weekday next week.",
+];
+const AREAS: { id: Area; name: string; what: string }[] = [
+  { id: "schedule", name: "Scheduling", what: "Programs, live slots and ad breaks" },
+  { id: "content", name: "Videos and shows", what: "Import from Google Drive, file episodes, release videos, Transit TV" },
+  { id: "ads", name: "Ad sales", what: "Add advertisers, prepare deals and invoices for you to turn on and send" },
 ];
 const words = (tool: string) => tool.replace(/_/g, " ");
 const when = (s: string) => new Date(s).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -62,6 +68,7 @@ export default function AssistantPage() {
 
   // ── keys ──
   const [name, setName] = useState("");
+  const [areas, setAreas] = useState<Area[]>(["schedule"]);
   const [fresh, setFresh] = useState<NewKey | null>(null);
   const [making, setMaking] = useState(false);
   const [confirmOff, setConfirmOff] = useState<string | null>(null);
@@ -69,9 +76,10 @@ export default function AssistantPage() {
     e.preventDefault();
     setMaking(true);
     try {
-      const r = await api.post("/api/assistant/keys", { name });
+      const r = await api.post("/api/assistant/keys", { name, areas });
       setFresh(r.data.data);
       setName("");
+      setAreas(["schedule"]);
       void reloadKeys();
     } catch (err) {
       const msg = (err as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message;
@@ -169,14 +177,26 @@ export default function AssistantPage() {
           <section className={`${box} space-y-3 p-4`}>
             <h2 className="text-[13px] font-extrabold">Connect an outside assistant</h2>
             <p className="text-[12px] text-itv-muted">
-              Use Claude or another assistant that supports MCP connectors. Make a key, then add the address below as a custom connector.
+              Use Claude, Grok or another assistant that supports MCP connectors. Make a key, then add the address below as a custom connector.
               A key acts as you, so keep it private.
             </p>
-            <form onSubmit={make} className="flex items-end gap-2">
-              <div className="min-w-0 flex-1">
-                <Input label="Key name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Claude on my Mac" required maxLength={120} />
-              </div>
-              <Button type="submit" variant="ghost" disabled={making}>{making ? "Making…" : "Make key"}</Button>
+            <form onSubmit={make} className="space-y-3">
+              <Input label="Key name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Uploader bot" required maxLength={120} />
+              <fieldset className="space-y-2">
+                <legend className="mb-1 text-[12px] text-itv-muted">What this key can do. Give each bot its own key.</legend>
+                {AREAS.map((a) => (
+                  <label key={a.id} className="flex items-start gap-2 text-[12px]">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={areas.includes(a.id)}
+                      onChange={(e) => setAreas(e.target.checked ? [...areas, a.id] : areas.filter((x) => x !== a.id))}
+                    />
+                    <span><span className="font-semibold">{a.name}</span><span className="block text-itv-muted">{a.what}</span></span>
+                  </label>
+                ))}
+              </fieldset>
+              <Button type="submit" variant="ghost" disabled={making || !areas.length}>{making ? "Making…" : "Make key"}</Button>
             </form>
 
             {fresh ? (
@@ -200,7 +220,7 @@ export default function AssistantPage() {
                   <span className="min-w-0">
                     <span className="block truncate font-semibold">{k.name}</span>
                     <span className="block text-itv-muted">
-                      {k.key_hint} · {k.last_used_at ? `last used ${when(k.last_used_at)}` : "never used"}
+                      {k.areas.map((a) => AREAS.find((x) => x.id === a)?.name).join(", ")} · {k.key_hint} · {k.last_used_at ? `last used ${when(k.last_used_at)}` : "never used"}
                     </span>
                   </span>
                   {confirmOff === k.id ? (

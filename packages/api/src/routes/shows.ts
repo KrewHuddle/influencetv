@@ -163,7 +163,7 @@ studio.patch(
     if (b.genre !== undefined) set("genre", b.genre);
     if (b.status !== undefined) {
       if (b.status === "published") {
-        const { rows } = await query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM videos v WHERE v.show_id = $1 AND ${PLAYABLE}`, [show.id]);
+        const { rows } = await query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM videos v WHERE v.show_id = $1 AND v.status IN ('ready', 'scheduled')`, [show.id]);
         if (!rows[0].n) throw badRequest("Add at least one ready episode before publishing", "NO_EPISODES");
       }
       set("status", b.status);
@@ -321,6 +321,60 @@ studio.put(
     });
     void pushNewEpisodes(show.id, added);
     ok(res, await showTree(show.id, true));
+  })
+);
+
+// POST /api/shows/studio/:showId/episodes { videoId, seasonNumber?, episodeNumber?, move? }
+// Adds one episode and leaves the rest alone. The episode number defaults to
+// the next one in its season; a number already used is refused.
+studio.post(
+  "/:showId/episodes",
+  validateBody(
+    z.object({
+      videoId: z.string().uuid(),
+      seasonNumber: z.number().int().min(1).max(999).optional(),
+      episodeNumber: z.number().int().min(1).max(9999).optional(),
+      move: z.boolean().optional(),
+    }).strict()
+  ),
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const { show, access } = await showFor(req, req.params.showId);
+    const b = req.body as { videoId: string; seasonNumber?: number; episodeNumber?: number; move?: boolean };
+    if (access !== "staff" && !(await filterToChannelLibrary(show.channel_id, [b.videoId])).size) {
+      throw forbidden("That video isn't in this channel's library");
+    }
+    const out = await transaction(async (c) => {
+      // One change to a show at a time, so two episodes can't take one number.
+      await c.query("SELECT id FROM shows WHERE id = $1 FOR UPDATE", [show.id]);
+      const v = (await c.query<{ show_id: string | null; status: string }>(
+        "SELECT show_id, status FROM videos WHERE id = $1 FOR UPDATE", [b.videoId])).rows[0];
+      if (!v) throw notFound("Video not found");
+      if (v.status === "rejected" || v.status === "failed") throw badRequest("That video was removed or didn't process", "VIDEO_REMOVED");
+      if (v.show_id && v.show_id !== show.id && !b.move) throw badRequest("That video is already in another show", "IN_OTHER_SHOW");
+      // Seasons are optional: use one when asked, or when the show already has them.
+      const last = (await c.query<{ n: number | null }>("SELECT MAX(number) AS n FROM show_seasons WHERE show_id = $1", [show.id])).rows[0].n;
+      const number = b.seasonNumber ?? last;
+      const seasonId = number === null ? null : (await c.query<{ id: string }>(
+        `INSERT INTO show_seasons (show_id, number) VALUES ($1, $2)
+         ON CONFLICT (show_id, number) DO UPDATE SET number = EXCLUDED.number RETURNING id`, [show.id, number])).rows[0].id;
+      const others = `FROM videos WHERE show_id = $1 AND season_id IS NOT DISTINCT FROM $2::uuid AND id <> $3 AND status NOT IN ('rejected', 'failed')`;
+      let episode = b.episodeNumber;
+      if (episode) {
+        const taken = await c.query<{ title: string }>(`SELECT title ${others} AND episode_number = $4 LIMIT 1`, [show.id, seasonId, b.videoId, episode]);
+        if (taken.rows[0]) throw badRequest(`Episode ${episode} is already "${taken.rows[0].title}"`, "EPISODE_TAKEN");
+      } else {
+        episode = (await c.query<{ n: number }>(`SELECT COALESCE(MAX(episode_number), 0) + 1 AS n ${others}`, [show.id, seasonId, b.videoId])).rows[0].n;
+      }
+      await c.query(
+        `UPDATE videos SET show_id = $2, season_id = $3, episode_number = $4, type = CASE WHEN type = 'youtube_embed' THEN type ELSE 'episode' END,
+                channel_id = COALESCE(channel_id, $5), updated_at = NOW() WHERE id = $1`,
+        [b.videoId, show.id, seasonId, episode, show.channel_id]
+      );
+      await c.query("UPDATE shows SET updated_at = NOW() WHERE id = $1", [show.id]);
+      return { videoId: b.videoId, showId: show.id, seasonNumber: number, episodeNumber: episode, isNew: v.show_id !== show.id };
+    });
+    if (out.isNew) void pushNewEpisodes(show.id, [b.videoId]);
+    ok(res, out, 201);
   })
 );
 

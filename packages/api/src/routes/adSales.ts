@@ -81,7 +81,7 @@ router.get(
   "/overview",
   asyncHandler(async (req: AuthedRequest, res) => {
     const ch = await scope(req, req.query.channelId);
-    const [advertisers, sponsorships, campaigns, invoices, channels] = await Promise.all([
+    const [advertisers, sponsorships, campaigns, invoices, channels, drafts] = await Promise.all([
       query(
         `SELECT a.id, a.name, a.contact_name, a.email, a.phone, a.channel_id, c.name AS channel_name
            FROM advertisers a LEFT JOIN channels c ON c.id = a.channel_id
@@ -128,6 +128,18 @@ router.get(
           WHERE ($1::uuid IS NULL OR id = $1) ORDER BY created_at`,
         [ch]
       ),
+      query(
+        `SELECT d.id, d.kind, d.ref_id, d.month, d.note, d.created_at, a.name AS advertiser_name, a.email AS advertiser_email,
+                COALESCE(s.title, 'Views so far') AS title,
+                COALESCE(s.amount_cents, p.cpm_cents::bigint * (p.impressions_served - p.impressions_billed) / 1000)::int AS amount_cents
+           FROM ad_invoice_drafts d
+           LEFT JOIN sponsorships s ON d.kind = 'sponsorship' AND s.id = d.ref_id
+           LEFT JOIN ad_campaigns p ON d.kind = 'campaign' AND p.id = d.ref_id
+           JOIN advertisers a ON a.id = COALESCE(s.advertiser_id, p.advertiser_id)
+          WHERE d.status = 'waiting' AND ($1::uuid IS NULL OR COALESCE(s.channel_id, p.channel_id) = $1)
+          ORDER BY d.created_at`,
+        [ch]
+      ),
     ]);
 
     // What each channel has earned and is still owed, from paid invoices.
@@ -151,6 +163,7 @@ router.get(
       sponsorships: sponsorships.rows,
       campaigns: campaigns.rows,
       invoices: invoices.rows,
+      invoiceDrafts: drafts.rows,
       channels: channels.rows.map((c) => ({
         ...c,
         share_percent: sharePercent(c),
@@ -187,6 +200,8 @@ router.post(
     const b = req.body as {
       advertiserId?: string; channelId?: string; title?: string; amountCents?: number;
       billing?: string; startDate?: string; endDate?: string; videoId?: string;
+      /** Save it switched off, for a person to turn on. */
+      draft?: boolean;
     };
     const ch = await scope(req, b.channelId);
     await sellsSponsors(req, ch);
@@ -204,17 +219,17 @@ router.post(
       const videoId = await readyVideo(b.videoId, ch);
       const c = await query<{ id: string }>(
         `INSERT INTO ad_campaigns
-           (advertiser_name, advertiser_id, video_id, cpm_cents, channel_id, start_date, end_date, is_sponsor_spot)
-         VALUES ($1,$2,$3,0,$4,$5::date,($6::date + 1),true) RETURNING id`,
-        [adv.name, adv.id, videoId, ch, start, end]
+           (advertiser_name, advertiser_id, video_id, cpm_cents, channel_id, start_date, end_date, is_sponsor_spot, is_active)
+         VALUES ($1,$2,$3,0,$4,$5::date,($6::date + 1),true,$7) RETURNING id`,
+        [adv.name, adv.id, videoId, ch, start, end, b.draft !== true]
       );
       campaignId = c.rows[0].id;
     }
     const { rows } = await query(
       `INSERT INTO sponsorships
-         (advertiser_id, channel_id, title, amount_cents, billing, start_date, end_date, campaign_id, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-      [adv.id, ch, title.slice(0, 255), amount, billing, start, end, campaignId, req.user!.id]
+         (advertiser_id, channel_id, title, amount_cents, billing, start_date, end_date, campaign_id, created_by, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [adv.id, ch, title.slice(0, 255), amount, billing, start, end, campaignId, req.user!.id, b.draft !== true]
     );
     ok(res, { sponsorship: rows[0] }, 201);
   })
@@ -303,6 +318,7 @@ router.post(
       [adv.id, s.id, s.channel_id, `Sponsorship: ${label}`, s.amount_cents, JSON.stringify(shares),
        periodStart, periodEnd, sent.stripeInvoiceId, sent.hostedUrl, sent.dueDate, req.user!.id]
     );
+    await settleDraft("sponsorship", s.id, s.billing === "monthly" ? periodStart.slice(0, 7) : "");
     ok(res, { invoice: rows[0], sentTo: adv.email }, 201);
   })
 );
@@ -314,6 +330,8 @@ router.post(
     const b = req.body as {
       advertiserId?: string; channelId?: string; videoId?: string; cpmCents?: number;
       budgetCents?: number; startDate?: string; endDate?: string;
+      /** Save it switched off, for a person to turn on. */
+      draft?: boolean;
     };
     const ch = await scope(req, b.channelId);
     await sellsSponsors(req, ch);
@@ -325,11 +343,92 @@ router.post(
     const end = day(b.endDate, "The end date", false);
     const { rows } = await query(
       `INSERT INTO ad_campaigns
-         (advertiser_name, advertiser_id, video_id, cpm_cents, budget_cents, channel_id, start_date, end_date)
-       VALUES ($1,$2,$3,$4,$5,$6,$7::date,($8::date + 1)) RETURNING id`,
-      [adv.name, adv.id, videoId, cpm, budget, ch, start, end]
+         (advertiser_name, advertiser_id, video_id, cpm_cents, budget_cents, channel_id, start_date, end_date, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7::date,($8::date + 1),$9) RETURNING id`,
+      [adv.name, adv.id, videoId, cpm, budget, ch, start, end, b.draft !== true]
     );
     ok(res, { campaign: rows[0] }, 201);
+  })
+);
+
+// PATCH /api/adsales/campaigns/:id — turn it on or off.
+router.patch(
+  "/campaigns/:id",
+  asyncHandler(async (req: AuthedRequest, res) => {
+    await deal(req, "SELECT channel_id FROM ad_campaigns WHERE id = $1 AND NOT is_sponsor_spot", req.params.id);
+    const on = (req.body as { isActive?: unknown }).isActive;
+    if (typeof on !== "boolean") throw badRequest("Say whether it should be on or off");
+    await query("UPDATE ad_campaigns SET is_active = $2 WHERE id = $1", [req.params.id, on]);
+    ok(res, { isActive: on });
+  })
+);
+
+// ── invoices prepared for a person to send ──
+// Preparing one emails nobody and charges nothing. Sending is the ordinary
+// invoice route; it clears the prepared one (see `settleDraft`).
+
+const settleDraft = (kind: "sponsorship" | "campaign", refId: string, month: string) =>
+  query("UPDATE ad_invoice_drafts SET status = 'sent' WHERE kind = $1 AND ref_id = $2 AND month = $3 AND status = 'waiting'", [kind, refId, month]);
+
+// POST /api/adsales/invoice-drafts { kind, refId, month?, note? }
+router.post(
+  "/invoice-drafts",
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const b = req.body as { kind?: string; refId?: string; month?: string; note?: string };
+    const refId = String(b.refId ?? "");
+    let month = "";
+    let amountCents: number;
+    if (b.kind === "sponsorship") {
+      const s = await deal<{ channel_id: string | null; billing: string; amount_cents: number; stripe_subscription_id: string | null }>(
+        req, "SELECT channel_id, billing, amount_cents, stripe_subscription_id FROM sponsorships WHERE id = $1", refId
+      );
+      if (s.stripe_subscription_id) throw badRequest("This sponsor pays automatically each month, so there is nothing to invoice", "AUTO_BILLED");
+      if (s.billing === "monthly") {
+        month = String(b.month ?? new Date().toISOString().slice(0, 7));
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw badRequest("Pick a month, like 2026-12", "BAD_MONTH");
+      }
+      const dup = await query(
+        `SELECT 1 FROM ad_invoices WHERE kind = 'sponsorship' AND ref_id = $1 AND status <> 'void'
+            AND ($2 = '' OR to_char(period_start, 'YYYY-MM') = $2)`,
+        [refId, month]
+      );
+      if (dup.rowCount) throw badRequest(month ? "That month was already invoiced" : "This sponsorship was already invoiced", "ALREADY_INVOICED");
+      amountCents = s.amount_cents;
+    } else if (b.kind === "campaign") {
+      const c = await deal<{ channel_id: string | null; advertiser_id: string | null; unbilled: string }>(
+        req,
+        `SELECT channel_id, advertiser_id, (cpm_cents::bigint * (impressions_served - impressions_billed) / 1000) AS unbilled
+           FROM ad_campaigns WHERE id = $1 AND NOT is_sponsor_spot`,
+        refId
+      );
+      if (!c.advertiser_id) throw badRequest("Add an advertiser with a billing email to this campaign first", "NO_ADVERTISER");
+      amountCents = Number(c.unbilled);
+      if (amountCents < 100) throw badRequest("There is less than $1.00 of views to bill so far", "TOO_SMALL");
+    } else throw badRequest("kind must be sponsorship or campaign");
+    const { rows } = await query<{ id: string }>(
+      `INSERT INTO ad_invoice_drafts (kind, ref_id, month, note, created_by) VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (kind, ref_id, month) WHERE status = 'waiting' DO UPDATE SET note = COALESCE(EXCLUDED.note, ad_invoice_drafts.note)
+       RETURNING id`,
+      [b.kind, refId, month, b.note?.trim().slice(0, 500) || null, req.user!.id]
+    );
+    ok(res, { draftId: rows[0].id, amountCents }, 201);
+  })
+);
+
+// DELETE /api/adsales/invoice-drafts/:id — don't send it.
+router.delete(
+  "/invoice-drafts/:id",
+  asyncHandler(async (req: AuthedRequest, res) => {
+    await deal(
+      req,
+      `SELECT COALESCE(s.channel_id, p.channel_id) AS channel_id FROM ad_invoice_drafts d
+         LEFT JOIN sponsorships s ON d.kind = 'sponsorship' AND s.id = d.ref_id
+         LEFT JOIN ad_campaigns p ON d.kind = 'campaign' AND p.id = d.ref_id
+        WHERE d.id = $1 AND d.status = 'waiting'`,
+      req.params.id
+    );
+    await query("UPDATE ad_invoice_drafts SET status = 'dismissed' WHERE id = $1 AND status = 'waiting'", [req.params.id]);
+    ok(res, { dismissed: true });
   })
 );
 
@@ -369,6 +468,7 @@ router.post(
        sent.stripeInvoiceId, sent.hostedUrl, sent.dueDate, req.user!.id]
     );
     await query("UPDATE ad_campaigns SET impressions_billed = impressions_billed + $2 WHERE id = $1", [c.id, views]);
+    await settleDraft("campaign", c.id, "");
     ok(res, { invoice: rows[0], sentTo: adv.email }, 201);
   })
 );

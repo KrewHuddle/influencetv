@@ -75,6 +75,9 @@ const envSchema = z.object({
   SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.string().default("noreply@influencetvnetwork.com"),
   YOUTUBE_API_KEY: z.string().optional(),
+  // Path to a Google service account's JSON key on this server, for importing
+  // from Drive folders shared with that account. Unset: link-shared files only.
+  GOOGLE_DRIVE_KEY_FILE: z.string().optional(),
 
   ALLOWED_ORIGINS: z.string().default("http://localhost:3001"),
 });

@@ -344,7 +344,7 @@ router.get(
   anyMember,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     const { page, limit, offset } = parsePagination(req.query);
-    const STATUSES = ["uploading", "processing", "ready", "failed", "rejected"];
+    const STATUSES = ["uploading", "processing", "ready", "scheduled", "failed", "rejected"];
     const status = STATUSES.includes(req.query.status as string)
       ? (req.query.status as string)
       : null;
@@ -356,7 +356,7 @@ router.get(
          AND ($2::video_status IS NULL OR v.status = $2::video_status)`;
     const [items, total] = await Promise.all([
       query(
-        `SELECT v.id, v.title, v.status, v.rejection_reason, v.duration_seconds,
+        `SELECT v.id, v.title, v.status, v.rejection_reason, v.duration_seconds, v.release_at,
                 v.thumbnail_url, v.type, v.created_at,
                 v.youtube_video_id, v.youtube_channel_title, v.is_vertical,
                 v.replaced_youtube_id, v.replacing_since, v.replace_error,

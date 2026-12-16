@@ -262,8 +262,8 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
     } catch {
       /* socket optional in worker process */
     }
-    const { rows } = await query<{ email: string; title: string }>(
-      `SELECT u.email, v.title FROM videos v JOIN users u ON u.id = v.creator_id WHERE v.id=$1`,
+    const { rows } = await query<{ email: string; title: string; status: string }>(
+      `SELECT u.email, v.title, v.status FROM videos v JOIN users u ON u.id = v.creator_id WHERE v.id=$1`,
       [videoId]
     );
     if (rows[0]) {
@@ -276,13 +276,15 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
         );
         return;
       }
+      // Held for release (the database keeps it at 'scheduled', not 'ready').
+      const held = rows[0].status === "scheduled";
       await sendEmail(
         rows[0].email,
         replace ? "Your original file is ready" : "Your video is ready",
         replace
           ? `<p>“${rows[0].title}” now airs from your file on channels, including the TV apps. On demand it still plays from YouTube.</p>`
-          : `<p>“${rows[0].title}” finished processing and is ready to schedule.</p>`,
-        replace ? `“${rows[0].title}” now airs from your file on channels.` : `“${rows[0].title}” is ready to schedule.`
+          : `<p>“${rows[0].title}” finished processing and ${held ? "is waiting to be released. Nobody can see it yet." : "is ready to schedule."}</p>`,
+        replace ? `“${rows[0].title}” now airs from your file on channels.` : `“${rows[0].title}” is ${held ? "waiting to be released" : "ready to schedule"}.`
       );
     }
   } finally {

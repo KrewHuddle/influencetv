@@ -19,6 +19,7 @@ import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
 import { AI_TOOLS, runAiTool } from "../services/aiTools";
+import { KEY_AREAS, type KeyArea } from "../services/accessKeys";
 import type { AuthedRequest, AuthUser } from "../types";
 import { hashKey } from "./mcp";
 
@@ -42,7 +43,7 @@ const mcpUrl = () => `${env.FRONTEND_URL.replace(/\/+$/, "")}/api/mcp`;
 router.get(
   "/status",
   asyncHandler(async (_req, res) => {
-    ok(res, { chatEnabled: Boolean(env.ANTHROPIC_API_KEY), mcpUrl: mcpUrl(), tools: AI_TOOLS.map((t) => ({ name: t.name, description: t.description, writes: Boolean(t.writes) })) });
+    ok(res, { chatEnabled: Boolean(env.ANTHROPIC_API_KEY), mcpUrl: mcpUrl(), tools: AI_TOOLS.map((t) => ({ name: t.name, description: t.description, area: t.area, writes: Boolean(t.writes) })) });
   })
 );
 
@@ -51,7 +52,7 @@ router.get(
   "/keys",
   asyncHandler(async (req: AuthedRequest, res) => {
     const { rows } = await query(
-      `SELECT id, name, key_hint, created_at, last_used_at FROM ai_access_keys
+      `SELECT id, name, key_hint, areas, created_at, last_used_at FROM ai_access_keys
        WHERE user_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC`,
       [req.user!.id]
     );
@@ -63,12 +64,15 @@ router.post(
   asyncHandler(async (req: AuthedRequest, res) => {
     const name = String(req.body?.name ?? "").trim().slice(0, 120);
     if (!name) throw badRequest("Give the key a name, such as the app it is for");
+    const asked = req.body?.areas === undefined ? ["schedule"] : req.body.areas;
+    if (!Array.isArray(asked) || !asked.length || asked.some((a) => !KEY_AREAS.includes(a))) throw badRequest("Pick at least one thing the key can do");
+    const areas = [...new Set(asked as KeyArea[])];
     const count = await query("SELECT COUNT(*)::int AS n FROM ai_access_keys WHERE user_id = $1 AND revoked_at IS NULL", [req.user!.id]);
     if (count.rows[0].n >= 10) throw badRequest("You have 10 keys already. Switch one off first.");
     const key = `itv_${randomBytes(32).toString("hex")}`;
     const { rows } = await query(
-      "INSERT INTO ai_access_keys (user_id, name, key_hash, key_hint) VALUES ($1,$2,$3,$4) RETURNING id, name, key_hint, created_at",
-      [req.user!.id, name, hashKey(key), `itv_…${key.slice(-4)}`]
+      "INSERT INTO ai_access_keys (user_id, name, key_hash, key_hint, areas) VALUES ($1,$2,$3,$4,$5) RETURNING id, name, key_hint, areas, created_at",
+      [req.user!.id, name, hashKey(key), `itv_…${key.slice(-4)}`, areas]
     );
     // The only time the key itself is returned.
     ok(res, { ...rows[0], key, mcpUrl: mcpUrl(), mcpUrlWithKey: `${mcpUrl()}/k/${key}` }, 201);
@@ -139,7 +143,8 @@ router.post(
 
     const user = req.user!;
     const system = SYSTEM(user, isNetworkStaff(user), String(req.body?.timeZone ?? "UTC").slice(0, 60));
-    const tools = AI_TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
+    // The built-in chat does scheduling; videos and ad sales are for keys given those areas.
+    const tools = AI_TOOLS.filter((t) => t.area === "schedule").map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
     const actions: { tool: string; ok: boolean; writes: boolean }[] = [];
     let reply = "";
 
@@ -163,7 +168,7 @@ router.post(
       history.push({ role: "assistant", content: msg.content });
       const results = [];
       for (const c of calls) {
-        const out = await runAiTool(user, "assistant", c.name!, c.input ?? {});
+        const out = await runAiTool(user, "assistant", ["schedule"], c.name!, c.input ?? {});
         actions.push({ tool: c.name!, ok: out.ok, writes: Boolean(AI_TOOLS.find((t) => t.name === c.name)?.writes) });
         results.push({ type: "tool_result", tool_use_id: c.id, content: JSON.stringify(out.result).slice(0, 60_000), is_error: !out.ok });
       }

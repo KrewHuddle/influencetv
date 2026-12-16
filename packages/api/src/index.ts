@@ -24,6 +24,7 @@ import streamRoutes from "./routes/streams";
 import submissionRoutes from "./routes/submissions";
 import scheduleRoutes from "./routes/schedule";
 import uploadRoutes from "./routes/uploads";
+import libraryRoutes from "./routes/library";
 import subscriptionRoutes from "./routes/subscriptions";
 import webhookRoutes from "./routes/webhooks";
 import creatorRoutes from "./routes/creators";
@@ -113,6 +114,7 @@ async function bootstrap(): Promise<void> {
   app.use("/api/users", userRoutes);
   app.use("/api/streams", streamRoutes);
   app.use("/api/uploads", uploadRoutes);
+  app.use("/api/library", libraryRoutes);
   app.use("/api/submissions", submissionRoutes);
   app.use("/api/subscriptions", subscriptionRoutes);
   app.use("/api/creators", creatorRoutes);

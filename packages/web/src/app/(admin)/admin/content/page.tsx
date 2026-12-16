@@ -16,9 +16,13 @@ interface AdminVideo {
   /** Processing has produced something to play (or it is a YouTube title). */
   playable?: boolean;
   rejection_reason?: string | null;
+  /** Set while it waits to be released. */
+  release_at?: string | null;
+  import_error?: string | null;
 }
 
-const TABS = ["all", "review", "processing", "ready", "rejected"];
+const TABS = ["all", "scheduled", "review", "processing", "ready", "rejected"];
+const TAB_NAMES: Record<string, string> = { scheduled: "waiting to release" };
 
 export default function AdminContentPage() {
   const [tab, setTab] = useState("all");
@@ -37,7 +41,8 @@ export default function AdminContentPage() {
   const label = (v: AdminVideo): string =>
     v.status === "uploading" ? "Waiting to process"
     : v.status === "processing" ? "Processing"
-    : v.status === "failed" ? "Processing failed"
+    : v.status === "failed" ? (v.import_error ? "Import failed" : "Processing failed")
+    : v.status === "scheduled" ? (v.release_at ? `Goes out ${new Date(v.release_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "Waiting to release")
     : v.status === "rejected" && v.rejection_reason?.startsWith("needs review") ? "Needs review"
     : v.status === "rejected" ? (v.playable ? "Hidden" : "Hidden until processed")
     : v.playable ? "Ready" : "Not processed yet";
@@ -54,7 +59,7 @@ export default function AdminContentPage() {
               tab === t ? "bg-itv-accent text-itv-on-accent" : "border border-itv-border text-itv-muted"
             }`}
           >
-            {t}
+            {TAB_NAMES[t] ?? t}
           </button>
         ))}
       </div>
@@ -71,12 +76,13 @@ export default function AdminContentPage() {
               {v.status === "rejected" && v.rejection_reason ? (
                 <p className="text-xs text-itv-faint">{v.rejection_reason}</p>
               ) : null}
+              {v.status === "failed" && v.import_error ? <p className="text-xs text-itv-faint">{v.import_error}</p> : null}
             </div>
             <div className="flex items-center gap-2">
               <Badge>{label(v)}</Badge>
               {/* Showing a video needs something to play; hiding one is always possible. */}
               {v.playable && v.status !== "ready" ? (
-                <Button variant="ghost" className="text-xs" onClick={() => act(v.id, "approve")}>Show</Button>
+                <Button variant="ghost" className="text-xs" onClick={() => act(v.id, "approve")}>{v.status === "scheduled" ? "Release now" : "Show"}</Button>
               ) : null}
               {v.status !== "rejected" ? (
                 <Button variant="ghost" className="text-xs text-itv-accent" onClick={() => act(v.id, "reject")}>Hide</Button>

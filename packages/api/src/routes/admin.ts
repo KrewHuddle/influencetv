@@ -3,6 +3,7 @@ import { query } from "../config/database";
 import { redisClient } from "../config/redis";
 import { authenticate, clearUserCache } from "../middleware/auth";
 import { requireRole } from "../middleware/requireRole";
+import { releaseNow } from "../services/releases";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
 import { badRequest, notFound } from "../middleware/errorHandler";
@@ -608,7 +609,7 @@ router.get(
     params.push(p.limit, p.offset);
     const items = await query(
       `SELECT v.id, v.title, v.status, v.type, v.rating, v.view_count, v.created_at,
-              v.duration_seconds, v.is_vertical, v.rejection_reason,
+              v.duration_seconds, v.is_vertical, v.rejection_reason, v.release_at, v.import_error,
               (v.hls_url IS NOT NULL OR v.youtube_video_id IS NOT NULL) AS playable,
               u.display_name AS creator_name
        FROM videos v JOIN users u ON u.id=v.creator_id ${where}
@@ -628,8 +629,15 @@ router.patch(
   asyncHandler(async (req: AuthedRequest, res) => {
     // Approving is a moderation decision. It can't make a video playable
     // before processing has produced something to play.
+    // A video waiting for its release goes out properly (new-episode alerts).
+    const held = await query("SELECT 1 FROM videos WHERE id = $1 AND status = 'scheduled'", [req.params.id]);
+    if (held.rowCount && (await releaseNow(req.params.id))) {
+      await logAudit(req, "video.release", "video", req.params.id);
+      return ok(res, { success: true });
+    }
     const r = await query(
-      `UPDATE videos SET status='ready', rejection_reason=NULL
+      `UPDATE videos SET status='ready', rejection_reason=NULL, hold_release=FALSE, release_at=NULL,
+              published_at=COALESCE(published_at, NOW())
         WHERE id=$1 AND (hls_url IS NOT NULL OR youtube_video_id IS NOT NULL)`,
       [req.params.id]
     );

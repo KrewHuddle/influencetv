@@ -23,13 +23,17 @@ interface Invoice {
   shares_paid_out_at: string | null; advertiser_name: string;
   channel_shares: { channelId: string; percent: number; cents: number }[];
 }
+interface InvoiceDraft {
+  id: string; kind: "sponsorship" | "campaign"; ref_id: string; month: string; note: string | null;
+  advertiser_name: string; advertiser_email: string; title: string; amount_cents: number;
+}
 interface ChannelPlan {
   id: string; name: string; is_paying: boolean; ad_share_percent: number | null; share_percent: number;
   earned: number; unpaid: number; pending: number;
 }
 interface Overview {
   staff: boolean; stripeConnected: boolean; advertisers: Advertiser[]; sponsorships: Sponsorship[];
-  campaigns: Campaign[]; invoices: Invoice[]; channels: ChannelPlan[];
+  campaigns: Campaign[]; invoices: Invoice[]; invoiceDrafts: InvoiceDraft[]; channels: ChannelPlan[];
 }
 interface Video { id: string; title: string }
 
@@ -212,7 +216,19 @@ export function AdSales({ channelId }: { channelId?: string }) {
                           End
                         </button>
                       </>
-                    ) : <span className="text-itv-muted">Ended</span>}
+                    ) : (
+                      <>
+                        <span className="text-itv-muted">Off</span>
+                        {s.auto_billed ? null : (
+                          <button
+                            onClick={() => run(`on${s.id}`, async () => { await api.patch(`/api/adsales/sponsorships/${s.id}`, { isActive: true }); return "Sponsorship turned on"; }, "Couldn’t turn it on")}
+                            className="ml-4 font-bold text-itv-cyan"
+                          >
+                            Turn on
+                          </button>
+                        )}
+                      </>
+                    )}
                   </td>
                 </tr>
               );
@@ -277,6 +293,15 @@ export function AdSales({ channelId }: { channelId?: string }) {
                   >
                     {busy === c.id ? "Sending…" : "Invoice views so far"}
                   </button>
+                  <button
+                    onClick={() => run(`on${c.id}`, async () => {
+                      await api.patch(`/api/adsales/campaigns/${c.id}`, { isActive: !c.is_active });
+                      return c.is_active ? "Campaign paused" : "Campaign on. It airs in the next ad break.";
+                    }, "Couldn’t change it")}
+                    className={`ml-4 ${c.is_active ? "text-itv-muted hover:text-itv-text" : "font-bold text-itv-cyan"}`}
+                  >
+                    {c.is_active ? "Pause" : "Turn on"}
+                  </button>
                 </td>
               </tr>
             ))}
@@ -309,6 +334,42 @@ export function AdSales({ channelId }: { channelId?: string }) {
           </form>
         </div>
       )}
+
+      {view === "Invoices" && data.invoiceDrafts.length ? (
+        <div className="mb-6">
+          <h2 className="mb-2 text-[13px] font-extrabold">Ready for you to send</h2>
+          <Table head={["Invoice", "Amount", "Goes to", ""]} empty="">
+            {data.invoiceDrafts.map((d) => (
+              <tr key={d.id} className="border-t border-itv-border">
+                <td className={td}>
+                  <span className="font-semibold">{d.advertiser_name}</span>
+                  <span className="block text-[11px] text-itv-muted">{d.title}{d.month ? ` · ${d.month}` : ""}{d.note ? ` · ${d.note}` : ""}</span>
+                </td>
+                <td className={td}>{money(d.amount_cents)}</td>
+                <td className={td}>{d.advertiser_email}</td>
+                <td className={`${td} whitespace-nowrap text-right`}>
+                  <button
+                    disabled={busy === d.id}
+                    onClick={() => run(d.id, async () => {
+                      const r = await api.post(`/api/adsales/${d.kind}s/${d.ref_id}/invoice`, d.month ? { month: d.month } : {});
+                      return `Invoice emailed to ${r.data?.data?.sentTo ?? "the advertiser"}`;
+                    }, "Couldn’t send the invoice")}
+                    className="font-bold text-itv-cyan disabled:text-itv-faint"
+                  >
+                    {busy === d.id ? "Sending…" : "Send"}
+                  </button>
+                  <button
+                    onClick={() => run(`dis${d.id}`, async () => { await api.delete(`/api/adsales/invoice-drafts/${d.id}`); return "Removed. Nothing was sent."; }, "Couldn’t remove it")}
+                    className="ml-4 text-itv-muted hover:text-itv-text"
+                  >
+                    Don&rsquo;t send
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </Table>
+        </div>
+      ) : null}
 
       {view === "Invoices" && (
         <Table head={["Invoice", "Amount", "Status", "Channel share", ""]} empty="No invoices sent yet.">
