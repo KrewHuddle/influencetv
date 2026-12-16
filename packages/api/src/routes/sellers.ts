@@ -169,7 +169,7 @@ async function review(userId: string, status: SellerStatus, note: string | null)
   const s = await loadSeller(userId);
   await query(
     `UPDATE users SET seller_status = $2, seller_review_note = $3, seller_reviewed_at = NOW(),
-       role = CASE WHEN $2 = 'approved' AND role::text LIKE 'viewer%' THEN 'seller'::user_role ELSE role END
+       role = CASE WHEN $2 = 'approved' AND role = 'viewer_free' THEN 'seller'::user_role ELSE role END
      WHERE id = $1`,
     [userId, status, note]
   );
