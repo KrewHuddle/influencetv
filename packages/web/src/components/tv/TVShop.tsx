@@ -52,3 +52,16 @@ export function TVShopPanel({ products, videoId }: { products: TVProduct[]; vide
     </div>
   );
 }
+
+/** "Scan to give" for church and ministry channels that take gifts. */
+export function TVGiveTag({ slug, name }: { slug: string; name: string }) {
+  return (
+    <div className="pointer-events-none fixed bottom-[4vw] right-[4vw] z-30 flex items-center gap-[1vw] bg-black/85 p-[0.8vw]">
+      <Qr url={`${SITE}/give/${slug}?src=tv`} />
+      <div className="max-w-[14vw]">
+        <p className="itv-eyebrow text-[0.9vw] text-itv-accent">Scan to give</p>
+        <p className="mt-[0.3vw] text-[1.1vw] font-semibold leading-tight">Support {name}</p>
+      </div>
+    </div>
+  );
+}

@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import { refundDonationByIntent } from "./giving";
 import { query, transaction } from "../config/database";
 import { stripe, stripeEnabled } from "../config/stripe";
 import { logger } from "../config/logger";
@@ -297,8 +298,9 @@ export async function applyRefundEffects(chargeId: string): Promise<{ sharesAdju
     );
     // The seller isn't owed for an order that was given back (unless already paid out).
     for (const r of o.rows) {
-      await query("DELETE FROM creator_earnings WHERE source = 'shop' AND source_id = $1 AND NOT is_paid_out", [r.id]);
+      await query("DELETE FROM creator_earnings WHERE source IN ('shop','haggle_referral') AND source_id = $1 AND NOT is_paid_out", [r.id]);
     }
+    await refundDonationByIntent(pi, charge.amount_refunded);
   }
 
   const invoiceId = typeof charge.invoice === "string" ? charge.invoice : charge.invoice?.id ?? null;

@@ -27,7 +27,12 @@ export const PLATFORM_FEE = {
   patron: 0.15,
   shop: 0.12,
   watchParty: 0.3,
+  /** Kept by the network on church / ministry donations (Stripe's card fee is extra). */
+  giving: 0.03,
 };
+
+/** Share of a Haggle sale paid to the creator whose video or channel sold it (out of the shop fee). */
+export const HAGGLE_REFERRAL_SHARE = 0.06;
 
 /** Rough Stripe processing fee estimate (2.9% + 30¢) in cents. */
 export function estimateStripeFee(grossCents: number): number {

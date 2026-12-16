@@ -18,6 +18,7 @@ import { AdSales } from "@/components/ads/AdSales";
 import { SettingsTab } from "@/components/channel-portal/SettingsTab";
 import { PlanTab } from "@/components/channel-portal/PlanTab";
 import { SetupTab } from "@/components/channel-portal/SetupTab";
+import { GivingTab } from "@/components/channel-portal/GivingTab";
 import {
   formatDateTime,
   type ChannelAccess,
@@ -36,6 +37,7 @@ const TABS = [
   { value: "library", label: "Library" },
   { value: "shows", label: "Shows" },
   { value: "ads", label: "Ads" },
+  { value: "giving", label: "Giving" },
   { value: "team", label: "Team" },
   { value: "plan", label: "Plan & payouts" },
   { value: "whitelabel", label: "White-label" },
@@ -173,6 +175,7 @@ export default function ChannelPortalPage() {
           <AdSales channelId={channel.id} />
         </>
       )}
+      {active === "giving" && <GivingTab channelId={channel.id} canManage={canManageTeam} goTo={setTab} />}
       {active === "team" && <TeamTab channelId={channel.id} canManage={canManageTeam} />}
       {active === "setup" && (
         <SetupTab channelId={channel.id} canManage={canManageTeam} goTo={setTab} onChanged={() => void mutate()} />

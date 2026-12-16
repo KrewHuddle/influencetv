@@ -15,7 +15,8 @@ import { query, transaction } from "../config/database";
 import { redisClient } from "../config/redis";
 import { clearUserCache } from "../middleware/auth";
 import { sendEmail, welcomeEmail } from "../config/email";
-import { estimateStripeFee, PLATFORM_FEE } from "../config/stripe";
+import { estimateStripeFee, HAGGLE_REFERRAL_SHARE, PLATFORM_FEE } from "../config/stripe";
+import { completeDonation } from "../services/giving";
 import { getIo, rooms } from "../sockets";
 import { markAdInvoice } from "../services/adBilling";
 import { handleTransitCheckout, syncStripePass } from "../services/transitBilling";
@@ -274,11 +275,15 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
 
     case "payment_intent.succeeded": {
       const pi = event.data.object as Stripe.PaymentIntent;
+      if (pi.metadata.donationId) {
+        await completeDonation(pi.metadata.donationId, pi.id);
+        break;
+      }
       const orderId = pi.metadata.orderId;
       if (!orderId) break;
       await transaction(async (c) => {
-        const o = await c.query<{ seller_id: string; subtotal_cents: number }>(
-          "UPDATE orders SET status='paid', updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING seller_id, subtotal_cents",
+        const o = await c.query<{ seller_id: string; subtotal_cents: number; source_video_id: string | null; source_channel_id: string | null }>(
+          "UPDATE orders SET status='paid', updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING seller_id, subtotal_cents, source_video_id, source_channel_id",
           [orderId]
         );
         if (!o.rows[0]) return;
@@ -302,6 +307,27 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
            VALUES ($1,'shop',$2,$3,$4,$5,$6)`,
           [o.rows[0].seller_id, orderId, gross, platformFee, stripeFee, gross - platformFee - stripeFee]
         );
+        // The creator whose video (or channel) sold it gets a share of the
+        // network's fee. Not the seller selling on their own video.
+        const referrer = await c.query<{ creator_id: string | null }>(
+          `SELECT COALESCE(
+             (SELECT creator_id FROM videos WHERE id = $1),
+             (SELECT created_by FROM channels WHERE id = $2)
+           ) AS creator_id`,
+          [o.rows[0].source_video_id, o.rows[0].source_channel_id]
+        );
+        const creatorId = referrer.rows[0]?.creator_id;
+        if (creatorId && creatorId !== o.rows[0].seller_id) {
+          const cut = Math.floor(gross * HAGGLE_REFERRAL_SHARE);
+          if (cut > 0) {
+            await c.query(
+              `INSERT INTO creator_earnings
+                 (creator_id, source, source_id, gross_cents, platform_fee_cents, stripe_fee_cents, net_cents)
+               VALUES ($1,'haggle_referral',$2,$3,0,0,$4)`,
+              [creatorId, orderId, gross, cut]
+            );
+          }
+        }
       });
       const seller = await query<{ seller_id: string }>(
         "SELECT seller_id FROM orders WHERE id=$1",
@@ -317,6 +343,9 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
 
     case "payment_intent.payment_failed": {
       const pi = event.data.object as Stripe.PaymentIntent;
+      if (pi.metadata.donationId) {
+        await query("UPDATE donations SET status='failed' WHERE id=$1 AND status='pending'", [pi.metadata.donationId]);
+      }
       const orderId = pi.metadata.orderId;
       if (orderId) {
         await query("UPDATE orders SET status='cancelled' WHERE id=$1 AND status='pending'", [orderId]);

@@ -1,6 +1,6 @@
 import { Router, type Router as ExpressRouter } from "express";
 import { query, transaction } from "../config/database";
-import { stripe, PLATFORM_FEE } from "../config/stripe";
+import { stripe, PLATFORM_FEE, HAGGLE_REFERRAL_SHARE } from "../config/stripe";
 import { authenticate } from "../middleware/auth";
 import { requireRole } from "../middleware/requireRole";
 import { asyncHandler } from "../utils/asyncHandler";
@@ -607,6 +607,17 @@ router.post(
        WHERE id = $1`,
       [o.id, amount, b.reason?.slice(0, 500) ?? null, full]
     );
+    // Take back the creator's share of what was refunded (if not paid out yet).
+    if (full) {
+      await query("DELETE FROM creator_earnings WHERE source = 'haggle_referral' AND source_id = $1 AND NOT is_paid_out", [o.id]);
+    } else {
+      await query(
+        `INSERT INTO creator_earnings (creator_id, source, source_id, gross_cents, platform_fee_cents, stripe_fee_cents, net_cents)
+         SELECT creator_id, 'haggle_referral', source_id, -$2::int, 0, 0, -FLOOR($2 * $3)::int
+           FROM creator_earnings WHERE source = 'haggle_referral' AND source_id = $1 AND net_cents > 0 LIMIT 1`,
+        [o.id, amount, HAGGLE_REFERRAL_SHARE]
+      );
+    }
     const buyer = await query<{ email: string }>("SELECT email FROM users WHERE id=$1", [o.buyer_id]);
     if (buyer.rows[0]) {
       const msg = `We refunded $${(amount / 100).toFixed(2)} for order ${o.order_number}. It can take 5 to 10 business days to show on your statement.`;
