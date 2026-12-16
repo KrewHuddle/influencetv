@@ -3,7 +3,7 @@
     "name": "Influence TV",
     "slug": "influence-tv",
     "scheme": "influencetv",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -73,6 +73,14 @@
       "eas": {
         "projectId": "ae0b6bf1-cc67-43aa-91f0-59f60d52d9f1"
       }
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/ae0b6bf1-cc67-43aa-91f0-59f60d52d9f1",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
     }
   }
 }

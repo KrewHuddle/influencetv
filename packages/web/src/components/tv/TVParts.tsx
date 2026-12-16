@@ -72,7 +72,6 @@ const NAV = [
   { href: "/tv", label: "Home" },
   { href: "/tv/live", label: "Live TV" },
   { href: "/tv/browse", label: "On Demand" },
-  { href: "/tv/transit", label: "Transit TV" },
   { href: "/tv/search", label: "Search" },
 ] as const;
 

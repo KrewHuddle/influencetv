@@ -20,6 +20,13 @@ const nextConfig = {
       },
     ];
   },
+  // Transit TV moved to its own app (gettransittv.com).
+  async redirects() {
+    return [
+      { source: "/transit", destination: "https://gettransittv.com", permanent: false },
+      { source: "/tv/transit", destination: "https://gettransittv.com", permanent: false },
+    ];
+  },
   transpilePackages: ["@apex/shared"],
   images: {
     remotePatterns: [
