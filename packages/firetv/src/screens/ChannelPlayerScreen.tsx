@@ -6,7 +6,7 @@ import { Paywall } from "../components/Paywall";
 import { TVPlayer } from "../components/TVPlayer";
 import { YouTubeTVPlayer } from "../components/YouTubeTVPlayer";
 import QRCode from "react-native-qrcode-svg";
-import { productUrl } from "../components/ShopPanel";
+import { productUrl, SITE_URL } from "../components/ShopPanel";
 import { api } from "../lib/api";
 import { COLORS } from "../lib/constants";
 import { isPaidPlan, type Channel, type NowPlaying } from "../lib/types";
@@ -32,6 +32,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
   const [loaded, setLoaded] = useState(false);
   const [now, setNow] = useState<NowPlaying | null>(null);
   const [product, setProduct] = useState<PinnedProduct | null>(null);
+  const [giving, setGiving] = useState(false);
   // Other on-air channels, for up/down channel surfing.
   const lineup = useRef<Channel[]>([]);
 
@@ -56,6 +57,13 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
     setChannel(null);
     setNow(null);
     setProduct(null);
+    setGiving(false);
+    api
+      .get<{ ready: boolean }>(`/api/giving/${encodeURIComponent(slug)}`)
+      .then((g) => {
+        if (!cancelled) setGiving(Boolean(g?.ready));
+      })
+      .catch(() => undefined);
     api
       .get<{ channel: Channel }>(`/api/channels/slug/${encodeURIComponent(slug)}`)
       .then((d) => {
@@ -166,6 +174,17 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
         </View>
   ) : null;
 
+  // Church and ministry channels that take gifts: scan to give on a phone.
+  const giveTag = giving && channel ? (
+    <View style={styles.give} pointerEvents="none">
+      <QRCode value={`${SITE_URL}/give/${channel.slug}?src=firetv`} size={110} backgroundColor="#fff" color="#000" />
+      <View style={styles.giveText}>
+        <Text style={styles.productLabel}>SCAN TO GIVE</Text>
+        <Text style={styles.productScan} numberOfLines={2}>Support {channel.name}</Text>
+      </View>
+    </View>
+  ) : null;
+
   const header = channel ? (
     <View style={styles.chip}>
       {channel.number ? <Text style={styles.chipNumber}>{channel.number}</Text> : null}
@@ -189,6 +208,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
           onEnded={() => setTick((n) => n + 1)}
         />
         {pinned}
+        {giveTag}
       </View>
     );
   }
@@ -209,6 +229,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
           header={header}
         />
         {pinned}
+        {giveTag}
       </View>
     );
   }
@@ -238,6 +259,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
       />
 
       {pinned}
+        {giveTag}
     </View>
   );
 }
@@ -279,6 +301,17 @@ const styles = StyleSheet.create({
   productLabel: { color: COLORS.textMuted, fontSize: 13, fontWeight: "800", letterSpacing: 2 },
   productTitle: { color: COLORS.white, fontSize: 22, marginTop: 4 },
   productPrice: { color: COLORS.accent, fontSize: 24, fontWeight: "700", marginTop: 4 },
+  give: {
+    position: "absolute",
+    right: 48,
+    bottom: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    padding: 12,
+    backgroundColor: "rgba(0,0,0,0.85)",
+  },
+  giveText: { maxWidth: 220, gap: 4 },
   productQr: { marginTop: 12, alignItems: "flex-start", gap: 6 },
   productScan: { color: COLORS.textSecondary, fontSize: 16 },
 });

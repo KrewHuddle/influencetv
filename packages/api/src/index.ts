@@ -30,6 +30,7 @@ import webhookRoutes from "./routes/webhooks";
 import creatorRoutes from "./routes/creators";
 import shopRoutes from "./routes/shop";
 import sellerRoutes from "./routes/sellers";
+import givingRoutes from "./routes/giving";
 import patronRoutes from "./routes/patrons";
 import communityRoutes from "./routes/community";
 import videoRoutes from "./routes/videos";
@@ -121,6 +122,7 @@ async function bootstrap(): Promise<void> {
   app.use("/api/creators", creatorRoutes);
   app.use("/api/shop", shopRoutes);
   app.use("/api/sellers", sellerRoutes);
+  app.use("/api/giving", givingRoutes);
   app.use("/api/patrons", patronRoutes);
   app.use("/api/community", communityRoutes);
   app.use("/api/communities", communityRoutes); // web calls the plural form

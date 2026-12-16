@@ -8,6 +8,7 @@ import { usePlaylistBreak } from "@/components/video/LinearPlayer";
 import { fireAdBeacon } from "@/components/video/VideoPlayer";
 import { TVPlayer } from "@/components/tv/TVPlayer";
 import { useTVNav } from "@/components/tv/useTVNav";
+import { TVGiveTag } from "@/components/tv/TVShop";
 
 interface Channel {
   id: string;
@@ -30,6 +31,7 @@ export default function TVLivePage() {
   const { data: chData, isLoading } = useSWR<{ channel: Channel }>(`/api/channels/slug/${channelSlug}`, swrFetcher, { shouldRetryOnError: false });
   const { data: all } = useSWR<{ channels: Channel[] }>("/api/channels", swrFetcher, { shouldRetryOnError: false });
   const channel = chData?.channel;
+  const { data: giving } = useSWR<{ ready: boolean }>(`/api/giving/${channelSlug}`, swrFetcher, { shouldRetryOnError: false });
   // joinSeconds is fixed once per programme, or each poll's later offset would
   // restart the player.
   const { currentItem, itemKey, joinSeconds } = useTuneIn(channel?.id ?? null);
@@ -77,6 +79,7 @@ export default function TVLivePage() {
   }
 
   return (
+    <>
     <TVPlayer
       key={isPlaylist ? itemKey : undefined}
       youtubeVideoId={yt}
@@ -90,6 +93,8 @@ export default function TVLivePage() {
       onKey={surf}
       onEnded={refresh}
     />
+    {giving?.ready && <TVGiveTag slug={channel.slug} name={channel.name} />}
+    </>
   );
 }
 

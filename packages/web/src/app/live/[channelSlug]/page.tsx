@@ -53,6 +53,7 @@ export default function ChannelPlayerPage({
   }, [channel, router]);
   const { currentItem } = useTuneIn(channel?.id ?? null);
   const canChat = user && (FREE_ACCESS || user.plan !== "free");
+  const { data: giving } = useSWR<{ ready: boolean }>(`/api/giving/${channelSlug}`, swrFetcher, { shouldRetryOnError: false });
 
   return (
     <div className="grid gap-4 px-6 py-6 lg:grid-cols-[1fr_320px]">
@@ -96,7 +97,14 @@ export default function ChannelPlayerPage({
         <div className="mt-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 className="text-[18px] font-black">{channel?.name ?? channelSlug}</h1>
-            <SponsorLogo channel={channelSlug} />
+            <div className="flex items-center gap-3">
+              {giving?.ready && (
+                <Link href={`/give/${channelSlug}`}>
+                  <Button size="sm">Give</Button>
+                </Link>
+              )}
+              <SponsorLogo channel={channelSlug} />
+            </div>
           </div>
           <p className="text-sm text-itv-muted">{currentItem?.title ?? "—"}</p>
         </div>
