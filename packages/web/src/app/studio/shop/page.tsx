@@ -32,12 +32,19 @@ export default function StudioShopPage() {
   const [category, setCategory] = useState("");
   const [inventory, setInventory] = useState("10");
   const [isDigital, setIsDigital] = useState(false);
+  const [isAffiliate, setIsAffiliate] = useState(false);
+  const [affiliateUrl, setAffiliateUrl] = useState("");
+  const [affiliateNetwork, setAffiliateNetwork] = useState("");
   const [busy, setBusy] = useState(false);
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!imageUrl.trim()) {
       toast({ title: "At least one image URL is required", variant: "error" });
+      return;
+    }
+    if (isAffiliate && !/^https:\/\//.test(affiliateUrl.trim())) {
+      toast({ title: "Paste the retailer link (starting with https://)", variant: "error" });
       return;
     }
     setBusy(true);
@@ -49,12 +56,14 @@ export default function StudioShopPage() {
         basePriceCents: Math.round(parseFloat(price) * 100),
         inventoryCount: parseInt(inventory, 10) || 0,
         isDigital,
+        ...(isAffiliate ? { affiliateUrl: affiliateUrl.trim(), affiliateNetwork: affiliateNetwork.trim() || undefined } : {}),
         imageUrls: imageUrl.split(",").map((u) => u.trim()).filter(Boolean),
       });
       toast({ title: "Product submitted — pending review" });
       setTitle("");
       setImageUrl("");
       setDescription("");
+      setAffiliateUrl("");
       void mutate();
     } catch {
       toast({ title: "Failed to create product", variant: "error" });
@@ -109,6 +118,16 @@ export default function StudioShopPage() {
             className="w-full rounded-[4px] border border-itv-border bg-itv-surface2 px-3.5 py-2.5 text-sm text-itv-text outline-none focus:ring-1 focus:ring-itv-accent"
           />
         </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={isAffiliate} onChange={(e) => setIsAffiliate(e.target.checked)} />
+          Affiliate product (the retailer sells and ships it; we earn their commission)
+        </label>
+        {isAffiliate && (
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Retailer link (your affiliate link)" value={affiliateUrl} onChange={(e) => setAffiliateUrl(e.target.value)} placeholder="https://…" />
+            <Input label="Retailer name" value={affiliateNetwork} onChange={(e) => setAffiliateNetwork(e.target.value)} placeholder="QVC, Amazon, …" />
+          </div>
+        )}
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={isDigital} onChange={(e) => setIsDigital(e.target.checked)} />
           Digital product (no shipping)

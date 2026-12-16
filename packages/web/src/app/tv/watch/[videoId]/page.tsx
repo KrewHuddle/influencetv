@@ -102,7 +102,7 @@ export default function TVWatchPage() {
         onEnded={onEnded}
         onKey={onKey}
       />
-      {products.length ? shopOpen ? <TVShopPanel products={products} /> : <TVShopTag count={products.length} /> : null}
+      {products.length ? shopOpen ? <TVShopPanel products={products} videoId={videoId} /> : <TVShopTag count={products.length} /> : null}
     </>
   );
 }

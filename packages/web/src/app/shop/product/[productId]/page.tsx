@@ -1,4 +1,5 @@
 "use client";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import useSWR from "swr";
@@ -6,6 +7,8 @@ import { swrFetcher } from "@/lib/api";
 import { useCartStore } from "@/store/cartStore";
 import { Button } from "@/components/ui/Button";
 import { PriceTag } from "@/components/ui/PriceTag";
+import { rememberSourceFromUrl, type HaggleSource } from "@/lib/haggleSource";
+import { API_URL } from "@/lib/constants";
 
 interface Product {
   id: string;
@@ -16,6 +19,8 @@ interface Product {
   compare_at_price_cents: number | null;
   seller_name: string | null;
   seller_id: string;
+  kind?: "sold" | "affiliate";
+  affiliate_network?: string | null;
 }
 
 export default function ProductDetailPage({
@@ -32,6 +37,8 @@ export default function ProductDetailPage({
     { shouldRetryOnError: false }
   );
   const product = data?.product;
+  const [source, setSource] = useState<HaggleSource>({});
+  useEffect(() => setSource(rememberSourceFromUrl()), []);
 
   if (error)
     return (
@@ -83,6 +90,24 @@ export default function ProductDetailPage({
         {product.description && (
           <p className="mb-6 text-sm text-itv-muted">{product.description}</p>
         )}
+        {product.kind === "affiliate" ? (
+          <div>
+            <a
+              href={`${API_URL}/api/shop/products/${product.id}/out?${new URLSearchParams({
+                ...(source.videoId ? { v: source.videoId } : {}),
+                ...(source.channelId ? { c: source.channelId } : {}),
+                src: "web",
+              }).toString()}`}
+              target="_blank"
+              rel="noopener sponsored"
+            >
+              <Button>Buy at {product.affiliate_network || "the retailer"}</Button>
+            </a>
+            <p className="mt-2 text-[11px] text-itv-faint">
+              Sold and shipped by the retailer. Influence TV may earn a commission.
+            </p>
+          </div>
+        ) : (
         <div className="flex gap-2">
           <Button onClick={addToCart}>Add to Cart</Button>
           <Button
@@ -95,6 +120,7 @@ export default function ProductDetailPage({
             Buy Now
           </Button>
         </div>
+        )}
       </div>
     </div>
   );
