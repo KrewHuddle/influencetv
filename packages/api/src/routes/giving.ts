@@ -27,7 +27,7 @@ interface GivingChannel {
 
 async function channelBySlug(slug: string): Promise<GivingChannel> {
   const { rows } = await query<GivingChannel>(
-    `SELECT id, name, slug, thumbnail_url, giving_enabled, giving_message, stripe_account_id
+    `SELECT id, name, slug, artwork_url AS thumbnail_url, giving_enabled, giving_message, stripe_account_id
        FROM channels WHERE slug = $1 AND suspended_at IS NULL`,
     [slug]
   );
