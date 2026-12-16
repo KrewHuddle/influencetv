@@ -4,6 +4,7 @@ import { Stack, router, useLocalSearchParams } from "expo-router";
 import { Image } from "expo-image";
 import { Button, Card, Loading, Message, Rail } from "@/components/ui";
 import { api } from "@/lib/api";
+import { openTransitTV } from "@/lib/transit";
 import { C, PAD } from "@/lib/theme";
 import { formatDuration, type Channel, type ShowSummary, type VideoSummary } from "@/lib/types";
 
@@ -50,7 +51,8 @@ export default function ChannelPage() {
       if (cancelled) return;
       if (c.status === "fulfilled") {
         if (c.value.channel?.is_feed) {
-          router.replace("/transit");
+          openTransitTV();
+          router.back();
           return;
         }
         setChannel(c.value.channel);

@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Image } from "expo-image";
@@ -7,8 +7,9 @@ import { LinearPlayer } from "@/components/LinearPlayer";
 import { Button, Card, Kicker, Message, Rail } from "@/components/ui";
 import { api } from "@/lib/api";
 import { MAIN_SLUG, TRANSIT_SLUG } from "@/lib/config";
+import { openTransitTV } from "@/lib/transit";
 import { C, PAD } from "@/lib/theme";
-import { episodeLabel, formatDuration, type Channel, type FeedItem, type NowPlaying, type ShowSummary, type VideoSummary } from "@/lib/types";
+import { formatDuration, type Channel, type NowPlaying, type ShowSummary, type VideoSummary } from "@/lib/types";
 import { continueWatching, useLibrary } from "@/store/library";
 
 interface ByChannel {
@@ -19,7 +20,6 @@ export default function Home() {
   const { width } = useWindowDimensions();
   const [channels, setChannels] = useState<Channel[]>([]);
   const [shows, setShows] = useState<ShowSummary[]>([]);
-  const [transit, setTransit] = useState<FeedItem[]>([]);
   const [rows, setRows] = useState<ByChannel["channels"]>([]);
   const [now, setNow] = useState<NowPlaying | null>(null);
   const [failed, setFailed] = useState(false);
@@ -28,17 +28,15 @@ export default function Home() {
   const myList = useLibrary((s) => s.myList);
 
   const load = useCallback(async () => {
-    const [ch, sh, tt, bc] = await Promise.allSettled([
+    const [ch, sh, bc] = await Promise.allSettled([
       api.get<{ channels: Channel[] }>("/api/channels"),
       api.get<ShowSummary[]>("/api/shows?limit=20"),
-      api.get<{ items: FeedItem[] }>(`/api/channels/slug/${TRANSIT_SLUG}/feed?limit=16`),
-      api.get<ByChannel>("/api/browse/by-channel?limit=16"),
+      api.get<ByChannel>(`/api/browse/by-channel?limit=16&exclude_channel=${TRANSIT_SLUG}`),
     ]);
     if (ch.status === "fulfilled") setChannels(ch.value.channels ?? []);
     if (sh.status === "fulfilled") setShows(sh.value ?? []);
-    if (tt.status === "fulfilled") setTransit(tt.value.items ?? []);
-    if (bc.status === "fulfilled") setRows(bc.value.channels ?? []);
-    setFailed([ch, sh, tt, bc].every((r) => r.status === "rejected"));
+    if (bc.status === "fulfilled") setRows((bc.value.channels ?? []).filter((r) => !r.channel.is_feed && r.channel.slug !== TRANSIT_SLUG));
+    setFailed([ch, sh, bc].every((r) => r.status === "rejected"));
   }, []);
 
   useFocusEffect(
@@ -145,23 +143,19 @@ export default function Home() {
             />
           )}
         />
-        <Rail
-          title="Transit TV · Quick Watches"
-          data={transit}
-          keyOf={(t) => t.id}
-          action={{ label: "Open feed", onPress: () => router.push("/transit") }}
-          render={(t) => (
-            <Card
-              title={t.title}
-              subtitle={t.show_title ? [t.show_title, episodeLabel(t.season_number, t.episode_number)].filter(Boolean).join(" · ") : t.from_channel_name}
-              image={t.thumbnail_url}
-              corner={formatDuration(t.duration_seconds)}
-              width={Math.round(card * 0.62)}
-              ratio={9 / 16}
-              onPress={() => router.push({ pathname: "/transit", params: { start: t.id } })}
-            />
-          )}
-        />
+        <Pressable
+          onPress={openTransitTV}
+          accessibilityRole="link"
+          accessibilityLabel="Get the Transit TV app"
+          style={({ pressed }) => [styles.transit, pressed && { opacity: 0.85 }]}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={styles.transitKicker}>NEW · TRANSIT TV</Text>
+            <Text style={styles.transitTitle}>Short shows that move you.</Text>
+            <Text style={styles.transitBody}>Quick dramas, business tips and more in the free Transit TV app.</Text>
+          </View>
+          <Text style={styles.transitCta}>Get the app ›</Text>
+        </Pressable>
         <Rail
           title="Channels"
           data={others}
@@ -195,6 +189,22 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
+  transit: {
+    marginHorizontal: PAD,
+    marginTop: 20,
+    padding: 16,
+    borderRadius: 10,
+    backgroundColor: "#0e1a33",
+    borderWidth: 1,
+    borderColor: "#f5a524",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  transitKicker: { color: "#f5a524", fontSize: 11, fontWeight: "800", letterSpacing: 1 },
+  transitTitle: { color: "#fff", fontSize: 17, fontWeight: "800", marginTop: 4 },
+  transitBody: { color: "#c9d1e3", fontSize: 13, marginTop: 4 },
+  transitCta: { color: "#f5a524", fontSize: 14, fontWeight: "800" },
   bar: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: PAD, paddingVertical: 10 },
   logo: { width: 30, height: 30, borderRadius: 6, backgroundColor: "#fff" },
   word: { color: C.text, fontSize: 18, fontWeight: "900", letterSpacing: 2 },

@@ -82,3 +82,6 @@ export function formatCount(n?: number | null): string {
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
   return String(n);
 }
+
+/** Transit TV has its own app now; its old pages here send people there. */
+export const TRANSIT_TV_URL = "https://gettransittv.com";

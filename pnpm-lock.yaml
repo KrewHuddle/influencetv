@@ -310,6 +310,9 @@ importers:
       expo-system-ui:
         specifier: ~58.0.7
         version: 58.0.7(vtbvvinefjtla7tonrd76zxq5a)
+      expo-updates:
+        specifier: ~58.0.23
+        version: 58.0.23(crikioo7zelvsorngzgjeshr2q)
       expo-video:
         specifier: ~58.0.14
         version: 58.0.14(nl5gpozvytaozbzfbjb3trieby)

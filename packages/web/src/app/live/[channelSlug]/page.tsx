@@ -1,5 +1,5 @@
 "use client";
-import { FREE_ACCESS } from "@/lib/constants";
+import { FREE_ACCESS, TRANSIT_TV_URL } from "@/lib/constants";
 import { useEffect } from "react";
 import Link from "next/link";
 import useSWR from "swr";
@@ -45,8 +45,11 @@ export default function ChannelPlayerPage({
   // An on-demand channel has no live stream: show its library instead.
   const router = useRouter();
   useEffect(() => {
-    // Transit TV (a channel that fills itself) is watched as a vertical feed.
-    if (channel?.mode === "on_demand") router.replace(channel.is_feed ? "/transit" : `/browse?channel=${channel.slug}`);
+    // Transit TV (a channel that fills itself) lives in its own app now.
+    if (channel?.mode === "on_demand") {
+      if (channel.is_feed) window.location.href = TRANSIT_TV_URL;
+      else router.replace(`/browse?channel=${channel.slug}`);
+    }
   }, [channel, router]);
   const { currentItem } = useTuneIn(channel?.id ?? null);
   const canChat = user && (FREE_ACCESS || user.plan !== "free");

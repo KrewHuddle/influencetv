@@ -4,6 +4,7 @@ import { Stack, router, useLocalSearchParams } from "expo-router";
 import { LinearPlayer } from "@/components/LinearPlayer";
 import { Button, Kicker, Loading, Message } from "@/components/ui";
 import { api } from "@/lib/api";
+import { openTransitTV } from "@/lib/transit";
 import { C, PAD } from "@/lib/theme";
 import type { Channel, NowPlaying } from "@/lib/types";
 
@@ -20,8 +21,11 @@ export default function LiveChannel() {
       .get<{ channel: Channel }>(`/api/channels/slug/${encodeURIComponent(slug)}`)
       .then((d) => {
         if (cancelled) return;
-        // Transit TV is a feed of short videos, not a stream.
-        if (d.channel?.is_feed) router.replace("/transit");
+        // Transit TV's short shows live in the Transit TV app.
+        if (d.channel?.is_feed) {
+          openTransitTV();
+          router.back();
+        }
         else setChannel(d.channel);
       })
       .catch(() => undefined)

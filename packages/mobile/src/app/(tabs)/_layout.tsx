@@ -25,7 +25,6 @@ export default function TabLayout() {
     >
       <Tabs.Screen name="index" options={{ title: "Home", headerShown: false, tabBarIcon: icon("home") }} />
       <Tabs.Screen name="live" options={{ title: "Live", tabBarIcon: icon("radio") }} />
-      <Tabs.Screen name="transit" options={{ title: "Transit", headerShown: false, tabBarIcon: icon("flash") }} />
       <Tabs.Screen name="search" options={{ title: "Search", tabBarIcon: icon("search") }} />
       <Tabs.Screen name="account" options={{ title: "Account", tabBarIcon: icon("person-circle") }} />
     </Tabs>
