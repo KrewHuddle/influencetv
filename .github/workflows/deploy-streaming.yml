@@ -53,12 +53,17 @@ jobs:
               fi
             }
             git pull origin main
+            # Reload nginx only when its config changed: every reload left the old
+            # worker (and its HLS encoder) running next to the new one.
+            if cmp -s streaming/nginx.conf /etc/nginx/nginx.conf; then NGINX_CHANGED=0; else NGINX_CHANGED=1; fi
             cp streaming/nginx.conf /etc/nginx/nginx.conf
             cp streaming/apex-create-master.sh /usr/local/bin/apex-create-master.sh
             cp streaming/apex-hls-init.sh /usr/local/bin/apex-hls-init.sh
-            chmod +x /usr/local/bin/apex-create-master.sh /usr/local/bin/apex-hls-init.sh
+            cp streaming/apex-dedupe-encoders.sh /usr/local/bin/apex-dedupe-encoders.sh
+            chmod +x /usr/local/bin/apex-create-master.sh /usr/local/bin/apex-hls-init.sh /usr/local/bin/apex-dedupe-encoders.sh
             mkdir -p /var/www/preview && chown www-data:www-data /var/www/preview
-            nginx -t && systemctl reload nginx
+            nginx -t
+            if [ "$NGINX_CHANGED" = "1" ]; then systemctl reload nginx; fi
             # Uploaded videos are processed here: this is the server with ffmpeg.
             # One video at a time. The ffmpeg children run at the lowest
             # priority (the worker nices them itself) so they only use CPU the
@@ -69,6 +74,10 @@ jobs:
             pnpm --filter @apex/shared build
             pnpm --filter @apex/api build
             pm2_up apex-playout bash --cwd /root/apex -- -c "pnpm --filter @apex/api playout"
+            # Give the new playout a moment to publish, then stop any old
+            # publisher or HLS encoder still running for the same channel.
+            sleep 20
+            /usr/local/bin/apex-dedupe-encoders.sh || true
             # Restarting it would throw away the video being processed (hours of
             # work for a film). While one is in progress it is left running and
             # picks this update up on the next deploy that finds it idle.
