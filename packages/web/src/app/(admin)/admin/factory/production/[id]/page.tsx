@@ -216,7 +216,34 @@ function SeriesHeader({ series, perms, onChanged }: { series: SeriesDetail; perm
 
   const total = series.episodes.length;
   const approved = series.episodes.filter((e) => e.status === "approved").length;
+  const rendered = series.episodes.filter((e) => e.status === "rendered").length;
+  // Episodes with an edit that have no render queued, running or completed against it.
+  const toRender = series.episodes.filter(
+    (e) => e.status !== "approved" && e.current_edl_id !== undefined && e.clips &&
+      !(e.latest_render && e.latest_render.edl_id === e.current_edl_id && ["queued", "running", "completed"].includes(e.latest_render.status))
+  ).length;
   const allApproved = total > 0 && approved === total;
+  const [bulkNote, setBulkNote] = useState("");
+
+  const bulk = async (what: string, path: string) => {
+    setBusy(what);
+    setErr("");
+    setBulkNote("");
+    try {
+      const res = await api.post(`${FACTORY_API}${path}`, what === "approve-all" ? { approveSeries: true } : undefined);
+      const r = res.data?.data as { done: unknown[]; skipped: Array<{ episodeNumber: number; reason: string }>; seriesApproved?: boolean } | undefined;
+      const parts = [`${r?.done.length ?? 0} ${what === "render-all" ? "render(s) queued" : "episode(s) approved"}`];
+      const skipped = (r?.skipped ?? []).filter((s) => !/Already approved|UP_TO_DATE|Already rendered/.test(s.reason));
+      if (skipped.length) parts.push(`skipped: ${skipped.map((s) => `#${s.episodeNumber} ${s.reason}`).join("; ")}`);
+      if (r?.seriesApproved) parts.push("series approved");
+      setBulkNote(parts.join(" · "));
+      onChanged();
+    } catch (e) {
+      setErr(errMsg(e));
+    } finally {
+      setBusy(null);
+    }
+  };
   const b = series.branding;
   const defaultTpl = templates?.find((t) => t.is_default);
 
@@ -317,23 +344,38 @@ function SeriesHeader({ series, perms, onChanged }: { series: SeriesDetail; perm
             </p>
           ) : null;
         })()}
-        {perms.canApprove ? (
-          <div className="ml-auto text-right">
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={!allApproved || series.status === "approved"}
-              isLoading={busy === "approve"}
-              onClick={() => void patch("approve", { status: "approved" })}
-            >
-              {series.status === "approved" ? "Series approved" : "Mark series approved"}
-            </Button>
-            <p className="mt-1 text-[11px] tabular-nums text-itv-muted">
-              {approved} of {total} episodes approved
-            </p>
+        {perms.canEdit || perms.canApprove ? (
+          <div className="ml-auto flex flex-wrap items-start justify-end gap-2 text-right">
+            {perms.canEdit && series.status !== "approved" && toRender > 0 ? (
+              <Button size="sm" variant="subtle" isLoading={busy === "render-all"} onClick={() => void bulk("render-all", `/series/${series.id}/render-all`)}>
+                Render all ({toRender})
+              </Button>
+            ) : null}
+            {perms.canApprove && series.status !== "approved" && rendered > 0 ? (
+              <Button size="sm" variant="gold" isLoading={busy === "approve-all"} onClick={() => void bulk("approve-all", `/series/${series.id}/episodes/approve-all`)}>
+                Approve all rendered ({rendered})
+              </Button>
+            ) : null}
+            {perms.canApprove ? (
+              <div>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={!allApproved || series.status === "approved"}
+                  isLoading={busy === "approve"}
+                  onClick={() => void patch("approve", { status: "approved" })}
+                >
+                  {series.status === "approved" ? "Series approved" : "Mark series approved"}
+                </Button>
+                <p className="mt-1 text-[11px] tabular-nums text-itv-muted">
+                  {approved} of {total} episodes approved
+                </p>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
+      {bulkNote ? <p className="mt-3 text-xs text-itv-muted">{bulkNote}</p> : null}
       {err ? (
         <div className="mt-3">
           <ErrorLine>{err}</ErrorLine>

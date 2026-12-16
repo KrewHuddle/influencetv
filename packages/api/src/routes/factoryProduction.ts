@@ -11,21 +11,22 @@ import { Router, type Response, type Router as ExpressRouter } from "express";
 import { z } from "zod";
 import { query, transaction } from "../config/database";
 import { env } from "../config/env";
-import { enqueueAnalysis, enqueueRender, factoryRenderQueue } from "../config/queue";
+import { enqueueAnalysis, factoryRenderQueue } from "../config/queue";
 import { authenticate } from "../middleware/auth";
 import { AppError, badRequest, notFound } from "../middleware/errorHandler";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
 import { validateBody } from "../utils/validate";
 import { factoryAudit, requireFactoryAccess, requireFactoryRole, type FactoryRequest } from "../services/factory/roles";
-import { NotPublishableError, assertPublishable, productionBlockers } from "../services/factory/copyright";
-import { signedUrl, type StorageDriver } from "../services/factory/storage";
-import { ffmpegCaps, whisperConfig, whisperUnavailableReason, type Scene, type Silence, type TranscriptSegment } from "../services/factory/analysis";
-import { EdlError, clipsSchema, normalizeClips } from "../services/factory/edl";
+import { productionBlockers } from "../services/factory/copyright";
 import {
-  AiUnavailableError, aiBudgetCents, aiConfig, aiPlan, aiSpendThisMonthCents, buildPlanPrompt, cutPoints,
-  HEURISTIC_PLANNER_VERSION, hashInput, heuristicPlan, sanitizePlan, type EpisodePlan,
-} from "../services/factory/storyPlan";
+  approveAll, approveEpisode, approveSeriesIfComplete, conflict, createPlan, createSeriesFromPlan, defaultBranding, episodeContext,
+  insertEdl, loadAnalysis, queueRender as queueRenderFor, renderAll, sourceDuration, unprocessable,
+} from "../services/factory/production";
+import { signedUrl, type StorageDriver } from "../services/factory/storage";
+import { ffmpegCaps, whisperConfig, whisperUnavailableReason } from "../services/factory/analysis";
+import { EdlError, clipsSchema } from "../services/factory/edl";
+import { aiBudgetCents, aiConfig, aiSpendThisMonthCents } from "../services/factory/storyPlan";
 
 const router: ExpressRouter = Router();
 router.use(authenticate, requireFactoryAccess);
@@ -33,8 +34,6 @@ router.use(authenticate, requireFactoryAccess);
 const uuid = z.string().uuid();
 const apiBase = () => (process.env.API_PUBLIC_URL ?? `http://localhost:${env.PORT}`).replace(/\/+$/, "");
 const EDITORS = ["video_editor", "production_manager"] as const;
-const conflict = (message: string, code: string) => new AppError(409, message, code);
-const unprocessable = (message: string, code: string, extra?: Record<string, unknown>) => new AppError(422, message, code, extra);
 
 async function preview(driver: StorageDriver | null, key: string | null): Promise<string | null> {
   if (!driver || !key) return null;
@@ -110,34 +109,6 @@ router.get("/assets/:id/analyses", asyncHandler(async (req, res) => {
   ok(res, rows);
 }));
 
-interface AnalysisRow {
-  id: string; asset_id: string; file_id: string; status: string; duration_seconds: string | null;
-  silences: [number, number][]; transcript_id: string | null;
-}
-
-async function loadAnalysis(id: string): Promise<{
-  a: AnalysisRow; scenes: Scene[]; silences: Silence[]; segments: TranscriptSegment[];
-}> {
-  const { rows } = await query<AnalysisRow>(`SELECT * FROM factory_analyses WHERE id = $1`, [id]);
-  const a = rows[0];
-  if (!a) throw notFound("Analysis not found");
-  const sc = await query<{ idx: number; start_seconds: string; end_seconds: string; cut_score: string | null }>(
-    `SELECT idx, start_seconds, end_seconds, cut_score FROM factory_scenes WHERE analysis_id = $1 ORDER BY idx`, [id]
-  );
-  const seg = a.transcript_id
-    ? await query<{ idx: number; start_seconds: string; end_seconds: string; text: string }>(
-        `SELECT idx, start_seconds, end_seconds, text FROM factory_transcript_segments WHERE transcript_id = $1 ORDER BY idx`,
-        [a.transcript_id]
-      )
-    : { rows: [] };
-  return {
-    a,
-    scenes: sc.rows.map((s) => ({ idx: s.idx, start: Number(s.start_seconds), end: Number(s.end_seconds), cutScore: s.cut_score === null ? null : Number(s.cut_score) })),
-    silences: (a.silences ?? []).map(([s, e]) => ({ start: Number(s), end: Number(e) })),
-    segments: seg.rows.map((s) => ({ idx: s.idx, start: Number(s.start_seconds), end: Number(s.end_seconds), text: s.text })),
-  };
-}
-
 router.get("/analyses/:id", asyncHandler(async (req, res) => {
   const { a, scenes, silences, segments } = await loadAnalysis(uuid.parse(req.params.id));
   const plans = await query(
@@ -155,65 +126,12 @@ router.post("/analyses/:id/plan", requireFactoryRole(...EDITORS),
     provider: z.enum(["auto", "anthropic", "heuristic"]).default("auto"),
   })),
   asyncHandler(async (req: FactoryRequest, res) => {
-    const { a, scenes, silences, segments } = await loadAnalysis(uuid.parse(req.params.id));
-    if (a.status !== "completed") throw unprocessable("Analysis has not finished", "ANALYSIS_NOT_READY");
-    const duration = Number(a.duration_seconds ?? 0);
-    if (duration <= 0) throw unprocessable("Analysis has no duration", "ANALYSIS_NOT_READY");
-    const target: number = req.body.targetEpisodeSeconds;
-    const provider: "auto" | "anthropic" | "heuristic" = req.body.provider;
-    const points = cutPoints(scenes, silences, duration);
-
-    const asset = await query<{ title: string; year: number | null }>(`SELECT title, release_year AS year FROM media_assets WHERE id = $1`, [a.asset_id]);
-    const save = async (p: { provider: "anthropic" | "heuristic"; model: string | null; hash: string; plan: EpisodePlan;
-      inputTokens?: number; outputTokens?: number; costCents?: number; fallbackReason?: string | null }) => {
-      const ins = await query<{ id: string }>(
-        `INSERT INTO factory_story_analyses (asset_id, analysis_id, provider, model, input_hash, target_episode_seconds, result,
-           input_tokens, output_tokens, cost_cents, fallback_reason, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-         ON CONFLICT (analysis_id, provider, COALESCE(model, ''), input_hash) DO NOTHING RETURNING id`,
-        [a.asset_id, a.id, p.provider, p.model, p.hash, target, JSON.stringify(p.plan), p.inputTokens ?? null,
-         p.outputTokens ?? null, p.costCents ?? 0, p.fallbackReason ?? null, req.user!.id]
-      );
-      const id = ins.rows[0]?.id ?? (await query<{ id: string }>(
-        `SELECT id FROM factory_story_analyses WHERE analysis_id = $1 AND provider = $2 AND COALESCE(model,'') = COALESCE($3,'') AND input_hash = $4`,
-        [a.id, p.provider, p.model, p.hash]
-      )).rows[0].id;
-      const { rows } = await query(`SELECT * FROM factory_story_analyses WHERE id = $1`, [id]);
-      return rows[0];
-    };
-    const heuristic = (fallbackReason: string | null) =>
-      save({ provider: "heuristic", model: null, hash: hashInput(`heuristic-v${HEURISTIC_PLANNER_VERSION}`, JSON.stringify(points), String(target)), plan: heuristicPlan(points, duration, target), fallbackReason });
-
-    if (provider === "heuristic") return ok(res, await heuristic(null), 201);
-    if (!segments.length) {
-      if (provider === "anthropic") throw unprocessable("AI planning needs a transcript; run analysis with transcription first", "NO_TRANSCRIPT");
-      return ok(res, await heuristic("No transcript, so episodes were cut from scene changes and pauses"), 201);
-    }
-
-    const prompt = buildPlanPrompt({ title: asset.rows[0]?.title ?? "Untitled", year: asset.rows[0]?.year ?? null, duration, target, points, segments });
-    const model = aiConfig().model;
-    const hash = hashInput(prompt);
-    const cached = await query(
-      `SELECT * FROM factory_story_analyses WHERE analysis_id = $1 AND provider = 'anthropic' AND model = $2 AND input_hash = $3`,
-      [a.id, model, hash]
+    const analysisId = uuid.parse(req.params.id);
+    const row = await createPlan(
+      analysisId, { targetEpisodeSeconds: req.body.targetEpisodeSeconds, provider: req.body.provider, userId: req.user!.id },
+      (info) => factoryAudit(req, "plan.ai", "factory_analysis", analysisId, info)
     );
-    if (cached.rows[0]) return ok(res, { ...cached.rows[0], cached: true });
-
-    try {
-      const r = await aiPlan(prompt, { assetId: a.asset_id, jobRef: `plan:${a.id}` });
-      const plan = sanitizePlan(r.plan, points, duration, target);
-      if (!plan.episodes.length) {
-        if (provider === "anthropic") throw unprocessable("The AI plan had no usable episode boundaries", "AI_PLAN_UNUSABLE");
-        return ok(res, await heuristic("The AI plan had no usable episode boundaries"), 201);
-      }
-      const row = await save({ provider: "anthropic", model: r.model, hash, plan, inputTokens: r.inputTokens, outputTokens: r.outputTokens, costCents: r.costCents });
-      await factoryAudit(req, "plan.ai", "factory_analysis", a.id, { model: r.model, costCents: r.costCents });
-      return ok(res, row, 201);
-    } catch (err) {
-      if (!(err instanceof AiUnavailableError)) throw err;
-      if (provider === "anthropic") throw unprocessable(err.message, "AI_UNAVAILABLE");
-      return ok(res, await heuristic(`AI planning unavailable: ${err.message}`), 201);
-    }
+    ok(res, row, row.cached ? 200 : 201);
   }));
 
 router.get("/plans/:id", asyncHandler(async (req, res) => {
@@ -290,30 +208,6 @@ router.patch("/branding/:id", requireFactoryRole("production_manager"), validate
   }));
 
 // ───────────────────────── micro-series ─────────────────────────
-async function sourceDuration(fileId: string): Promise<number> {
-  const { rows } = await query<{ duration_seconds: string | null }>(`SELECT duration_seconds FROM media_files WHERE id = $1`, [fileId]);
-  const d = Number(rows[0]?.duration_seconds ?? 0);
-  if (!d) throw unprocessable("Source duration is unknown; re-run analysis", "NO_DURATION");
-  return d;
-}
-
-async function insertEdl(
-  c: { query: typeof query }, episodeId: string, clips: unknown, duration: number, source: string, userId: string, note?: string | null
-): Promise<string> {
-  const { clips: norm, total } = normalizeClips(clips, duration);
-  const v = await c.query<{ v: number }>(`SELECT COALESCE(MAX(version),0)+1 AS v FROM editing_decision_lists WHERE episode_id = $1`, [episodeId]);
-  const ins = await c.query<{ id: string }>(
-    `INSERT INTO editing_decision_lists (episode_id, version, clips, total_seconds, source, note, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [episodeId, v.rows[0].v, JSON.stringify(norm), total, source, note ?? null, userId]
-  );
-  await c.query(
-    `UPDATE micro_episodes SET current_edl_id = $2, status = 'draft', approved_render_id = NULL, updated_at = NOW() WHERE id = $1`,
-    [episodeId, ins.rows[0].id]
-  );
-  return ins.rows[0].id;
-}
-
 const createSeriesSchema = z.union([
   z.object({
     planId: uuid,
@@ -332,75 +226,26 @@ const createSeriesSchema = z.union([
 router.post("/series", requireFactoryRole(...EDITORS), validateBody(createSeriesSchema),
   asyncHandler(async (req: FactoryRequest, res) => {
     const body = req.body as z.infer<typeof createSeriesSchema>;
-    const branding = body.brandingTemplateId ?? (await query<{ id: string }>(`SELECT id FROM branding_templates WHERE is_default`)).rows[0]?.id ?? null;
     let seriesId: string;
-    try {
-      if ("planId" in body) {
-        const p = await query<{ id: string; asset_id: string; analysis_id: string; provider: string; target_episode_seconds: number; result: EpisodePlan }>(
-          `SELECT id, asset_id, analysis_id, provider, target_episode_seconds, result FROM factory_story_analyses WHERE id = $1`, [body.planId]
-        );
-        const plan = p.rows[0];
-        if (!plan) throw notFound("Plan not found");
-        const an = await query<{ file_id: string }>(`SELECT file_id FROM factory_analyses WHERE id = $1`, [plan.analysis_id]);
-        const fileId = an.rows[0].file_id;
-        const duration = await sourceDuration(fileId);
-        const asset = await query<{ title: string }>(`SELECT title FROM media_assets WHERE id = $1`, [plan.asset_id]);
-        seriesId = await transaction(async (c) => {
-          const s = await c.query<{ id: string }>(
-            `INSERT INTO micro_series (asset_id, file_id, story_analysis_id, branding_template_id, title, logline, target_episode_seconds, created_by)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-            [plan.asset_id, fileId, plan.id, branding, body.title ?? plan.result.seriesTitle ?? asset.rows[0]?.title ?? "Untitled series",
-             plan.result.logline, plan.target_episode_seconds, req.user!.id]
-          );
-          for (const [i, e] of plan.result.episodes.entries()) {
-            const ep = await c.query<{ id: string }>(
-              `INSERT INTO micro_episodes (series_id, episode_number, title, synopsis, hook) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-              [s.rows[0].id, i + 1, e.title.slice(0, 300), e.synopsis, e.hook]
-            );
-            await insertEdl(c, ep.rows[0].id, [{ start: e.start, end: e.end }], duration, plan.provider, req.user!.id, "From episode plan");
-          }
-          return s.rows[0].id;
-        });
-      } else {
-        const file = await query<{ id: string }>(
-          `SELECT id FROM media_files WHERE asset_id = $1 AND role = 'original' ${body.fileId ? "AND id = $2" : ""} ORDER BY downloaded_at DESC LIMIT 1`,
-          body.fileId ? [body.assetId, body.fileId] : [body.assetId]
-        );
-        if (!file.rows[0]) throw unprocessable("This asset has no downloaded original", "NO_ORIGINAL");
-        const s = await query<{ id: string }>(
-          `INSERT INTO micro_series (asset_id, file_id, branding_template_id, title, target_episode_seconds, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-          [body.assetId, file.rows[0].id, branding, body.title, body.targetEpisodeSeconds, req.user!.id]
-        );
-        seriesId = s.rows[0].id;
-      }
-    } catch (err) {
-      if (err instanceof EdlError) throw unprocessable(err.message, "INVALID_EDL");
-      throw err;
+    if ("planId" in body) {
+      seriesId = await createSeriesFromPlan(body.planId, { title: body.title, brandingTemplateId: body.brandingTemplateId, userId: req.user!.id });
+    } else {
+      const file = await query<{ id: string }>(
+        `SELECT id FROM media_files WHERE asset_id = $1 AND role = 'original' ${body.fileId ? "AND id = $2" : ""} ORDER BY downloaded_at DESC LIMIT 1`,
+        body.fileId ? [body.assetId, body.fileId] : [body.assetId]
+      );
+      if (!file.rows[0]) throw unprocessable("This asset has no downloaded original", "NO_ORIGINAL");
+      const branding = body.brandingTemplateId ?? (await defaultBranding());
+      const s = await query<{ id: string }>(
+        `INSERT INTO micro_series (asset_id, file_id, branding_template_id, title, target_episode_seconds, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+        [body.assetId, file.rows[0].id, branding, body.title, body.targetEpisodeSeconds, req.user!.id]
+      );
+      seriesId = s.rows[0].id;
     }
     await factoryAudit(req, "series.create", "micro_series", seriesId, body);
     ok(res, { id: seriesId }, 201);
   }));
-
-router.get("/series", asyncHandler(async (req, res) => {
-  const q = z.object({ assetId: uuid.optional(), status: z.string().max(20).optional() }).parse(req.query);
-  const where: string[] = [];
-  const params: unknown[] = [];
-  if (q.assetId) { params.push(q.assetId); where.push(`s.asset_id = $${params.length}`); }
-  if (q.status) { params.push(q.status); where.push(`s.status = $${params.length}`); }
-  const { rows } = await query(
-    `SELECT s.*, a.title AS asset_title, a.thumbnail_url,
-            COUNT(e.id)::int AS episode_count,
-            COUNT(e.id) FILTER (WHERE e.status = 'approved')::int AS approved_count,
-            COUNT(e.id) FILTER (WHERE e.status = 'rendered')::int AS rendered_count
-       FROM micro_series s JOIN media_assets a ON a.id = s.asset_id
-       LEFT JOIN micro_episodes e ON e.series_id = s.id
-      ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-      GROUP BY s.id, a.title, a.thumbnail_url ORDER BY s.updated_at DESC LIMIT 200`,
-    params
-  );
-  ok(res, rows);
-}));
 
 router.get("/series/:id", asyncHandler(async (req, res) => {
   const id = uuid.parse(req.params.id);
@@ -488,15 +333,6 @@ router.patch("/series/:id", requireFactoryRole(...EDITORS),
   }));
 
 // ───────────────────────── episodes & EDLs ─────────────────────────
-async function episodeContext(episodeId: string) {
-  const { rows } = await query<{ id: string; series_id: string; status: string; current_edl_id: string | null; asset_id: string; file_id: string; branding_template_id: string | null }>(
-    `SELECT e.id, e.series_id, e.status, e.current_edl_id, s.asset_id, s.file_id, s.branding_template_id
-       FROM micro_episodes e JOIN micro_series s ON s.id = e.series_id WHERE e.id = $1`, [episodeId]
-  );
-  if (!rows[0]) throw notFound("Episode not found");
-  return rows[0];
-}
-
 router.post("/series/:id/episodes", requireFactoryRole(...EDITORS),
   validateBody(z.object({ title: z.string().min(1).max(300), synopsis: z.string().max(4000).optional(), clips: clipsSchema })),
   asyncHandler(async (req: FactoryRequest, res) => {
@@ -568,33 +404,9 @@ router.get("/episodes/:id/edls", asyncHandler(async (req, res) => {
 
 // ───────────────────────── renders ─────────────────────────
 async function queueRender(req: FactoryRequest, episodeId: string): Promise<string> {
-  const ep = await episodeContext(episodeId);
-  if (!ep.current_edl_id) throw unprocessable("This episode has no edit yet", "NO_EDL");
-  const blockers = await productionBlockers(ep.asset_id);
-  if (blockers.length) throw unprocessable("Rights do not allow rendering yet", "RIGHTS_BLOCKED", { blockers });
-  const tpl = await query(
-    `SELECT name, intro_text, outro_text, intro_seconds::float, outro_seconds::float, background_color, text_color,
-            output_width, output_height, burn_captions, normalize_audio, caption_font_size, caption_box
-       FROM branding_templates
-      WHERE id = COALESCE($1,
-                 -- then the series' programming collection, then the default
-                 (SELECT pc.branding_template_id FROM micro_series s JOIN programming_collections pc ON pc.id = s.collection_id WHERE s.id = $2),
-                 (SELECT id FROM branding_templates WHERE is_default))`,
-    [ep.branding_template_id, ep.series_id]
-  );
-  if (!tpl.rows[0]) throw unprocessable("No branding template is set and there is no default", "NO_BRANDING");
-  try {
-    const { rows } = await query<{ id: string }>(
-      `INSERT INTO render_jobs (episode_id, edl_id, branding, requested_by) VALUES ($1,$2,$3,$4) RETURNING id`,
-      [ep.id, ep.current_edl_id, JSON.stringify(tpl.rows[0]), req.user!.id]
-    );
-    await enqueueRender(rows[0].id);
-    await factoryAudit(req, "render.queue", "micro_episode", ep.id, { renderJobId: rows[0].id });
-    return rows[0].id;
-  } catch (err) {
-    if ((err as { code?: string }).code === "23505") throw conflict("A render for this episode is already queued or running", "ALREADY_RENDERING");
-    throw err;
-  }
+  const renderJobId = await queueRenderFor(episodeId, req.user!.id);
+  await factoryAudit(req, "render.queue", "micro_episode", episodeId, { renderJobId });
+  return renderJobId;
 }
 
 router.post("/episodes/:id/render", requireFactoryRole(...EDITORS), asyncHandler(async (req: FactoryRequest, res) => {
@@ -651,23 +463,29 @@ router.post("/episodes/:id/review", requireFactoryRole("production_manager"),
       await factoryAudit(req, "episode.reject", "micro_episode", ep.id, { note });
       return ok(res, { status: "rejected" });
     }
-    if (ep.status !== "rendered") throw unprocessable("Only a rendered episode can be approved", "NOT_RENDERED");
-    const r = await query<{ id: string; edl_id: string }>(
-      `SELECT id, edl_id FROM render_jobs WHERE episode_id = $1 AND status = 'completed' ORDER BY finished_at DESC LIMIT 1`, [ep.id]
-    );
-    if (!r.rows[0] || r.rows[0].edl_id !== ep.current_edl_id) throw unprocessable("The latest render doesn't match the current edit; render again", "RENDER_OUTDATED");
-    try {
-      await assertPublishable(ep.asset_id);
-    } catch (err) {
-      if (err instanceof NotPublishableError) throw unprocessable("Rights are not cleared for distribution", "RIGHTS_BLOCKED", { blockers: err.reasons });
-      throw err;
-    }
-    await query(
-      `UPDATE micro_episodes SET status = 'approved', approved_render_id = $2, reviewed_by = $3, reviewed_at = NOW(), review_note = $4, updated_at = NOW() WHERE id = $1`,
-      [ep.id, r.rows[0].id, req.user!.id, note || null]
-    );
-    await factoryAudit(req, "episode.approve", "micro_episode", ep.id, { renderJobId: r.rows[0].id, note: note || null });
-    ok(res, { status: "approved", renderJobId: r.rows[0].id });
+    const renderJobId = await approveEpisode(ep.id, req.user!.id, note);
+    await factoryAudit(req, "episode.approve", "micro_episode", ep.id, { renderJobId, note: note || null });
+    ok(res, { status: "approved", renderJobId });
+  }));
+
+// Bulk: every episode of a series in one call. Same rules as the single
+// routes; a skipped episode says why. Nothing here touches rights.
+router.post("/series/:id/render-all", requireFactoryRole(...EDITORS), asyncHandler(async (req: FactoryRequest, res) => {
+  const seriesId = uuid.parse(req.params.id);
+  const r = await renderAll(seriesId, req.user!.id);
+  for (const d of r.done) await factoryAudit(req, "render.queue", "micro_episode", d.episodeId, { renderJobId: d.renderJobId, bulk: true });
+  ok(res, r);
+}));
+
+router.post("/series/:id/episodes/approve-all", requireFactoryRole("production_manager"),
+  validateBody(z.object({ note: z.string().max(4000).optional(), approveSeries: z.boolean().default(true) })),
+  asyncHandler(async (req: FactoryRequest, res) => {
+    const seriesId = uuid.parse(req.params.id);
+    const r = await approveAll(seriesId, req.user!.id, req.body.note);
+    for (const d of r.done) await factoryAudit(req, "episode.approve", "micro_episode", d.episodeId, { renderJobId: d.renderJobId, note: req.body.note ?? null, bulk: true });
+    const seriesApproved = req.body.approveSeries ? await approveSeriesIfComplete(seriesId) : false;
+    if (seriesApproved) await factoryAudit(req, "series.update", "micro_series", seriesId, { status: "approved", bulk: true });
+    ok(res, { ...r, seriesApproved });
   }));
 
 export default router;

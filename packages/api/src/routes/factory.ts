@@ -25,6 +25,7 @@ import {
 import { factoryStorage, localDiskUsage, localFilePath, signedUrl, verifyLocalSignature, type StorageDriver } from "../services/factory/storage";
 import { SafeFetchError } from "../services/factory/safeFetch";
 import { SourceItemNotFoundError } from "../services/factory/sources/types";
+import { resumeRunsForAsset } from "../services/factory/pipeline";
 
 const router: ExpressRouter = Router();
 
@@ -631,7 +632,9 @@ router.post("/assets/:id/copyright/status", requireFactoryRole("copyright_review
       if (rec.status === "rejected" && to !== "rejected") await c.query(`UPDATE media_assets SET status = 'discovered' WHERE id = $1 AND status = 'rejected'`, [assetId]);
     });
     await factoryAudit(req, "copyright.status", "copyright_record", rec.id, { from: rec.status, to, note: req.body.note ?? null });
-    ok(res, { from: rec.status, to });
+    // A batch pipeline run parked on these rights can go on now.
+    const resumed = APPROVED.includes(to) ? await resumeRunsForAsset(assetId).catch(() => 0) : 0;
+    ok(res, { from: rec.status, to, resumedRuns: resumed });
   }));
 
 router.get("/rights/queue", asyncHandler(async (req, res) => {

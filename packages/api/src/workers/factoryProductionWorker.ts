@@ -13,8 +13,8 @@ import { join } from "path";
 import { Worker, type Job } from "bullmq";
 import { bullConnection } from "../config/redis";
 import {
-  FACTORY_ANALYSIS_QUEUE, FACTORY_PUBLISH_QUEUE, FACTORY_RENDER_QUEUE, enqueueAnalysis, enqueuePublish, enqueueRender,
-  type FactoryAnalysisJob, type FactoryPublishJob, type FactoryRenderJob,
+  FACTORY_ANALYSIS_QUEUE, FACTORY_PIPELINE_QUEUE, FACTORY_PUBLISH_QUEUE, FACTORY_RENDER_QUEUE, enqueueAnalysis, enqueuePublish, enqueueRender,
+  type FactoryAnalysisJob, type FactoryPipelineJob, type FactoryPublishJob, type FactoryRenderJob,
 } from "../config/queue";
 import { query, transaction } from "../config/database";
 import { logger } from "../config/logger";
@@ -29,6 +29,7 @@ import { cuesForClips, toSrt, toVtt, type Clip } from "../services/factory/edl";
 import { buildRenderPlan, runRender, type BrandingSnapshot } from "../services/factory/render";
 import { productionBlockers } from "../services/factory/copyright";
 import { failPublish, runPublishJob } from "../services/factory/publish";
+import { recoverRuns, tick as tickPipeline } from "../services/factory/pipeline";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -375,8 +376,20 @@ export function startFactoryProductionWorkers(): Worker[] {
     if (a.rows.length + r.rows.length + p.rows.length) logger.info({ analyses: a.rows.length, renders: r.rows.length, publishes: p.rows.length }, "Factory production work re-queued after start");
   })().catch((err) => logger.warn({ err: (err as Error).message }, "Factory production recovery sweep failed"));
 
-  logger.info("Factory production workers running (analysis, render, publish)");
-  return [analysisWorker, renderWorker, publishWorker];
+  // Batch pipeline runs: one tick advances a run one step and schedules the next.
+  const pipelineWorker = new Worker<FactoryPipelineJob>(
+    FACTORY_PIPELINE_QUEUE,
+    async (job) => {
+      const out = await tickPipeline(job.data.runId);
+      if (out) logger.info({ runId: job.data.runId, status: out.status, step: out.step }, "Factory pipeline tick");
+    },
+    { connection: bullConnection, concurrency: 1, lockDuration: 300_000 }
+  );
+  pipelineWorker.on("failed", (job, err) => logger.warn({ id: job?.data.runId, err: err.message }, "Factory pipeline tick failed"));
+  void recoverRuns().catch((err) => logger.warn({ err: (err as Error).message }, "Factory pipeline recovery failed"));
+
+  logger.info("Factory production workers running (analysis, render, publish, pipeline)");
+  return [analysisWorker, renderWorker, publishWorker, pipelineWorker];
 }
 
 // Standalone mode
