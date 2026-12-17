@@ -9,6 +9,7 @@ import { fireAdBeacon } from "@/components/video/VideoPlayer";
 import { TVPlayer } from "@/components/tv/TVPlayer";
 import { useTVNav } from "@/components/tv/useTVNav";
 import { TVBuyTag, TVGiveTag, type TVProduct } from "@/components/tv/TVShop";
+import { AdCounter } from "@/components/ads/AdCounter";
 
 interface Channel {
   id: string;
@@ -100,6 +101,7 @@ export default function TVLivePage() {
       onKey={surf}
       onEnded={refresh}
     />
+    <AdCounter channelId={channel.id} tv />
     {giving?.ready && <TVGiveTag slug={channel.slug} name={channel.name} />}
     {buy && shopping?.videoId && <TVBuyTag product={buy} videoId={shopping.videoId} />}
     </>

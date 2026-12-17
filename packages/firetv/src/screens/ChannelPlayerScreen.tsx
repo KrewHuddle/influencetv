@@ -83,6 +83,33 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
     };
   }, [slug, navigation]);
 
+  // Ad break counter ("Ad 1 of 3 · 0:45"). The stream runs about 10 seconds
+  // behind the channel's clock.
+  const [adBreak, setAdBreak] = useState<{ endTime: string; pod: NonNullable<NowPlaying["pod"]> } | null>(null);
+  const [clockNow, setClockNow] = useState(Date.now());
+  useEffect(() => {
+    if (now?.adBreak && now.pod?.length && now.endTime) setAdBreak({ endTime: now.endTime, pod: now.pod });
+  }, [now]);
+  useEffect(() => {
+    if (!adBreak) return;
+    const t = setInterval(() => {
+      setClockNow(Date.now());
+      if (Date.now() - 10_000 > Date.parse(adBreak.endTime)) setAdBreak(null);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [adBreak]);
+  const adLabel = (() => {
+    if (!adBreak) return null;
+    const t = clockNow - 10_000;
+    const end = Date.parse(adBreak.endTime);
+    if (t < Date.parse(adBreak.pod[0].startsAt) || t >= end) return null;
+    const left = Math.max(0, Math.ceil((end - t) / 1000));
+    const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    const ads = adBreak.pod.filter((p) => p.kind === "ad");
+    const cur = [...adBreak.pod].reverse().find((p) => Date.parse(p.startsAt) <= t);
+    return cur?.kind === "ad" ? `Ad ${ads.indexOf(cur) + 1} of ${ads.length} · ${clock}` : `Back in ${clock}`;
+  })();
+
   // Products tagged on what is airing now, when no live host has pinned one.
   const [tagged, setTagged] = useState<PinnedProduct | null>(null);
   useEffect(() => {
@@ -146,6 +173,10 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
     // scheduled.
     const onNow = (p: NowPlaying) => setNow((cur) => (cur?.youtubeVideoId || cur?.hlsUrl ? cur : p));
     const onPin = (p: PinnedProduct) => setProduct(p);
+    const onAdBreak = (p: { endTime: string; pod?: NonNullable<NowPlaying["pod"]> }) => {
+      if (p.pod?.length) setAdBreak({ endTime: p.endTime, pod: p.pod });
+    };
+    socket.on("ad-break", onAdBreak);
     const onUnpin = () => setProduct(null);
     socket.emit("join-channel", channelId);
     socket.on("now-playing", onNow);
@@ -155,6 +186,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
       socket.emit("leave-channel", channelId);
       socket.off("now-playing", onNow);
       socket.off("product-pinned", onPin);
+      socket.off("ad-break", onAdBreak);
       socket.off("product-unpinned", onUnpin);
     };
   }, [socket, channelId]);
@@ -200,6 +232,12 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
         </View>
   ) : null;
 
+  const counter = adLabel ? (
+    <View style={styles.adCounter} pointerEvents="none">
+      <Text style={styles.adCounterText}>{adLabel}</Text>
+    </View>
+  ) : null;
+
   // Church and ministry channels that take gifts: scan to give on a phone.
   const giveTag = giving && channel ? (
     <View style={styles.give} pointerEvents="none">
@@ -235,6 +273,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
         />
         {pinned}
         {giveTag}
+        {counter}
       </View>
     );
   }
@@ -256,6 +295,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
         />
         {pinned}
         {giveTag}
+        {counter}
       </View>
     );
   }
@@ -286,6 +326,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
 
       {pinned}
         {giveTag}
+        {counter}
     </View>
   );
 }
@@ -327,6 +368,8 @@ const styles = StyleSheet.create({
   productLabel: { color: COLORS.textMuted, fontSize: 13, fontWeight: "800", letterSpacing: 2 },
   productTitle: { color: COLORS.white, fontSize: 22, marginTop: 4 },
   productPrice: { color: COLORS.accent, fontSize: 24, fontWeight: "700", marginTop: 4 },
+  adCounter: { position: "absolute", top: 40, right: 48, backgroundColor: "rgba(0,0,0,0.8)", paddingHorizontal: 16, paddingVertical: 8 },
+  adCounterText: { color: "#fff", fontSize: 22, fontWeight: "700" },
   give: {
     position: "absolute",
     right: 48,

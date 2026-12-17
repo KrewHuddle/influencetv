@@ -36,6 +36,16 @@ interface ScheduleItem {
   is_live?: boolean;
   stream_key?: string | null;
   duration_seconds?: number | null;
+  /** The slot airs the video from this many seconds in (a show split by ad breaks). */
+  video_offset_seconds?: number | null;
+}
+
+/** One thing in an ad break, for the on-screen counter. */
+interface PodEntry {
+  kind: "ad" | "promo";
+  advertiserName: string | null;
+  startsAt: number;
+  durationSeconds: number;
 }
 
 /** Drives one channel's continuous playout to rtmp://localhost/vod/{slug}. */
@@ -147,7 +157,7 @@ export class PlayoutEngine {
   private async currentScheduleItem(): Promise<ScheduleItem | null> {
     const { rows } = await query<ScheduleItem>(
       `SELECT s.id, s.video_id, s.title, s.start_time, s.end_time,
-              s.is_ad_break, s.ad_pod_id, s.is_live, c.stream_key,
+              s.is_ad_break, s.ad_pod_id, s.is_live, c.stream_key, s.video_offset_seconds,
               v.s3_original_key, v.s3_mezzanine_key, v.youtube_video_id, v.replacing_since,
               v.hls_url, v.thumbnail_url, c.slug
        FROM schedule s
@@ -279,7 +289,7 @@ export class PlayoutEngine {
     const localPath = await this.downloadVOD(item.video_id, src.key, src.bucket);
     const seek = isFiller
       ? 0
-      : Math.max(0, Math.floor((Date.now() - new Date(item.start_time).getTime()) / 1000));
+      : (item.video_offset_seconds ?? 0) + Math.max(0, Math.floor((Date.now() - new Date(item.start_time).getTime()) / 1000));
 
     await this.broadcastNowPlaying(item, seek);
     await this.streamFile(localPath, seek, new Date(item.end_time).getTime(), item.id);
@@ -393,7 +403,28 @@ export class PlayoutEngine {
     const selections = await adDecisionEngine.selectAdsForBreak(target, this.channelId);
 
     if (selections.length === 0) {
-      // No eligible ad — cover the break with filler rather than dead air.
+      // No eligible ad: house promos first, then filler, never dead air.
+      const promos = await this.pickPromos(target);
+      if (promos.length) {
+        let t = Date.now();
+        await this.broadcastAdBreak(
+          endMs,
+          promos.map((pr) => {
+            const e: PodEntry = { kind: "promo", advertiserName: null, startsAt: t, durationSeconds: pr.duration_seconds ?? 30 };
+            t += e.durationSeconds * 1000;
+            return e;
+          })
+        );
+        for (const pr of promos) {
+          if (!this.isRunning || Date.now() >= endMs - 2000) break;
+          const src = this.sourceFor(pr);
+          if (!pr.video_id || !src) continue;
+          const p = await this.downloadVOD(pr.video_id, src.key, src.bucket);
+          await this.streamFile(p, 0, endMs, item.id);
+        }
+        if (this.isRunning && Date.now() < endMs - 1000) await this.playSlate(endMs);
+        return;
+      }
       const filler = await this.pickFiller();
       const fillerSrc = filler ? this.sourceFor(filler) : null;
       if (filler?.video_id && fillerSrc) {
@@ -418,7 +449,23 @@ export class PlayoutEngine {
     ).catch(() => null);
     const creditTo = home?.rows[0]?.channel_id ?? this.channelId;
     await adDecisionEngine.recordImpressions(selections, viewers, "linear", creditTo);
-    await this.broadcastAdBreak(endMs);
+
+    // The break as viewers will see it: the ads, then house promos for any
+    // time the ads leave over (Tubi-style pod, never a gap).
+    const startMs = Date.now();
+    const adSeconds = selections.reduce((n, s) => n + s.durationSeconds, 0);
+    const promos = await this.pickPromos(Math.floor((endMs - startMs) / 1000) - adSeconds);
+    const pod: PodEntry[] = [];
+    let t = startMs;
+    for (const sel of selections) {
+      pod.push({ kind: "ad", advertiserName: sel.advertiserName, startsAt: t, durationSeconds: sel.durationSeconds });
+      t += sel.durationSeconds * 1000;
+    }
+    for (const pr of promos) {
+      pod.push({ kind: "promo", advertiserName: null, startsAt: t, durationSeconds: pr.duration_seconds ?? 30 });
+      t += (pr.duration_seconds ?? 30) * 1000;
+    }
+    await this.broadcastAdBreak(endMs, pod);
 
     for (const sel of selections) {
       if (!this.isRunning || Date.now() >= endMs) break;
@@ -432,6 +479,44 @@ export class PlayoutEngine {
       const p = await this.downloadVOD(sel.creativeVideoId, src.key, src.bucket);
       await this.streamFile(p, 0, endMs, item.id);
     }
+    for (const pr of promos) {
+      if (!this.isRunning || Date.now() >= endMs - 2000) break;
+      const src = this.sourceFor(pr);
+      if (!pr.video_id || !src) continue;
+      const p = await this.downloadVOD(pr.video_id, src.key, src.bucket);
+      await this.streamFile(p, 0, endMs, item.id);
+    }
+    // Under five seconds left (or no promos at all): the break card.
+    if (this.isRunning && Date.now() < endMs - 1000) await this.playSlate(endMs);
+  }
+
+  /** House promos (videos tagged "promo", two minutes or shorter) to fill
+   *  what is left of an ad break, in random order. */
+  private async pickPromos(seconds: number): Promise<ScheduleItem[]> {
+    if (seconds < 5) return [];
+    const { rows } = await query<ScheduleItem>(
+      `SELECT v.id AS video_id, v.title, v.s3_original_key, v.s3_mezzanine_key,
+              v.hls_url, v.thumbnail_url, c.slug, v.duration_seconds,
+              NOW() AS start_time, NOW() AS end_time, gen_random_uuid() AS id
+       FROM videos v CROSS JOIN channels c
+       WHERE c.id = $1 AND v.status = 'ready' AND v.duration_seconds BETWEEN 5 AND 120
+         AND 'promo' = ANY(COALESCE(v.tags, '{}'))
+         AND (v.s3_mezzanine_key IS NOT NULL OR v.s3_original_key IS NOT NULL)
+         AND v.is_vertical IS NOT TRUE
+       ORDER BY random() LIMIT 8`,
+      [this.channelId]
+    ).catch(() => ({ rows: [] as ScheduleItem[] }));
+    const out: ScheduleItem[] = [];
+    let left = seconds;
+    for (const v of rows) {
+      const d = v.duration_seconds ?? 30;
+      if (d <= left + 3) {
+        out.push(v);
+        left -= d;
+      }
+      if (left < 5) break;
+    }
+    return out;
   }
 
   /**
@@ -569,12 +654,14 @@ export class PlayoutEngine {
     }
   }
 
-  private async broadcastAdBreak(endMs: number): Promise<void> {
+  private async broadcastAdBreak(endMs: number, pod: PodEntry[] = []): Promise<void> {
     const payload = {
       event: "ad-break",
       title: "Advertisement",
       startTime: new Date().toISOString(),
       endTime: new Date(endMs).toISOString(),
+      // What plays in the break and when, for the "Ad 1 of 3 · 0:45" counter.
+      pod: pod.map((p) => ({ ...p, startsAt: new Date(p.startsAt).toISOString() })),
     };
     await redisClient
       .set(`nowplaying:${this.channelId}`, JSON.stringify({ ...payload, adBreak: true }), "EX", NOWPLAYING_TTL)

@@ -1,4 +1,5 @@
 import { Router, type Router as ExpressRouter } from "express";
+import { midrollPoints } from "../services/adPods";
 import jwt from "jsonwebtoken";
 import { query } from "../config/database";
 import { authenticate } from "../middleware/auth";
@@ -59,7 +60,23 @@ router.get(
       advertiserName: a.advertiserName,
       beaconUrl: onPlay ? beaconPath(beaconToken(a, "vod", videoId, "vod")) : null,
     });
-    ok(res, { preroll: preroll && out(preroll), midroll: midroll && out(midroll) });
+    // Tubi-style pods for players that count plays: up to 60s before the
+    // video, and up to 90s at each natural pause about every 12 minutes.
+    let prerollPod: ReturnType<typeof out>[] = [];
+    let midrolls: Array<{ atSeconds: number; ads: ReturnType<typeof out>[] }> = [];
+    if (onPlay && videoId && isUuid(videoId)) {
+      prerollPod = selections.map(out);
+      const v = await query<{ duration_seconds: number | null; ad_cue_points: number[] | null }>(
+        "SELECT duration_seconds, ad_cue_points FROM videos WHERE id = $1",
+        [videoId]
+      ).catch(() => null);
+      const points = midrollPoints(v?.rows[0]?.duration_seconds ?? 0, v?.rows[0]?.ad_cue_points);
+      if (points.length) {
+        const pod = await adDecisionEngine.selectAdsForBreak(90, vch?.rows[0]?.channel_id ?? null);
+        if (pod.length) midrolls = points.map((atSeconds) => ({ atSeconds, ads: pod.map(out) }));
+      }
+    }
+    ok(res, { preroll: preroll && out(preroll), midroll: midroll && out(midroll), prerollPod, midrolls });
   })
 );
 

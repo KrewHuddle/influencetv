@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { midrollPoints } from "../services/adPods";
 import jwt from "jsonwebtoken";
 import { Router, type Router as ExpressRouter } from "express";
 import { query, transaction } from "../config/database";
@@ -52,7 +53,7 @@ router.get(
       throw badRequest("from/to must span at most 8 days");
     }
     const { rows } = await query(
-      `SELECT s.id, s.title, s.start_time, s.end_time, s.is_filler, s.is_ad_break, s.is_live,
+      `SELECT s.id, s.title, s.start_time, s.end_time, s.is_filler, s.is_ad_break, s.is_live, s.video_offset_seconds,
               v.id AS video_id, v.title AS video_title, v.thumbnail_url, v.duration_seconds,
               v.youtube_video_id
        FROM schedule s
@@ -381,7 +382,12 @@ router.post(
       adBreakDurationSeconds?: number;
       /** Take out programming in the window that hasn't started yet, then fill it. */
       replace?: boolean;
+      /** Break long shows for ads about this often (minutes). Defaults to 12
+       *  when ad breaks are on; 0 turns mid-show breaks off. */
+      midrollEveryMinutes?: number;
     };
+    const midrollEvery =
+      ((req.body as { midrollEveryMinutes?: number }).midrollEveryMinutes ?? (adBreakEveryMinutes > 0 ? 12 : 0)) * 60;
 
     if (!Array.isArray(videoIds) || videoIds.length === 0 || !videoIds.every(isUuid))
       throw badRequest("videoIds required");
@@ -393,8 +399,8 @@ router.post(
     // Ready videos with durations, preserving request order.
     // On the main channel, phone-sized videos and YouTube-only titles are
     // left out: it airs uploaded files only.
-    const vres = await query<{ id: string; title: string; duration_seconds: number | null }>(
-      `SELECT id, title, duration_seconds FROM videos
+    const vres = await query<{ id: string; title: string; duration_seconds: number | null; ad_cue_points: number[] | null }>(
+      `SELECT id, title, duration_seconds, ad_cue_points FROM videos
        WHERE id = ANY($1::uuid[]) AND status = 'ready'
          AND ($2::boolean IS NOT TRUE
               OR (is_vertical IS NOT TRUE AND (youtube_video_id IS NULL OR s3_mezzanine_key IS NOT NULL)))`,
@@ -441,7 +447,7 @@ router.post(
       return c;
     };
 
-    interface Row { videoId: string | null; title: string; s: number; e: number; isAd: boolean }
+    interface Row { videoId: string | null; title: string; s: number; e: number; isAd: boolean; offset?: number }
     const rows: Row[] = [];
     let cursor = start;
     let sinceAdMs = 0;
@@ -453,7 +459,9 @@ router.post(
       let placedThisPass = 0;
       for (const v of playlist) {
         if (rows.length >= MAX_ROWS) break outer;
-        const durMs = (v.duration_seconds as number) * 1000;
+        // A long show is split into parts with an ad break between each.
+        const cuts = midrollEvery > 0 ? midrollPoints(v.duration_seconds as number, v.ad_cue_points, midrollEvery) : [];
+        const durMs = (v.duration_seconds as number) * 1000 + cuts.length * adDurMs;
         // periodic ad break before the next program
         if (adEveryMs > 0 && sinceAdMs >= adEveryMs) {
           const c = place(cursor, adDurMs);
@@ -469,10 +477,21 @@ router.post(
           if (loop) break outer; // window exhausted
           continue; // non-loop: a shorter later video may still fit
         }
-        rows.push({ videoId: v.id, title: v.title, s: c, e: c + durMs, isAd: false });
+        let at = c;
+        let prev = 0;
+        for (const cut of [...cuts, v.duration_seconds as number]) {
+          const partMs = (cut - prev) * 1000;
+          rows.push({ videoId: v.id, title: v.title, s: at, e: at + partMs, isAd: false, offset: prev });
+          at += partMs;
+          if (cut !== v.duration_seconds) {
+            rows.push({ videoId: null, title: "Ad Break", s: at, e: at + adDurMs, isAd: true });
+            at += adDurMs;
+          }
+          prev = cut;
+        }
         blocks.push({ s: c, e: c + durMs });
         cursor = c + durMs;
-        sinceAdMs += durMs;
+        sinceAdMs = cuts.length ? ((v.duration_seconds as number) - cuts[cuts.length - 1]) * 1000 : sinceAdMs + durMs;
         placedThisPass++;
       }
       if (!loop || placedThisPass === 0) break;
@@ -495,9 +514,9 @@ router.post(
         for (const r of rows) {
           await c.query(
             `INSERT INTO schedule
-               (channel_id, video_id, title, start_time, end_time, is_ad_break, created_by)
-             VALUES ($1,$2,$3,to_timestamp($4/1000.0),to_timestamp($5/1000.0),$6,$7)`,
-            [channelId, r.videoId, r.title, r.s, r.e, r.isAd, req.user!.id]
+               (channel_id, video_id, title, start_time, end_time, is_ad_break, created_by, video_offset_seconds)
+             VALUES ($1,$2,$3,to_timestamp($4/1000.0),to_timestamp($5/1000.0),$6,$7,$8)`,
+            [channelId, r.videoId, r.title, r.s, r.e, r.isAd, req.user!.id, Math.round(r.offset ?? 0)]
           );
         }
       });
@@ -520,7 +539,7 @@ router.post(
       res,
       {
         created: rows.length,
-        programs: rows.filter((r) => !r.isAd).length,
+        programs: rows.filter((r) => !r.isAd && !r.offset).length,
         adBreaks: rows.filter((r) => r.isAd).length,
         firstStart: new Date(rows[0].s).toISOString(),
         lastEnd: new Date(rows[rows.length - 1].e).toISOString(),
@@ -533,9 +552,9 @@ router.post(
 // Insert a copy of schedule row `src` at a new start, unless something is
 // already scheduled there. Returns true when the copy was placed.
 const COPY_SQL = `
-  INSERT INTO schedule (channel_id, video_id, title, start_time, end_time, is_ad_break, ad_pod_id, is_live, created_by)
+  INSERT INTO schedule (channel_id, video_id, title, start_time, end_time, is_ad_break, ad_pod_id, is_live, created_by, video_offset_seconds)
   SELECT s.channel_id, s.video_id, s.title, $2::timestamptz, $2::timestamptz + (s.end_time - s.start_time),
-         s.is_ad_break, s.ad_pod_id, s.is_live, $3
+         s.is_ad_break, s.ad_pod_id, s.is_live, $3, s.video_offset_seconds
   FROM schedule s
   WHERE s.id = $1
     AND NOT EXISTS (
@@ -767,8 +786,9 @@ router.get(
       start_time: Date;
       end_time: Date;
       is_live: boolean;
+      video_offset_seconds: number;
     }>(
-      `SELECT s.title, v.hls_url, v.thumbnail_url, s.start_time, s.end_time, s.is_live,
+      `SELECT s.title, v.hls_url, v.thumbnail_url, s.start_time, s.end_time, s.is_live, s.video_offset_seconds,
               CASE WHEN v.status = 'ready' AND v.s3_mezzanine_key IS NULL THEN v.youtube_video_id END AS youtube_video_id
        FROM schedule s LEFT JOIN videos v ON v.id = s.video_id
        WHERE s.channel_id = $1 AND s.start_time <= NOW() AND s.end_time > NOW()
@@ -795,7 +815,7 @@ router.get(
       thumbnail: row.thumbnail_url,
       youtubeVideoId: row.youtube_video_id,
       isLive: row.is_live,
-      elapsedSeconds: Math.max(0, Math.floor((now - new Date(row.start_time).getTime()) / 1000)),
+      elapsedSeconds: (row.video_offset_seconds ?? 0) + Math.max(0, Math.floor((now - new Date(row.start_time).getTime()) / 1000)),
       remainingSeconds: Math.max(0, Math.floor((new Date(row.end_time).getTime() - now) / 1000)),
     };
     ok(res, { item });
