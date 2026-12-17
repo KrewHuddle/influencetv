@@ -12,7 +12,8 @@ import type { AuthedRequest } from "../types";
 
 const router: ExpressRouter = Router();
 const hostRoles = requireRole("seller", "creator", "super_admin");
-const PIN_TTL = 300;
+// A pinned product stays up until it's unpinned or the show ends.
+const PIN_TTL = 6 * 60 * 60;
 
 async function loadHost(id: string): Promise<{ host_id: string; channel_id: string | null } | null> {
   const { rows } = await query<{ host_id: string; channel_id: string | null }>(

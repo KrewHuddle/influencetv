@@ -1,5 +1,6 @@
 import { assertDbConnection } from "./config/database";
 import { playoutManager } from "./services/PlayoutManager";
+import { restreamManager } from "./services/RestreamManager";
 
 // Runs on the streaming server. Connects to the shared DB/Redis and drives
 // FFmpeg playout for every active channel. now-playing is published to Redis
@@ -12,10 +13,13 @@ async function main(): Promise<void> {
   await playoutManager.listenForControl();
   playoutManager.startHeartbeat();
   playoutManager.startSupervisor();
+  // Go Live & Sell: copies of live feeds to Facebook, YouTube and other RTMP servers.
+  restreamManager.start();
   // eslint-disable-next-line no-console
   console.log("📺 Playout manager started:", playoutManager.getStatus());
 
   const shutdown = async () => {
+    await restreamManager.shutdown();
     await playoutManager.shutdown();
     process.exit(0);
   };

@@ -19,6 +19,7 @@ import { SettingsTab } from "@/components/channel-portal/SettingsTab";
 import { PlanTab } from "@/components/channel-portal/PlanTab";
 import { SetupTab } from "@/components/channel-portal/SetupTab";
 import { GivingTab } from "@/components/channel-portal/GivingTab";
+import { LiveSellTab } from "@/components/channel-portal/LiveSellTab";
 import {
   formatDateTime,
   type ChannelAccess,
@@ -37,6 +38,7 @@ const TABS = [
   { value: "library", label: "Library" },
   { value: "shows", label: "Shows" },
   { value: "ads", label: "Ads" },
+  { value: "live-sell", label: "Go Live & Sell" },
   { value: "giving", label: "Giving" },
   { value: "team", label: "Team" },
   { value: "plan", label: "Plan & payouts" },
@@ -175,6 +177,7 @@ export default function ChannelPortalPage() {
           <AdSales channelId={channel.id} />
         </>
       )}
+      {active === "live-sell" && <LiveSellTab channelId={channel.id} />}
       {active === "giving" && <GivingTab channelId={channel.id} canManage={canManageTeam} goTo={setTab} />}
       {active === "team" && <TeamTab channelId={channel.id} canManage={canManageTeam} />}
       {active === "setup" && (
