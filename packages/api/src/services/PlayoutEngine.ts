@@ -400,7 +400,14 @@ export class PlayoutEngine {
   private async playAdBreak(item: ScheduleItem): Promise<void> {
     const endMs = new Date(item.end_time).getTime();
     const target = Math.max(1, Math.floor((endMs - Date.now()) / 1000));
-    const selections = await adDecisionEngine.selectAdsForBreak(target, this.channelId);
+    // The show the break interrupts (for ads aimed at one show).
+    const prev = await query<{ video_id: string }>(
+      `SELECT video_id FROM schedule
+        WHERE channel_id = $1 AND end_time <= $2 AND NOT is_ad_break AND video_id IS NOT NULL
+        ORDER BY end_time DESC LIMIT 1`,
+      [this.channelId, item.start_time]
+    ).catch(() => null);
+    const selections = await adDecisionEngine.selectAdsForBreak(target, this.channelId, prev?.rows[0]?.video_id ?? null);
 
     if (selections.length === 0) {
       // No eligible ad: house promos first, then filler, never dead air.

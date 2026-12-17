@@ -50,6 +50,7 @@ import whitelabelRoutes from "./routes/whitelabel";
 import adRoutes from "./routes/ads";
 import adSalesRoutes from "./routes/adSales";
 import billingRoutes from "./routes/billing";
+import advertiserRoutes from "./routes/advertisers";
 import courseRoutes from "./routes/courses";
 import cartRoutes from "./routes/cart";
 import haggleRoutes from "./routes/haggle";
@@ -142,6 +143,7 @@ async function bootstrap(): Promise<void> {
   app.use("/api/ads", adRoutes);
   app.use("/api/adsales", adSalesRoutes);
   app.use("/api/billing", billingRoutes);
+  app.use("/api/advertisers", advertiserRoutes);
   app.use("/api/courses", courseRoutes);
   app.use("/api/cart", cartRoutes);
   app.use("/api/haggle", haggleRoutes);

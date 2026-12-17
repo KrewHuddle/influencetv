@@ -158,3 +158,11 @@ export const passPlanByStoreId = (id: string): TransitPassPlan | null => {
   const bare = id.split(":")[0];
   return (Object.entries(TRANSIT.pass) as Array<[TransitPassPlan, { storeProductId: string }]>).find(([, p]) => p.storeProductId === bare)?.[0] ?? null;
 };
+
+// ── Self-serve ads (advertisers set up and pay for their own campaigns) ─────
+/** Price per 1,000 views by where the ad runs. */
+export const SELF_SERVE_CPM_CENTS = { network: 2000, channel: 2500, show: 3000 } as const;
+export type SelfServeTarget = keyof typeof SELF_SERVE_CPM_CENTS;
+/** Smallest amount to start a campaign or add to one. */
+export const SELF_SERVE_MIN_CENTS = 10000;
+export const SELF_SERVE_MAX_CENTS = 5_000_000;
