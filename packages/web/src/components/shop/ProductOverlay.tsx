@@ -87,6 +87,7 @@ export function ProductOverlay({ channelId }: { channelId: string }) {
           alt={product.title}
           width={60}
           height={60}
+          unoptimized
           className="object-cover"
         />
       )}
