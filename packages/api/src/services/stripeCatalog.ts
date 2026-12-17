@@ -8,8 +8,11 @@ let pending: Promise<void> | null = null;
 
 async function loadAll(): Promise<void> {
   const keys = CATALOG.map((c) => c.lookupKey);
-  const found = await stripe.prices.list({ lookup_keys: keys, active: true, limit: 100 });
-  for (const p of found.data) if (p.lookup_key) cache.set(p.lookup_key, p.id);
+  // Stripe takes at most 10 lookup keys per request.
+  for (let i = 0; i < keys.length; i += 10) {
+    const found = await stripe.prices.list({ lookup_keys: keys.slice(i, i + 10), active: true, limit: 100 });
+    for (const p of found.data) if (p.lookup_key) cache.set(p.lookup_key, p.id);
+  }
 
   for (const item of CATALOG) {
     if (cache.has(item.lookupKey)) continue;
