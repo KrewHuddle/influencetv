@@ -72,6 +72,7 @@ export default function ProductDetailPage({
             alt={product.title}
             fill
             priority
+            unoptimized /* sellers link images from their own stores */
             sizes="(max-width: 768px) 100vw, 480px"
             className="object-cover"
           />
