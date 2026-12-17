@@ -3,6 +3,7 @@ import { query } from "../config/database";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
 import { parsePagination } from "../utils/pagination";
+import { searchTerms } from "../utils/searchTerms";
 import { notAdVideo, publicChannel, videoChannelPublic } from "../services/channelStatus";
 import { factoryVideoAllowed } from "../services/factory/distribution";
 
@@ -181,8 +182,10 @@ router.get(
         OR EXISTS (SELECT 1 FROM channel_playlist_items pi JOIN channels pc ON pc.id = pi.channel_id
                     WHERE pi.video_id = v.id AND pc.slug = $${params.length} AND pc.auto_min_seconds IS NOT NULL))`);
     }
-    if (q) {
-      params.push(`%${q}%`);
+    // Every word has to appear, in any order, so "sunday nights feature film"
+    // finds "Sunday Nights | Feature Film".
+    for (const term of searchTerms(q)) {
+      params.push(term);
       where.push(
         `(v.title ILIKE $${params.length} OR v.description ILIKE $${params.length} OR u.display_name ILIKE $${params.length})`
       );

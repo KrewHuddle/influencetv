@@ -6,6 +6,7 @@ import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { LiveShowForm } from "@/components/schedule/LiveShowForm";
+import { useReadyVideos, VideoSearch } from "@/components/schedule/readyVideos";
 import { RepeatFields } from "@/components/schedule/RepeatFields";
 import { ScheduleExtras } from "@/components/schedule/ScheduleExtras";
 import { DayTimeline, SelectedBlock, type TimelineItem } from "@/components/schedule/DayTimeline";
@@ -16,7 +17,6 @@ interface Item {
   id: string; title: string; start_time: string; end_time: string;
   is_ad_break: boolean; is_live?: boolean; is_filler: boolean; video_id: string | null;
 }
-interface ReadyVideo { id: string; title: string; duration_seconds?: number | null }
 
 const today = () => ymd(new Date());
 const iso = (local: string) => (local ? new Date(local).toISOString() : "");
@@ -53,13 +53,10 @@ export default function AdminSchedulePage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Auto-fill
-  const { data: vidData } = useSWR<{ items: ReadyVideo[] }>(
-    "/api/browse?sort=new&limit=100",
-    swrFetcher,
-    { shouldRetryOnError: false }
-  );
-  const readyVideos = vidData?.items ?? [];
   const [selected, setSelected] = useState<string[]>([]);
+  // Each picker has its own search, so one doesn't change the other's list.
+  const programPick = useReadyVideos(videoId ? [videoId] : []);
+  const fillPick = useReadyVideos(selected);
   const [fStart, setFStart] = useState("");
   const [fEnd, setFEnd] = useState("");
   const [fLoop, setFLoop] = useState(true);
@@ -248,11 +245,12 @@ export default function AdminSchedulePage() {
       <div id="schedule-forms" className="grid scroll-mt-24 gap-4 md:grid-cols-2">
         <form onSubmit={addProgram} className="space-y-3 border border-itv-border bg-itv-surface p-4">
           <h2 className="text-[13px] font-extrabold">Schedule Program</h2>
+          <VideoSearch value={programPick.text} onChange={programPick.setText} note={programPick.note} />
           <label className="block">
             <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-itv-muted">Video</span>
             <select value={videoId} onChange={(e) => setVideoId(e.target.value)} required className="w-full border border-itv-border bg-itv-surface2 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-itv-accent">
               <option value="">Select a ready video…</option>
-              {readyVideos.map((v) => <option key={v.id} value={v.id}>{v.title}</option>)}
+              {programPick.videos.map((v) => <option key={v.id} value={v.id}>{v.title}</option>)}
             </select>
           </label>
           <Input label="Start" type="datetime-local" value={pStart} onChange={(e) => setPStart(e.target.value)} required />
@@ -280,8 +278,9 @@ export default function AdminSchedulePage() {
           <h2 className="text-[13px] font-extrabold">Auto-fill from playlist</h2>
           <p className="text-[12px] text-itv-muted">Pick videos, set a window — programs are placed back-to-back around existing blocks.</p>
         </div>
+        <VideoSearch value={fillPick.text} onChange={fillPick.setText} note={fillPick.note} />
         <div className="max-h-56 overflow-y-auto border border-itv-border">
-          {readyVideos.map((v) => (
+          {fillPick.videos.map((v) => (
             <label key={v.id} className="flex cursor-pointer items-center gap-3 border-b border-itv-border px-3 py-2 text-[13px] last:border-b-0 hover:bg-itv-hover">
               <input type="checkbox" checked={selected.includes(v.id)} onChange={() => toggleSel(v.id)} className="accent-[var(--itv-accent)]" />
               <span className="flex-1 truncate">{v.title}</span>
@@ -290,7 +289,7 @@ export default function AdminSchedulePage() {
               ) : null}
             </label>
           ))}
-          {!readyVideos.length && <p className="p-3 text-sm text-itv-muted">No ready videos yet — upload some first.</p>}
+          {!fillPick.videos.length && !fillPick.note && <p className="p-3 text-sm text-itv-muted">No ready videos yet — upload some first.</p>}
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Input label="Start" type="datetime-local" value={fStart} onChange={(e) => setFStart(e.target.value)} required />
