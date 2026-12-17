@@ -802,6 +802,47 @@ router.get(
   })
 );
 
+// GET /api/channels/:channelId/now-shopping (public) — products tagged on the
+// video airing right now, so TV players can show "scan to buy" during it.
+router.get(
+  "/channels/:channelId/now-shopping",
+  asyncHandler(async (req, res) => {
+    const channelId = req.params.channelId;
+    if (!isUuid(channelId)) {
+      ok(res, { videoId: null, products: [] });
+      return;
+    }
+    let videoId: string | null = null;
+    const pl = (await loadPlaylists([channelId])).get(channelId);
+    if (pl) {
+      const pos = positionAt(pl.entries, pl.breakSeconds, pl.startedAtMs, Date.now());
+      videoId = pos && pos.kind === "video" ? pos.entry.videoId : null;
+    } else {
+      const { rows } = await query<{ video_id: string | null }>(
+        `SELECT video_id FROM schedule
+          WHERE channel_id = $1 AND start_time <= NOW() AND end_time > NOW()
+          ORDER BY start_time ASC LIMIT 1`,
+        [channelId]
+      );
+      videoId = rows[0]?.video_id ?? null;
+    }
+    if (!videoId) {
+      ok(res, { videoId: null, products: [] });
+      return;
+    }
+    const { rows } = await query<{ product_id: string; title: string; base_price_cents: number; thumbnail_url: string | null }>(
+      `SELECT p.id AS product_id, p.title, p.base_price_cents, p.thumbnail_url
+         FROM video_products vp JOIN products p ON p.id = vp.product_id
+        WHERE vp.video_id = $1 AND p.status = 'approved'
+        ORDER BY vp.is_featured DESC, vp.timestamp_seconds ASC
+        LIMIT 3`,
+      [videoId]
+    );
+    res.set("Cache-Control", "public, max-age=15");
+    ok(res, { videoId, products: rows });
+  })
+);
+
 /** Phone push: "<channel> is live". Public channels only; once per 30 minutes. */
 async function notifyLive(channelId: string, title: string): Promise<void> {
   const { rows } = await query<{ name: string; slug: string }>(
