@@ -65,3 +65,17 @@ export function TVGiveTag({ slug, name }: { slug: string; name: string }) {
     </div>
   );
 }
+
+/** On a live channel: "scan to buy" for the product tagged on what is airing. */
+export function TVBuyTag({ product, videoId }: { product: TVProduct; videoId: string }) {
+  return (
+    <div className="pointer-events-none fixed bottom-[4vw] left-[4vw] z-30 flex items-center gap-[1vw] bg-black/85 p-[0.8vw]">
+      <Qr url={`${SITE}/shop/product/${product.product_id}?v=${videoId}&src=tv`} />
+      <div className="max-w-[16vw]">
+        <p className="itv-eyebrow text-[0.9vw] text-itv-accent">Scan to buy</p>
+        <p className="mt-[0.3vw] line-clamp-2 text-[1.1vw] font-semibold leading-tight">{product.title}</p>
+        <p className="mt-[0.2vw] text-[1.1vw] font-bold text-itv-cyan">{money(product.base_price_cents)}</p>
+      </div>
+    </div>
+  );
+}

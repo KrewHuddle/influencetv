@@ -20,6 +20,8 @@ interface PinnedProduct {
   title: string;
   price: number;
   thumbnail?: string | null;
+  /** Set when the product is tagged on the video airing (not pinned by a live host). */
+  videoId?: string;
 }
 
 const NOW_PLAYING_POLL_MS = 30000;
@@ -80,6 +82,29 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
       cancelled = true;
     };
   }, [slug, navigation]);
+
+  // Products tagged on what is airing now, when no live host has pinned one.
+  const [tagged, setTagged] = useState<PinnedProduct | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const load = () =>
+      api
+        .get<{ videoId: string | null; products: Array<{ product_id: string; title: string; base_price_cents: number }> }>(
+          `/api/channels/${channelId}/now-shopping`
+        )
+        .then((d) => {
+          if (cancelled) return;
+          const p = d.videoId ? d.products[0] : undefined;
+          setTagged(p ? { productId: p.product_id, title: p.title, price: p.base_price_cents, videoId: d.videoId! } : null);
+        })
+        .catch(() => undefined);
+    void load();
+    const timer = setInterval(load, NOW_PLAYING_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [channelId]);
 
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -158,16 +183,17 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
 
   if (channel?.requires_premium && !isPaidPlan(plan)) return <Paywall what="channel" />;
 
-  const pinned = product ? (
+  const shown = product ?? tagged;
+  const pinned = shown ? (
         <View style={styles.product}>
-          <Text style={styles.productLabel}>FEATURED</Text>
+          <Text style={styles.productLabel}>{shown.videoId ? "SHOP THIS SHOW" : "FEATURED"}</Text>
           <Text style={styles.productTitle} numberOfLines={2}>
-            {product.title}
+            {shown.title}
           </Text>
-          <Text style={styles.productPrice}>${(product.price / 100).toFixed(2)}</Text>
-          {product.productId ? (
+          <Text style={styles.productPrice}>${(shown.price / 100).toFixed(2)}</Text>
+          {shown.productId ? (
             <View style={styles.productQr}>
-              <QRCode value={productUrl(product.productId, { c: channelId })} size={120} backgroundColor="#fff" color="#000" />
+              <QRCode value={productUrl(shown.productId, { v: shown.videoId, c: channelId })} size={120} backgroundColor="#fff" color="#000" />
               <Text style={styles.productScan}>Scan to buy</Text>
             </View>
           ) : null}

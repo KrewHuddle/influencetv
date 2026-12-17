@@ -8,7 +8,7 @@ import { usePlaylistBreak } from "@/components/video/LinearPlayer";
 import { fireAdBeacon } from "@/components/video/VideoPlayer";
 import { TVPlayer } from "@/components/tv/TVPlayer";
 import { useTVNav } from "@/components/tv/useTVNav";
-import { TVGiveTag } from "@/components/tv/TVShop";
+import { TVBuyTag, TVGiveTag, type TVProduct } from "@/components/tv/TVShop";
 
 interface Channel {
   id: string;
@@ -32,6 +32,13 @@ export default function TVLivePage() {
   const { data: all } = useSWR<{ channels: Channel[] }>("/api/channels", swrFetcher, { shouldRetryOnError: false });
   const channel = chData?.channel;
   const { data: giving } = useSWR<{ ready: boolean }>(`/api/giving/${channelSlug}`, swrFetcher, { shouldRetryOnError: false });
+  // Products tagged on what is airing now ("scan to buy").
+  const { data: shopping } = useSWR<{ videoId: string | null; products: TVProduct[] }>(
+    channel?.id ? `/api/channels/${channel.id}/now-shopping` : null,
+    swrFetcher,
+    { refreshInterval: 30_000, shouldRetryOnError: false }
+  );
+  const buy = shopping?.videoId ? shopping.products[0] : undefined;
   // joinSeconds is fixed once per programme, or each poll's later offset would
   // restart the player.
   const { currentItem, itemKey, joinSeconds } = useTuneIn(channel?.id ?? null);
@@ -94,6 +101,7 @@ export default function TVLivePage() {
       onEnded={refresh}
     />
     {giving?.ready && <TVGiveTag slug={channel.slug} name={channel.name} />}
+    {buy && shopping?.videoId && <TVBuyTag product={buy} videoId={shopping.videoId} />}
     </>
   );
 }
