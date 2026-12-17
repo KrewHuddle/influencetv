@@ -143,6 +143,8 @@ export interface NowPlaying {
   key?: string;
   adBreak?: boolean;
   nextTitle?: string;
+  /** During a live channel's ad break: what plays, for the "Ad 1 of 3" counter. */
+  pod?: Array<{ kind: "ad" | "promo"; advertiserName: string | null; startsAt: string; durationSeconds: number }>;
 }
 
 export function formatDuration(totalSeconds: number | null | undefined): string {

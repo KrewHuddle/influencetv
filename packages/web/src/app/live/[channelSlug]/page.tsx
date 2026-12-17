@@ -8,6 +8,7 @@ import { swrFetcher } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Spinner";
 import { LinearPlayer } from "@/components/video/LinearPlayer";
+import { AdCounter } from "@/components/ads/AdCounter";
 import { ProductOverlay } from "@/components/shop/ProductOverlay";
 import { HaggleOverlay } from "@/components/shop/HaggleOverlay";
 import { useTuneIn } from "@/hooks/useTuneIn";
@@ -71,7 +72,10 @@ export default function ChannelPlayerPage({
           ) : channel ? (
             // Stream, scheduled YouTube title or playlist video: all joined at
             // the point the channel has reached.
-            <LinearPlayer channel={channel} />
+            <div className="relative">
+              <LinearPlayer channel={channel} />
+              <AdCounter channelId={channel.id} />
+            </div>
           ) : (
             <div className="grid aspect-video place-items-center border border-itv-border bg-itv-surface text-sm text-itv-faint">
               Channel offline

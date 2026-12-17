@@ -63,6 +63,8 @@ export default function AdminSchedulePage() {
   const [fShuffle, setFShuffle] = useState(false);
   const [fReplace, setFReplace] = useState(false);
   const [fAdEvery, setFAdEvery] = useState("0");
+  const [fMidroll, setFMidroll] = useState("12");
+  const [fAdLen, setFAdLen] = useState("90");
   const [busyFill, setBusyFill] = useState(false);
 
   const toggleSel = (id: string) =>
@@ -80,6 +82,8 @@ export default function AdminSchedulePage() {
         loop: fLoop,
         shuffle: fShuffle,
         adBreakEveryMinutes: Number(fAdEvery),
+        adBreakDurationSeconds: Number(fAdLen),
+        midrollEveryMinutes: Number(fAdEvery) > 0 ? Number(fMidroll) : 0,
         replace: fReplace,
       });
       const d = r.data?.data ?? {};
@@ -303,6 +307,27 @@ export default function AdminSchedulePage() {
               <option value="60">60 min</option>
             </select>
           </label>
+          {fAdEvery !== "0" && (
+            <>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-itv-muted">Breaks inside long shows</span>
+                <select value={fMidroll} onChange={(e) => setFMidroll(e.target.value)} className="w-full border border-itv-border bg-itv-surface2 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-itv-accent">
+                  <option value="0">Off</option>
+                  <option value="10">About every 10 min</option>
+                  <option value="12">About every 12 min</option>
+                  <option value="15">About every 15 min</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-itv-muted">Break length</span>
+                <select value={fAdLen} onChange={(e) => setFAdLen(e.target.value)} className="w-full border border-itv-border bg-itv-surface2 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-itv-accent">
+                  <option value="60">1 min</option>
+                  <option value="90">1 min 30 s</option>
+                  <option value="120">2 min</option>
+                </select>
+              </label>
+            </>
+          )}
           <div className="flex items-end gap-4 pb-1">
             <label className="flex cursor-pointer items-center gap-2 text-sm text-itv-text">
               <input type="checkbox" checked={fLoop} onChange={(e) => setFLoop(e.target.checked)} className="accent-[var(--itv-accent)]" /> Loop

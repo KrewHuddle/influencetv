@@ -84,20 +84,35 @@ export function VideoPlayer({
   const [adPaused, setAdPaused] = useState(false);
   const hlsRef = useRef<Hls | null>(null);
 
-  // Ad state. adResolved gates content load until we know whether a pre-roll runs.
+  // Ad state (Tubi-style pods). adResolved gates content load until we know
+  // whether a pre-roll runs. A pod is played ad by ad; mid-roll pods cut in at
+  // natural pauses and the show resumes where it stopped.
   const [adResolved, setAdResolved] = useState(!vodVideoId);
   const [adPhase, setAdPhase] = useState(false);
-  const [ad, setAd] = useState<VodAd | null>(null);
+  const [pod, setPod] = useState<VodAd[]>([]);
+  const [podIdx, setPodIdx] = useState(0);
+  const [adPos, setAdPos] = useState(0);
+  const [contentSeek, setContentSeek] = useState<number | undefined>(undefined);
+  const midrollsRef = useRef<Array<{ atSeconds: number; ads: VodAd[] }>>([]);
+  const ad = adPhase ? pod[podIdx] ?? null : null;
 
-  // Resolve the pre-roll once on mount (only for VOD).
+  // Resolve the ads once on mount (only for VOD).
   useEffect(() => {
     if (!vodVideoId) return;
     let cancelled = false;
-    apiGet<{ preroll: VodAd | null }>(`/api/ads/vod?videoId=${vodVideoId}&count=play`)
+    apiGet<{ preroll: VodAd | null; prerollPod?: VodAd[]; midrolls?: Array<{ atSeconds: number; ads: VodAd[] }> }>(
+      `/api/ads/vod?videoId=${vodVideoId}&count=play`
+    )
       .then((r) => {
         if (cancelled) return;
-        if (r.preroll?.hlsUrl) {
-          setAd(r.preroll);
+        const first = (r.prerollPod?.length ? r.prerollPod : r.preroll ? [r.preroll] : []).filter((a) => a.hlsUrl);
+        // Mid-rolls still ahead of where the viewer starts.
+        midrollsRef.current = (r.midrolls ?? [])
+          .map((m) => ({ atSeconds: m.atSeconds, ads: m.ads.filter((a) => a.hlsUrl) }))
+          .filter((m) => m.ads.length && m.atSeconds > (startOffset ?? 0) + 5);
+        if (first.length) {
+          setPod(first);
+          setPodIdx(0);
           setAdPhase(true);
         }
         setAdResolved(true);
@@ -106,10 +121,13 @@ export function VideoPlayer({
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vodVideoId]);
 
   const activeSrc = !adResolved ? null : adPhase ? ad?.hlsUrl ?? hlsUrl : hlsUrl;
-  const activeSeek = adPhase ? 0 : startOffset;
+  const activeSeek = adPhase ? 0 : contentSeek ?? startOffset;
+  // Each ad in a pod is its own load, even if the same spot repeats.
+  const adKey = adPhase ? `${podIdx}:${pod.length}` : "content";
 
   useEffect(() => {
     const video = videoRef.current;
@@ -179,7 +197,7 @@ export function VideoPlayer({
     }
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSrc, activeSeek, autoPlay, adPhase, linear]);
+  }, [activeSrc, activeSeek, autoPlay, adPhase, linear, adKey]);
 
   // Channel mode: no pausing and no falling behind. Every few seconds, put the
   // video back where the channel's clock says it should be.
@@ -196,15 +214,53 @@ export function VideoPlayer({
     return () => clearInterval(t);
   }, [linear, startOffset, blocked]);
 
-  // When the pre-roll ends, switch to the content.
-  const handleEnded = () => {
-    if (adPhase) {
-      setAdPhase(false);
-      setAdPaused(false);
+  // When an ad ends: the next one in the pod, or back to the show.
+  const nextAd = () => {
+    setAdPaused(false);
+    setAdPos(0);
+    if (podIdx + 1 < pod.length) {
+      setPodIdx(podIdx + 1);
     } else {
-      onEnded?.();
+      setAdPhase(false);
+      setPod([]);
+      setPodIdx(0);
     }
   };
+  const handleEnded = () => {
+    if (adPhase) nextAd();
+    else onEnded?.();
+  };
+  // An ad that will not play is skipped, never left in the way of the show.
+  useEffect(() => {
+    if (adPhase && error) {
+      setError(null);
+      nextAd();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adPhase, error]);
+
+  const onTime = (t: number) => {
+    if (adPhase) {
+      setAdPos(t);
+      return;
+    }
+    onTimeUpdate?.(t);
+    if (linear) return;
+    // Reached a mid-roll: remember where the show is and play the pod.
+    const due = midrollsRef.current.filter((m) => t >= m.atSeconds);
+    if (due.length) {
+      midrollsRef.current = midrollsRef.current.filter((m) => t < m.atSeconds);
+      const m = due[due.length - 1];
+      setContentSeek(t);
+      setPod(m.ads);
+      setPodIdx(0);
+      setAdPos(0);
+      setAdPhase(true);
+    }
+  };
+  const adsLeft = adPhase
+    ? Math.max(0, Math.ceil(pod.slice(podIdx).reduce((n, a) => n + a.durationSeconds, 0) - adPos))
+    : 0;
 
   const setLevel = (idx: number) => {
     if (hlsRef.current) hlsRef.current.currentLevel = idx - 1; // -1 = auto
@@ -269,13 +325,14 @@ export function VideoPlayer({
         className={fill ? `h-full w-full ${contain ? "object-contain" : "object-cover"}` : "h-full w-full"}
         onEnded={handleEnded}
         onPlaying={() => fireAdBeacon(adPhase ? ad?.beaconUrl : beaconUrl)}
-        onTimeUpdate={(e) => onTimeUpdate?.(e.currentTarget.currentTime)}
+        onTimeUpdate={(e) => onTime(e.currentTarget.currentTime)}
         aria-label="Video player"
       />
 
       {adPhase && (
         <div className="absolute left-3 top-3 flex items-center gap-2 bg-itv-accent px-2 py-1 text-[11px] font-extrabold uppercase tracking-[1px] text-itv-on-accent">
-          Ad{ad?.advertiserName ? ` · ${ad.advertiserName}` : ""}
+          Ad {podIdx + 1} of {pod.length} · {Math.floor(adsLeft / 60)}:{String(adsLeft % 60).padStart(2, "0")}
+          {ad?.advertiserName ? ` · ${ad.advertiserName}` : ""}
         </div>
       )}
 

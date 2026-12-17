@@ -62,6 +62,38 @@ function run(cmd: string, args: string[], attempt?: Attempt): Promise<void> {
   });
 }
 
+/**
+ * Quiet moments in a long video (seconds from the start), where an ad break
+ * cuts in naturally. Only for videos long enough to get mid-show breaks.
+ * Never fails the transcode: on any problem, no cue points.
+ */
+export function findCuePoints(file: string, durationSeconds: number): Promise<number[]> {
+  if (durationSeconds < 17 * 60) return Promise.resolve([]);
+  return new Promise((resolve) => {
+    const found: number[] = [];
+    let buf = "";
+    const p = spawn("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-vn", "-af", "silencedetect=noise=-35dB:d=0.7", "-f", "null", "-"]);
+    const timer = setTimeout(() => p.kill("SIGKILL"), 10 * 60_000);
+    p.stderr.on("data", (d: Buffer) => {
+      buf += d.toString();
+      const lines = buf.split("\n");
+      buf = lines.pop() ?? "";
+      for (const line of lines) {
+        const m = /silence_end: ([\d.]+) \| silence_duration: ([\d.]+)/.exec(line);
+        if (m) found.push(Math.round(Number(m[1]) - Number(m[2]) / 2));
+      }
+    });
+    p.on("error", () => {
+      clearTimeout(timer);
+      resolve([]);
+    });
+    p.on("close", () => {
+      clearTimeout(timer);
+      resolve(found.filter((t) => t > 60 && t < durationSeconds - 60).slice(0, 500));
+    });
+  });
+}
+
 export interface SourceInfo {
   durationSeconds: number;
   /** Size as a viewer sees it (after any rotation flag). */
@@ -214,6 +246,9 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
     const isVertical = source.height > source.width;
     await redisClient.set(`transcode:progress:${videoId}`, "80", "EX", 3600);
 
+    // 3.5 Natural pauses for mid-show ad breaks.
+    const cues = await findCuePoints(mezz, duration);
+
     // 4. Thumbnail at 10% of duration.
     const thumb = join(dir, "thumbnail.jpg");
     await run("ffmpeg", [
@@ -269,6 +304,7 @@ async function processVideo(job: Job<TranscodeJob>): Promise<void> {
         [videoId]
       );
     }
+    await query("UPDATE videos SET ad_cue_points = $2 WHERE id = $1", [videoId, cues.length ? cues : null]);
     await redisClient.set(`transcode:progress:${videoId}`, "100", "EX", 3600);
 
     // Already filed in a show (uploaded straight into it): tell the phones.

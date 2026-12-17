@@ -73,9 +73,15 @@ export default function Watch() {
       {video.youtube_video_id ? (
         <YouTubePlayer videoId={video.youtube_video_id} startAt={startAt} onProgress={onProgress} onEnd={onEnd} style={styles.player} />
       ) : video.hls_url ? (
-        <Preroll videoId={video.id} style={styles.player}>
-          <HlsPlayer url={video.hls_url} title={video.title} image={video.thumbnail_url} startAt={startAt} onProgress={onProgress} onEnd={onEnd} style={styles.player} />
-        </Preroll>
+        <Preroll
+          videoId={video.id}
+          startAt={startAt}
+          onProgress={onProgress}
+          style={styles.player}
+          render={({ startAt: at, onProgress: progress }) => (
+            <HlsPlayer key={`show:${at}`} url={video.hls_url!} title={video.title} image={video.thumbnail_url} startAt={at} onProgress={progress} onEnd={onEnd} style={styles.player} />
+          )}
+        />
       ) : (
         <View style={[styles.player, styles.center]}>
           {video.thumbnail_url ? <Image source={video.thumbnail_url} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
