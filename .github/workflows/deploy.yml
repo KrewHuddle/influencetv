@@ -63,6 +63,8 @@ jobs:
             # Never leaves two copies: the old `pm2 restart X || pm2 start X`
             # started a second one whenever restart failed (or two deploys
             # ran at once), and the extra copy crash-looped on a busy port.
+            # Connect through the database's connection pool (see DB_POOL_NAME).
+            export DB_POOL_NAME=itv-app
             pm2_up() {
               name=$1; shift
               n=$(pm2 jlist 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let l=[];try{l=JSON.parse(s)}catch{};console.log(l.filter(p=>p.name===process.argv[1]).length)})' "$name")
@@ -106,7 +108,7 @@ jobs:
               cp infrastructure/nginx/itvn-streaming-proxy.conf /etc/nginx/snippets/itvn-hls.conf
               if nginx -t; then systemctl reload nginx; else cp /root/itvn-hls.conf.bak /etc/nginx/snippets/itvn-hls.conf; fi
             fi
-            pm2_up apex-api packages/api/dist/index.js
+            DB_POOL_MAX=8 pm2_up apex-api packages/api/dist/index.js
             # Exactly one web process. A stray copy left holding :3001 kept serving
             # an old build while pm2's copies crash-looped, so free the port first.
             # Only when there is a build to start from (see WEB_BUILD_OK above).
@@ -118,7 +120,7 @@ jobs:
             fi
             # Flash-sale worker runs here (transcode moved to the streaming droplet,
             # gated off via RUN_TRANSCODE_IN_MAIN_WORKER=false in .env).
-            pm2_up apex-worker bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker"
+            DB_POOL_MAX=3 pm2_up apex-worker bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker"
             # Transit TV website (gettransittv.com), served on :3002 and talking to
             # the API on this machine.
             export API_ORIGIN=http://127.0.0.1:3000
