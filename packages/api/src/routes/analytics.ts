@@ -26,9 +26,14 @@ router.get(
     // One failing section shouldn't blank the whole dashboard: it comes back empty
     // and its database error is shown to the admin.
     const errors: Record<string, string> = {};
+    // The database has few spare connections: run the sections one after
+    // another rather than all at once.
+    let chain: Promise<unknown> = Promise.resolve();
     const safe = async <T,>(name: string, run: () => Promise<{ rows: T[] }>): Promise<{ rows: T[] }> => {
+      const mine = chain.then(() => run());
+      chain = mine.catch(() => undefined);
       try {
-        return await run();
+        return await mine;
       } catch (e) {
         errors[name] = (e as Error).message;
         return { rows: [] };
