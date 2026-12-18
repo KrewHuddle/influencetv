@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { api } from "./api";
 
 /**
@@ -26,6 +26,70 @@ function anonId(): string {
   }
 }
 
+/** Our Fire TV (Vega) app shows the website inside its web view. */
+function tvPlatform(): "web" | "firetv" {
+  return typeof window !== "undefined" && (window as unknown as { ReactNativeWebView?: unknown }).ReactNativeWebView ? "firetv" : "web";
+}
+
+/**
+ * For players that report progress by callback (the TV pages): returns
+ * `markPlaying(position?, duration?)` to call about once a second while it plays.
+ */
+export function useWatchBeatTicks(target: WatchTarget | null) {
+  const lastPlayingAt = useRef(0);
+  const pos = useRef<{ position: number; duration: number } | null>(null);
+  const key = target ? `${target.kind}:${target.videoId ?? ""}:${target.channelId ?? ""}` : "";
+  const markPlaying = useCallback((position?: number, duration?: number) => {
+    lastPlayingAt.current = Date.now();
+    if (position != null && duration != null && Number.isFinite(duration) && duration > 0) pos.current = { position, duration };
+  }, []);
+
+  useEffect(() => {
+    if (!target) return;
+    const sessionId = crypto.randomUUID();
+    const anon = anonId();
+    let pending = 0;
+    let last = Date.now();
+    pos.current = null;
+    const send = () => {
+      if (pending <= 0) return;
+      const p = target.kind === "vod" ? pos.current : null;
+      const body = {
+        sessionId,
+        anonId: anon,
+        app: target.app ?? "influence",
+        platform: tvPlatform(),
+        kind: target.kind,
+        videoId: target.videoId ?? null,
+        channelId: target.channelId ?? null,
+        seconds: Math.min(600, Math.round(pending)),
+        ...(p ? { position: Math.floor(p.position), duration: Math.floor(p.duration) } : {}),
+      };
+      pending = 0;
+      void api.post("/api/watch/beat", body).catch(() => undefined);
+    };
+    const tick = setInterval(() => {
+      const now = Date.now();
+      if (now - lastPlayingAt.current < 3000) pending += Math.min(10, (now - last) / 1000);
+      last = now;
+    }, 5000);
+    const flush = setInterval(send, 30000);
+    const onHide = () => {
+      if (document.visibilityState === "hidden") send();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      clearInterval(tick);
+      clearInterval(flush);
+      document.removeEventListener("visibilitychange", onHide);
+      send();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  return markPlaying;
+}
+
 export function useWatchBeat(
   target: WatchTarget | null,
   videoRef: React.RefObject<HTMLVideoElement | null>,
@@ -50,7 +114,7 @@ export function useWatchBeat(
         sessionId,
         anonId: anon,
         app: target.app ?? "influence",
-        platform: "web",
+        platform: tvPlatform(),
         kind: target.kind,
         videoId: target.videoId ?? null,
         channelId: target.channelId ?? null,

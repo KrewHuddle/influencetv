@@ -66,15 +66,52 @@ export function TVGiveTag({ slug, name }: { slug: string; name: string }) {
   );
 }
 
-/** On a live channel: "scan to buy" for the product tagged on what is airing. */
-export function TVBuyTag({ product, videoId }: { product: TVProduct; videoId: string }) {
+/** On a live channel: "scan to buy" for the product tagged on what is airing (or pinned by a live host). */
+export function TVBuyTag({ product, videoId, channelId }: { product: TVProduct; videoId?: string | null; channelId?: string }) {
+  const q = [videoId ? `v=${videoId}` : null, !videoId && channelId ? `c=${channelId}` : null, "src=tv"].filter(Boolean).join("&");
   return (
     <div className="pointer-events-none fixed bottom-[4vw] left-[4vw] z-30 flex items-center gap-[1vw] bg-black/85 p-[0.8vw]">
-      <Qr url={`${SITE}/shop/product/${product.product_id}?v=${videoId}&src=tv`} />
+      <Qr url={`${SITE}/shop/product/${product.product_id}?${q}`} />
       <div className="max-w-[16vw]">
         <p className="itv-eyebrow text-[0.9vw] text-itv-accent">Scan to buy</p>
         <p className="mt-[0.3vw] line-clamp-2 text-[1.1vw] font-semibold leading-tight">{product.title}</p>
         <p className="mt-[0.2vw] text-[1.1vw] font-bold text-itv-cyan">{money(product.base_price_cents)}</p>
+      </div>
+    </div>
+  );
+}
+
+export interface TVAuction {
+  id: string;
+  title: string;
+  currentBid: number;
+  startingBid: number;
+  endsAt: string | null;
+  bidUrl: string;
+}
+
+/** A live Haggle TV auction: bidding happens on the phone, so scan to bid. */
+export function TVAuctionTag({ auction }: { auction: TVAuction }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const left = auction.endsAt ? Math.max(0, Math.ceil((Date.parse(auction.endsAt) - now) / 1000)) : null;
+  return (
+    <div className="pointer-events-none fixed bottom-[4vw] left-[4vw] z-30 flex items-center gap-[1vw] bg-black/85 p-[0.8vw]">
+      <Qr url={auction.bidUrl} />
+      <div className="max-w-[18vw]">
+        <p className="itv-eyebrow text-[0.9vw] text-itv-accent">Live auction · Scan to bid</p>
+        <p className="mt-[0.3vw] line-clamp-2 text-[1.1vw] font-semibold leading-tight">{auction.title}</p>
+        <p className="mt-[0.2vw] text-[1.1vw] font-bold text-itv-cyan">
+          {auction.currentBid ? `Now ${money(auction.currentBid)}` : `Starts at ${money(auction.startingBid)}`}
+        </p>
+        {left != null && (
+          <p className="mt-[0.2vw] text-[1vw] text-itv-muted">
+            {left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left` : "Ending…"}
+          </p>
+        )}
       </div>
     </div>
   );

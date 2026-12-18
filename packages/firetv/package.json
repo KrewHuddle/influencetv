@@ -1,6 +1,6 @@
 {
   "name": "@apex/firetv",
-  "version": "0.3.0",
+  "version": "1.1.0",
   "private": true,
   "scripts": {
     "start": "react-native-tvos start",

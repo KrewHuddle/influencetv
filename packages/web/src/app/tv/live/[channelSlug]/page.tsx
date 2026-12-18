@@ -8,7 +8,8 @@ import { usePlaylistBreak } from "@/components/video/LinearPlayer";
 import { fireAdBeacon } from "@/components/video/VideoPlayer";
 import { TVPlayer } from "@/components/tv/TVPlayer";
 import { useTVNav } from "@/components/tv/useTVNav";
-import { TVBuyTag, TVGiveTag, type TVProduct } from "@/components/tv/TVShop";
+import { TVAuctionTag, TVBuyTag, TVGiveTag, type TVAuction, type TVProduct } from "@/components/tv/TVShop";
+import { useWatchBeatTicks } from "@/lib/watchBeat";
 import { AdCounter } from "@/components/ads/AdCounter";
 
 interface Channel {
@@ -33,13 +34,21 @@ export default function TVLivePage() {
   const { data: all } = useSWR<{ channels: Channel[] }>("/api/channels", swrFetcher, { shouldRetryOnError: false });
   const channel = chData?.channel;
   const { data: giving } = useSWR<{ ready: boolean }>(`/api/giving/${channelSlug}`, swrFetcher, { shouldRetryOnError: false });
-  // Products tagged on what is airing now ("scan to buy").
-  const { data: shopping } = useSWR<{ videoId: string | null; products: TVProduct[] }>(
-    channel?.id ? `/api/channels/${channel.id}/now-shopping` : null,
-    swrFetcher,
-    { refreshInterval: 30_000, shouldRetryOnError: false }
-  );
-  const buy = shopping?.videoId ? shopping.products[0] : undefined;
+  // What's for sale now: a live auction, a host's pinned product, or the
+  // products tagged on what is airing ("scan to buy").
+  const { data: shopping } = useSWR<{
+    videoId: string | null;
+    products: TVProduct[];
+    pinned?: { productId: string; title: string; price: number; thumbnail?: string | null } | null;
+    auction?: TVAuction | null;
+  }>(channel?.id ? `/api/channels/${channel.id}/now-shopping` : null, swrFetcher, { refreshInterval: 10_000, shouldRetryOnError: false });
+  const auction = shopping?.auction ?? null;
+  const buy: TVProduct | undefined = shopping?.pinned
+    ? { product_id: shopping.pinned.productId, title: shopping.pinned.title, base_price_cents: shopping.pinned.price, thumbnail_url: shopping.pinned.thumbnail }
+    : shopping?.videoId
+      ? shopping.products[0]
+      : undefined;
+  const markPlaying = useWatchBeatTicks(channel?.id ? { kind: "live", channelId: channel.id } : null);
   // joinSeconds is fixed once per programme, or each poll's later offset would
   // restart the player.
   const { currentItem, itemKey, joinSeconds } = useTuneIn(channel?.id ?? null);
@@ -100,10 +109,15 @@ export default function TVLivePage() {
       hint={isPlaylist ? hint : "▲ ▼ Change channel · Select Pause · Back to exit"}
       onKey={surf}
       onEnded={refresh}
+      onProgress={() => markPlaying()}
     />
     <AdCounter channelId={channel.id} tv />
     {giving?.ready && <TVGiveTag slug={channel.slug} name={channel.name} />}
-    {buy && shopping?.videoId && <TVBuyTag product={buy} videoId={shopping.videoId} />}
+    {auction ? (
+      <TVAuctionTag auction={auction} />
+    ) : buy ? (
+      <TVBuyTag product={buy} videoId={shopping?.pinned ? null : shopping?.videoId} channelId={channel.id} />
+    ) : null}
     </>
   );
 }

@@ -832,9 +832,11 @@ router.get(
   asyncHandler(async (req, res) => {
     const channelId = req.params.channelId;
     if (!isUuid(channelId)) {
-      ok(res, { videoId: null, products: [] });
+      ok(res, { videoId: null, products: [], pinned: null, auction: null });
       return;
     }
+    // A live host's pinned product and live auction, for TVs with no socket.
+    const live = await liveSelling(channelId).catch(() => ({ pinned: null, auction: null }));
     let videoId: string | null = null;
     const pl = (await loadPlaylists([channelId])).get(channelId);
     if (pl) {
@@ -849,8 +851,9 @@ router.get(
       );
       videoId = rows[0]?.video_id ?? null;
     }
+    res.set("Cache-Control", "public, max-age=5");
     if (!videoId) {
-      ok(res, { videoId: null, products: [] });
+      ok(res, { videoId: null, products: [], ...live });
       return;
     }
     const { rows } = await query<{ product_id: string; title: string; base_price_cents: number; thumbnail_url: string | null }>(
@@ -861,10 +864,46 @@ router.get(
         LIMIT 3`,
       [videoId]
     );
-    res.set("Cache-Control", "public, max-age=15");
-    ok(res, { videoId, products: rows });
+    ok(res, { videoId, products: rows, ...live });
   })
 );
+
+interface LivePin { productId: string; title: string; price: number; thumbnail?: string | null }
+interface LiveAuction { id: string; title: string; currentBid: number; startingBid: number; endsAt: string | null; bidUrl: string }
+
+/** What a live host is selling on a channel right now: a pinned product and/or a live auction. */
+async function liveSelling(channelId: string): Promise<{ pinned: LivePin | null; auction: LiveAuction | null }> {
+  const raw = await redisClient.get(`pinnedproduct:${channelId}`);
+  let pinned: LivePin | null = null;
+  if (raw) {
+    const p = JSON.parse(raw) as LivePin;
+    pinned = { productId: p.productId, title: p.title, price: p.price, thumbnail: p.thumbnail ?? null };
+  }
+  let auction: LiveAuction | null = null;
+  const id = await redisClient.get(`haggle:active:${channelId}`);
+  if (id) {
+    const h = await redisClient.hmget(`haggle:auction:${id}`, "status", "currentBid", "startingBid", "endsAt");
+    if (h[0] === "live") {
+      const { rows } = await query<{ title: string; slug: string; ends_at: Date | null }>(
+        `SELECT a.title, c.slug, a.ends_at FROM haggle_auctions a JOIN channels c ON c.id = a.channel_id WHERE a.id = $1`,
+        [id]
+      );
+      const r = rows[0];
+      if (r) {
+        const endsMs = Number(h[3]);
+        auction = {
+          id,
+          title: r.title,
+          currentBid: Number(h[1]) || 0,
+          startingBid: Number(h[2]) || 0,
+          endsAt: endsMs ? new Date(endsMs).toISOString() : r.ends_at ? r.ends_at.toISOString() : null,
+          bidUrl: `${env.FRONTEND_URL}/live/${r.slug}?src=tv`,
+        };
+      }
+    }
+  }
+  return { pinned, auction };
+}
 
 /** Phone push: "<channel> is live". Public channels only; once per 30 minutes. */
 async function notifyLive(channelId: string, title: string): Promise<void> {
