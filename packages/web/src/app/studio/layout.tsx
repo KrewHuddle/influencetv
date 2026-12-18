@@ -12,6 +12,7 @@ const NAV = [
   { href: "/studio/patrons", label: "Patrons" },
   { href: "/studio/analytics", label: "Analytics" },
   { href: "/studio/earnings", label: "Earnings" },
+  { href: "/studio/help", label: "Help & setup" },
 ];
 
 export default function StudioLayout({

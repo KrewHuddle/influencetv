@@ -46,6 +46,13 @@ const TABS = [
   { value: "settings", label: "Settings" },
 ];
 
+/** Which help guide each tab opens. */
+const TAB_HELP: Record<string, string> = {
+  setup: "setup-channel", schedule: "on-air", playlist: "on-air", library: "upload", shows: "shows",
+  ads: "ads", "live-sell": "live-sell", giving: "giving", team: "team", plan: "payouts",
+  whitelabel: "setup-channel", settings: "setup-channel",
+};
+
 const DAY_MS = 24 * 3600_000;
 
 export default function ChannelPortalPage() {
@@ -160,7 +167,12 @@ export default function ChannelPortalPage() {
 
       <StatusBanner channel={channel} onPlan={() => setTab("plan")} />
 
-      <Tabs items={tabs} value={active} onChange={setTab} className="mb-6" />
+      <Tabs items={tabs} value={active} onChange={setTab} className="mb-2" />
+      <p className="mb-6 text-right text-[12px]">
+        <Link href={`/studio/help#${TAB_HELP[active] ?? "setup-channel"}`} className="text-itv-muted hover:text-itv-accent">
+          Need help with this? →
+        </Link>
+      </p>
 
       {active === "playlist" && <PlaylistTab channelId={channel.id} onChanged={() => void mutate()} />}
       {active === "schedule" && <ScheduleTab channelId={channel.id} onChanged={() => void mutate()} />}
