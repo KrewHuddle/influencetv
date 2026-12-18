@@ -125,11 +125,20 @@ export class RestreamManager {
     for (const ch of channels) {
       const p = this.paths(ch);
       fs.mkdirSync(p.dir, { recursive: true });
-      const raw = await redisClient.get(`pinnedproduct:${ch}`);
+      // A live auction takes the corner over a pinned product: scan to bid.
+      const auction = await this.liveAuction(ch);
+      const raw = auction ? null : await redisClient.get(`pinnedproduct:${ch}`);
       const pin = raw ? (JSON.parse(raw) as { productId: string; title: string; price: number }) : null;
-      const sig = pin ? `${pin.productId}:${pin.price}:${pin.title}` : "none";
+      const sig = auction
+        ? `a:${auction.id}:${auction.bid}`
+        : pin ? `${pin.productId}:${pin.price}:${pin.title}` : "none";
       if (this.overlaySig.get(ch) === sig && fs.existsSync(p.qr)) continue;
-      if (pin) {
+      if (auction) {
+        if (!this.overlaySig.get(ch)?.startsWith(`a:${auction.id}:`) || !fs.existsSync(p.qr)) {
+          writeAtomic(p.qr, await QRCode.toBuffer(auction.url, { width: QR_PX, margin: 2, errorCorrectionLevel: "M" }));
+        }
+        writeAtomic(p.text, `SCAN TO BID  ${auction.bid ? `NOW ${money(auction.bid)}` : `FROM ${money(auction.start)}`}\n${plain(auction.title)}`);
+      } else if (pin) {
         const url = `${env.FRONTEND_URL}/shop/product/${pin.productId}?c=${ch}&src=live`;
         writeAtomic(p.qr, await QRCode.toBuffer(url, { width: QR_PX, margin: 2, errorCorrectionLevel: "M" }));
         writeAtomic(p.text, `SCAN TO BUY  ${money(pin.price)}\n${plain(pin.title)}`);
@@ -139,6 +148,32 @@ export class RestreamManager {
       }
       this.overlaySig.set(ch, sig);
     }
+  }
+
+  private slugs = new Map<string, string>();
+  private titles = new Map<string, string>();
+
+  /** The channel's live Haggle TV auction, if one is running. */
+  private async liveAuction(ch: string): Promise<{ id: string; bid: number; start: number; title: string; url: string } | null> {
+    const id = await redisClient.get(`haggle:active:${ch}`);
+    if (!id) return null;
+    const h = await redisClient.hmget(`haggle:auction:${id}`, "status", "currentBid", "startingBid");
+    if (h[0] !== "live") return null;
+    if (!this.slugs.has(ch)) {
+      const r = await query<{ slug: string }>("SELECT slug FROM channels WHERE id = $1", [ch]);
+      this.slugs.set(ch, r.rows[0]?.slug ?? ch);
+    }
+    if (!this.titles.has(id)) {
+      const r = await query<{ title: string }>("SELECT title FROM haggle_auctions WHERE id = $1", [id]);
+      this.titles.set(id, r.rows[0]?.title ?? "Live auction");
+    }
+    return {
+      id,
+      bid: Number(h[1]) || 0,
+      start: Number(h[2]) || 0,
+      title: this.titles.get(id)!,
+      url: `${env.FRONTEND_URL}/live/${this.slugs.get(ch)}?src=live`,
+    };
   }
 
   private async tick(): Promise<void> {

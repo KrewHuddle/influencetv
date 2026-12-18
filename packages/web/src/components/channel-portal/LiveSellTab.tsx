@@ -104,6 +104,9 @@ export function LiveSellTab({ channelId }: { channelId: string }) {
           )}
         </p>
         <p className="mt-2 text-[12px] text-itv-muted">
+          Running an auction? Start it from <a href="/studio/shop/live" className="font-bold text-itv-accent">Studio → Shop → Live</a>. While it runs, the QR code on Facebook and YouTube switches to &quot;scan to bid&quot; with the current price.
+        </p>
+        <p className="mt-2 text-[12px] text-itv-muted">
           Viewers on Influence TV buy from the product card. On Facebook and YouTube they scan the QR code on screen, or tap the buy link you post in the comments.
         </p>
       </section>
