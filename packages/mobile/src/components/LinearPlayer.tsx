@@ -86,6 +86,7 @@ export function LinearPlayer({
         muted={muted}
         nativeControls={false}
         onEnd={() => setTick((n) => n + 1)}
+        watch={{ kind: "live", channelId: channel.id, videoId: now.videoId ?? null }}
         style={[styles.box, style]}
       />
     );
@@ -99,6 +100,7 @@ export function LinearPlayer({
         live
         muted={muted}
         style={[styles.box, style]}
+        watch={{ kind: "live", channelId: channel.id, videoId: now?.videoId ?? null }}
       />
     );
   }

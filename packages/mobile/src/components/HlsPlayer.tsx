@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { useEvent, useEventListener } from "expo";
 import { VideoAirPlayButton, VideoView, useVideoPlayer } from "expo-video";
+import { useWatchBeat, type WatchTarget } from "@/lib/watchBeat";
 import { CastButton, useCast, useIsCasting } from "@/lib/cast";
 import { C } from "@/lib/theme";
 
@@ -23,6 +24,8 @@ interface Props {
   onProgress?: (position: number, duration: number) => void;
   onEnd?: () => void;
   style?: StyleProp<ViewStyle>;
+  /** What this is, for watch-time numbers. */
+  watch?: WatchTarget | null;
 }
 
 /** HLS playback (expo-video) with AirPlay, Chromecast and picture in picture. */
@@ -41,6 +44,7 @@ export function HlsPlayer({
   onProgress,
   onEnd,
   style,
+  watch,
 }: Props) {
   const player = useVideoPlayer({ uri: url, metadata: { title, artwork: image ?? undefined } }, (p) => {
     p.timeUpdateEventInterval = 1;
@@ -53,6 +57,13 @@ export function HlsPlayer({
 
   // Seek once, when the video is ready.
   const seeked = useRef(false);
+  useWatchBeat(watch, () => {
+    try {
+      return { playing: player.playing, position: player.currentTime, duration: player.duration };
+    } catch {
+      return { playing: false };
+    }
+  });
   const { status } = useEvent(player, "statusChange", { status: player.status });
   useEffect(() => {
     if (status !== "readyToPlay" || seeked.current) return;

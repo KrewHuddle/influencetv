@@ -41,14 +41,29 @@ export function LinearPlayer({ channel, offAir }: { channel: Channel; offAir?: R
   }
   if (isPlaylist) {
     if (currentItem?.hlsUrl) {
-      return <VideoPlayer key={itemKey} hlsUrl={currentItem.hlsUrl} startOffset={joinSeconds} linear onEnded={refresh} />;
+      return (
+        <VideoPlayer
+          key={itemKey}
+          hlsUrl={currentItem.hlsUrl}
+          startOffset={joinSeconds}
+          linear
+          onEnded={refresh}
+          watch={{ kind: "live", channelId: channel.id, videoId: currentItem.videoId ?? null }}
+        />
+      );
     }
     return (
       <Card>{isLoading ? "Tuning in…" : "Nothing is playing on this channel yet."}</Card>
     );
   }
   if (channel.hls_output_url) {
-    return <VideoPlayer hlsUrl={channel.hls_output_url} posterUrl={channel.banner_url ?? undefined} />;
+    return (
+      <VideoPlayer
+        hlsUrl={channel.hls_output_url}
+        posterUrl={channel.banner_url ?? undefined}
+        watch={{ kind: "live", channelId: channel.id, videoId: currentItem?.videoId ?? null }}
+      />
+    );
   }
   return <>{offAir ?? <Card>Channel offline</Card>}</>;
 }

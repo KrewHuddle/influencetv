@@ -51,6 +51,9 @@ import adRoutes from "./routes/ads";
 import adSalesRoutes from "./routes/adSales";
 import billingRoutes from "./routes/billing";
 import restreamRoutes from "./routes/restream";
+import watchRoutes from "./routes/watch";
+import analyticsRoutes from "./routes/analytics";
+import { startAnalyticsJobs } from "./services/viewerSamples";
 import advertiserRoutes from "./routes/advertisers";
 import courseRoutes from "./routes/courses";
 import cartRoutes from "./routes/cart";
@@ -130,6 +133,8 @@ async function bootstrap(): Promise<void> {
   app.use("/api/communities", communityRoutes); // web calls the plural form
   app.use("/api/videos", videoRoutes);
   app.use("/api/watch-parties", watchPartyRoutes);
+  app.use("/api/admin/analytics", analyticsRoutes);
+  app.use("/api/watch", watchRoutes);
   app.use("/api/admin", adminRoutes);
   app.use("/api/channels", channelRoutes);
   app.use("/api/portal", portalRoutes);
@@ -168,6 +173,8 @@ async function bootstrap(): Promise<void> {
   server.listen(env.PORT, () => {
     logger.info({ port: env.PORT, env: env.NODE_ENV }, "Apex API listening");
   });
+  // Live viewer counts every 5 minutes, and Stripe payments into the money ledger.
+  if (env.NODE_ENV !== "test") startAnalyticsJobs();
 
   // Big video uploads go from the browser straight to Spaces in parts.
   if (env.NODE_ENV !== "test" && buckets.uploads) {
