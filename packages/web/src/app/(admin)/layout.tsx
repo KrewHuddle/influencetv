@@ -9,6 +9,7 @@ const SECTIONS = [
     label: "Network",
     items: [
       { href: "/admin", label: "Overview" },
+      { href: "/studio/help#admin-ad-review", label: "Help & setup" },
       { href: "/admin/audit", label: "Audit Log" },
     ],
   },
