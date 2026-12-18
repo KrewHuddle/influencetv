@@ -23,6 +23,17 @@ router.get(
     const days = Math.min(365, Math.max(1, Number(req.query.days) || 30));
     const app = ["influence", "transit"].includes(String(req.query.app)) ? String(req.query.app) : null;
     const since = `NOW() - INTERVAL '${days} days'`;
+    // One failing section shouldn't blank the whole dashboard: it comes back empty
+    // and its database error is shown to the admin.
+    const errors: Record<string, string> = {};
+    const safe = async <T,>(name: string, run: () => Promise<{ rows: T[] }>): Promise<{ rows: T[] }> => {
+      try {
+        return await run();
+      } catch (e) {
+        errors[name] = (e as Error).message;
+        return { rows: [] };
+      }
+    };
     // Watch filter by app; money filter by app.
     const wApp = app ? `AND w.app = '${app}'` : "";
     const mApp = app ? `AND m.app = '${app}'` : "";
@@ -31,12 +42,12 @@ router.get(
       watch, daily, platforms, channels, shows, videos, moneyTot, moneyCat, moneyDaily,
       content, people, transit, ads, lastSync,
     ] = await Promise.all([
-      query(
+      safe("watch", () => query(
         `SELECT COUNT(DISTINCT ${VIEWER})::int AS viewers, COALESCE(SUM(w.seconds),0)::bigint AS seconds,
                 COUNT(*)::int AS sessions
            FROM watch_sessions w WHERE w.started_at > ${since} AND w.seconds > 0 ${wApp}`
-      ),
-      query(
+      )),
+      safe("daily", () => query(
         `SELECT to_char(d, 'YYYY-MM-DD') AS day,
                 COALESCE((SELECT SUM(w.seconds) FROM watch_sessions w
                            WHERE w.started_at >= d AND w.started_at < d + INTERVAL '1 day' ${wApp}), 0)::bigint AS seconds,
@@ -46,13 +57,13 @@ router.get(
                            WHERE m.created_at >= d AND m.created_at < d + INTERVAL '1 day' ${mApp}), 0)::bigint AS money
            FROM generate_series(date_trunc('day', ${since}) + INTERVAL '1 day', date_trunc('day', NOW()), INTERVAL '1 day') d
           ORDER BY d`
-      ),
-      query(
+      )),
+      safe("platforms", () => query(
         `SELECT w.platform, COUNT(DISTINCT ${VIEWER})::int AS viewers, COALESCE(SUM(w.seconds),0)::bigint AS seconds
            FROM watch_sessions w WHERE w.started_at > ${since} AND w.seconds > 0 ${wApp}
           GROUP BY w.platform ORDER BY seconds DESC`
-      ),
-      query(
+      )),
+      safe("channels", () => query(
         `SELECT c.id, c.name, c.slug, c.mode,
                 COALESCE(w.viewers, 0) AS viewers, COALESCE(w.seconds, 0) AS seconds,
                 COALESCE(s.peak, 0) AS peak_live, COALESCE(s.avg, 0) AS avg_live,
@@ -77,8 +88,8 @@ router.get(
                        GROUP BY channel_id) g ON g.channel_id = c.id
           WHERE c.suspended_at IS NULL
           ORDER BY seconds DESC, peak_live DESC, c.name`
-      ),
-      query(
+      )),
+      safe("shows", () => query(
         `SELECT sh.id, sh.title, ch.name AS channel_name, (sh.transit_category IS NOT NULL) AS transit,
                 COALESCE(w.viewers, 0) AS viewers, COALESCE(w.seconds, 0) AS seconds,
                 w.completion, COALESCE(t.starts, 0) AS transit_starts,
@@ -95,8 +106,8 @@ router.get(
           WHERE ${app === "transit" ? "sh.transit_category IS NOT NULL" : app === "influence" ? "sh.transit_category IS NULL" : "TRUE"}
           ORDER BY seconds DESC, transit_starts DESC, sh.title
           LIMIT 100`
-      ),
-      query(
+      )),
+      safe("videos", () => query(
         `SELECT v.id, v.title, ch.name AS channel_name, COUNT(DISTINCT ${VIEWER})::int AS viewers,
                 SUM(w.seconds)::bigint AS seconds,
                 ROUND(100 * AVG(LEAST(1, w.max_position::numeric / NULLIF(w.duration_seconds, 0)))
@@ -105,22 +116,22 @@ router.get(
            LEFT JOIN channels ch ON ch.id = v.channel_id
           WHERE w.started_at > ${since} AND w.seconds > 0 ${wApp}
           GROUP BY v.id, v.title, ch.name ORDER BY seconds DESC LIMIT 25`
-      ),
-      query(
+      )),
+      safe("moneyTot", () => query(
         `SELECT COALESCE(SUM(amount_cents),0)::bigint AS gross, COALESCE(SUM(refunded_cents),0)::bigint AS refunds,
                 COALESCE(SUM(fee_cents),0)::bigint AS fees,
                 COALESCE(SUM(network_cents - LEAST(refunded_cents, network_cents)),0)::bigint AS kept,
                 COUNT(*)::int AS payments
            FROM money_ledger m WHERE m.created_at > ${since} ${mApp}`
-      ),
-      query(
+      )),
+      safe("moneyCat", () => query(
         `SELECT m.app, m.category, COUNT(*)::int AS payments, SUM(m.amount_cents)::bigint AS gross,
                 SUM(m.network_cents - LEAST(m.refunded_cents, m.network_cents))::bigint AS kept
            FROM money_ledger m WHERE m.created_at > ${since} ${mApp}
           GROUP BY m.app, m.category ORDER BY kept DESC`
-      ),
+      )),
       Promise.resolve(null), // daily money is in `daily`
-      query(
+      safe("content", () => query(
         `SELECT
            (SELECT COUNT(*) FROM videos WHERE status = 'ready')::int AS videos_ready,
            (SELECT COALESCE(SUM(duration_seconds), 0) FROM videos WHERE status = 'ready')::bigint AS library_seconds,
@@ -130,31 +141,32 @@ router.get(
            (SELECT COUNT(*) FROM shows WHERE transit_category IS NOT NULL)::int AS transit_shows,
            (SELECT COUNT(*) FROM videos v JOIN shows s ON s.id = v.show_id
              WHERE s.transit_category IS NOT NULL AND v.status = 'ready')::int AS transit_episodes`
-      ),
-      query(
+      )),
+      safe("people", () => query(
         `SELECT
            (SELECT COUNT(*) FROM users)::int AS users,
            (SELECT COUNT(*) FROM users WHERE created_at > ${since})::int AS new_users,
            (SELECT COUNT(*) FROM subscriptions WHERE status = 'active')::int AS active_subs,
            (SELECT COUNT(DISTINCT COALESCE(user_id::text, anon_id)) FROM watch_sessions
              WHERE last_seen_at > NOW() - INTERVAL '2 minutes')::int AS watching_now`
-      ),
-      query(
+      )),
+      safe("transit", () => query(
         `SELECT
            (SELECT COUNT(*) FROM transit_passes WHERE current_period_end > NOW() AND status IN ('active', 'trialing'))::int AS active_passes,
            (SELECT COUNT(*) FROM episode_unlocks WHERE created_at > ${since} AND method = 'coins')::int AS coin_unlocks,
            (SELECT COUNT(*) FROM episode_unlocks WHERE created_at > ${since} AND method = 'ad')::int AS ad_unlocks,
            (SELECT COALESCE(SUM(views), 0) FROM transit_show_views WHERE day > (NOW() - INTERVAL '${days} days')::date)::int AS episode_starts`
-      ),
-      query(
+      )),
+      safe("ads", () => query(
         `SELECT COALESCE(SUM(impressions), 0)::int AS views, COALESCE(SUM(revenue_cents), 0)::bigint AS revenue
            FROM ad_impressions WHERE created_at > ${since}`
-      ),
-      query("SELECT MAX(synced_at) AS t FROM money_ledger"),
+      )),
+      safe("lastSync", () => query("SELECT MAX(synced_at) AS t FROM money_ledger")),
     ]);
     void moneyDaily;
 
-    const w = watch.rows[0];
+    const w = watch.rows[0] ?? {};
+    const one = (r: { rows: Record<string, unknown>[] }) => r.rows[0] ?? {};
     ok(res, {
       days,
       app: app ?? "all",
@@ -184,19 +196,20 @@ router.get(
         hours: Math.round(n(r.seconds) / 36) / 100, completion: r.completion == null ? null : n(r.completion),
       })),
       money: {
-        grossCents: n(moneyTot.rows[0].gross), refundsCents: n(moneyTot.rows[0].refunds),
-        stripeFeesCents: n(moneyTot.rows[0].fees), keptCents: n(moneyTot.rows[0].kept), payments: n(moneyTot.rows[0].payments),
+        grossCents: n(one(moneyTot).gross), refundsCents: n(one(moneyTot).refunds),
+        stripeFeesCents: n(one(moneyTot).fees), keptCents: n(one(moneyTot).kept), payments: n(one(moneyTot).payments),
         byCategory: moneyCat.rows.map((r) => ({
           app: r.app, category: r.category,
           label: MONEY_CATEGORIES[r.category as keyof typeof MONEY_CATEGORIES] ?? r.category,
           payments: n(r.payments), grossCents: n(r.gross), keptCents: n(r.kept),
         })),
-        lastSyncedAt: lastSync.rows[0]?.t ?? null,
+        lastSyncedAt: one(lastSync).t ?? null,
       },
-      content: Object.fromEntries(Object.entries(content.rows[0]).map(([k, v]) => [k, n(v)])),
-      people: Object.fromEntries(Object.entries(people.rows[0]).map(([k, v]) => [k, n(v)])),
-      transit: Object.fromEntries(Object.entries(transit.rows[0]).map(([k, v]) => [k, n(v)])),
-      ads: { views: n(ads.rows[0].views), revenueCents: n(ads.rows[0].revenue) },
+      content: Object.fromEntries(Object.entries(one(content)).map(([k, v]) => [k, n(v)])),
+      people: Object.fromEntries(Object.entries(one(people)).map(([k, v]) => [k, n(v)])),
+      transit: Object.fromEntries(Object.entries(one(transit)).map(([k, v]) => [k, n(v)])),
+      errors,
+      ads: { views: n(one(ads).views), revenueCents: n(one(ads).revenue) },
     });
   })
 );
