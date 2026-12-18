@@ -357,16 +357,16 @@ export async function settleAuction(auctionId: string): Promise<void> {
   );
 
   const [winnerRes, sellerRes, prodRes] = await Promise.all([
-    query<{ stripe_customer_id: string | null; default_payment_method_id: string | null; email: string; display_name: string | null }>(
-      "SELECT stripe_customer_id, default_payment_method_id, email, display_name FROM users WHERE id=$1",
+    query<{ stripe_customer_id: string | null; default_payment_method_id: string | null; email: string; display_name: string | null; shipping_address: unknown }>(
+      "SELECT stripe_customer_id, default_payment_method_id, email, display_name, shipping_address FROM users WHERE id=$1",
       [winnerId]
     ),
     query<{ stripe_account_id: string | null }>(
       "SELECT stripe_account_id FROM users WHERE id=$1",
       [auction.seller_id]
     ),
-    query<{ is_digital: boolean; title: string }>(
-      "SELECT is_digital, title FROM products WHERE id=$1",
+    query<{ is_digital: boolean; title: string; shipping_cents: number; requires_shipping: boolean }>(
+      "SELECT is_digital, title, shipping_cents, requires_shipping FROM products WHERE id=$1",
       [auction.product_id]
     ),
   ]);
@@ -374,6 +374,10 @@ export async function settleAuction(auctionId: string): Promise<void> {
   const seller = sellerRes.rows[0];
   const product = prodRes.rows[0];
   const feeCents = Math.floor(currentBid * 0.12);
+  // The winner pays the bid plus the item's shipping; the 12% is on the bid only.
+  const shipCents = product && !product.is_digital ? product.shipping_cents ?? 0 : 0;
+  const chargeCents = currentBid + shipCents;
+  await query("UPDATE haggle_auctions SET shipping_cents=$2 WHERE id=$1", [auctionId, shipCents]);
 
   let paymentOk = false;
   let paymentIntentId: string | null = null;
@@ -383,7 +387,7 @@ export async function settleAuction(auctionId: string): Promise<void> {
       throw new Error("NO_PAYMENT_METHOD");
     }
     const pi = await stripe.paymentIntents.create({
-      amount: currentBid,
+      amount: chargeCents,
       currency: "usd",
       customer: winner.stripe_customer_id,
       payment_method: winner.default_payment_method_id,
@@ -408,7 +412,7 @@ export async function settleAuction(auctionId: string): Promise<void> {
       auctionId,
       message: "Payment failed. Please update your payment method.",
     });
-    await scheduleHagglePaymentRetry(auctionId, winnerId, currentBid, 10 * 60 * 1000);
+    await scheduleHagglePaymentRetry(auctionId, winnerId, chargeCents, 10 * 60 * 1000);
     if (channelId) await redisClient.del(kActive(channelId));
     return;
   }
@@ -419,9 +423,12 @@ export async function settleAuction(auctionId: string): Promise<void> {
     const order = await c.query<{ id: string }>(
       `INSERT INTO orders
          (buyer_id, seller_id, stripe_payment_intent_id, status, subtotal_cents,
-          platform_fee_cents, seller_payout_cents)
-       VALUES ($1,$2,$3,'paid',$4,$5,$6) RETURNING id`,
-      [winnerId, auction.seller_id, paymentIntentId, currentBid, feeCents, currentBid - feeCents]
+          platform_fee_cents, seller_payout_cents, shipping_cents, shipping_address)
+       VALUES ($1,$2,$3,'paid',$4,$5,$6,$7,$8) RETURNING id`,
+      [
+        winnerId, auction.seller_id, paymentIntentId, currentBid, feeCents, currentBid - feeCents + shipCents,
+        shipCents, winner?.shipping_address ? JSON.stringify(winner.shipping_address) : null,
+      ]
     );
     const oid = order.rows[0].id;
     await c.query(
@@ -432,7 +439,7 @@ export async function settleAuction(auctionId: string): Promise<void> {
     await c.query(
       `INSERT INTO creator_earnings (creator_id, source, source_id, gross_cents, platform_fee_cents, net_cents)
        VALUES ($1,'haggle',$2,$3,$4,$5)`,
-      [auction.seller_id, auctionId, currentBid, feeCents, currentBid - feeCents]
+      [auction.seller_id, auctionId, currentBid + shipCents, feeCents, currentBid - feeCents + shipCents]
     );
     if (product?.is_digital) {
       downloadUrl = `/api/orders/${oid}/download`;
@@ -493,15 +500,18 @@ export async function retryHagglePayment(
   if (!auction || auction.status !== "payment_failed") return;
 
   const [w, s, p] = await Promise.all([
-    query<{ stripe_customer_id: string | null; default_payment_method_id: string | null }>(
-      "SELECT stripe_customer_id, default_payment_method_id FROM users WHERE id=$1",
+    query<{ stripe_customer_id: string | null; default_payment_method_id: string | null; shipping_address: unknown }>(
+      "SELECT stripe_customer_id, default_payment_method_id, shipping_address FROM users WHERE id=$1",
       [winnerId]
     ),
     query<{ stripe_account_id: string | null }>("SELECT stripe_account_id FROM users WHERE id=$1", [auction.seller_id]),
     query<{ is_digital: boolean }>("SELECT is_digital FROM products WHERE id=$1", [auction.product_id]),
   ]);
   const winner = w.rows[0];
-  const feeCents = Math.floor(amountCents * 0.12);
+  // amountCents is the bid plus shipping; the 12% is on the bid only.
+  const shipCents = Math.min(auction.shipping_cents ?? 0, amountCents);
+  const bidCents = amountCents - shipCents;
+  const feeCents = Math.floor(bidCents * 0.12);
 
   try {
     if (!stripeEnabled) throw new Error("STRIPE_DISABLED");
@@ -522,15 +532,19 @@ export async function retryHagglePayment(
 
     const orderId = await transaction(async (c) => {
       const order = await c.query<{ id: string }>(
-        `INSERT INTO orders (buyer_id, seller_id, stripe_payment_intent_id, status, subtotal_cents, platform_fee_cents, seller_payout_cents)
-         VALUES ($1,$2,$3,'paid',$4,$5,$6) RETURNING id`,
-        [winnerId, auction.seller_id, pi.id, amountCents, feeCents, amountCents - feeCents]
+        `INSERT INTO orders (buyer_id, seller_id, stripe_payment_intent_id, status, subtotal_cents, platform_fee_cents,
+                             seller_payout_cents, shipping_cents, shipping_address)
+         VALUES ($1,$2,$3,'paid',$4,$5,$6,$7,$8) RETURNING id`,
+        [
+          winnerId, auction.seller_id, pi.id, bidCents, feeCents, amountCents - feeCents, shipCents,
+          winner?.shipping_address ? JSON.stringify(winner.shipping_address) : null,
+        ]
       );
       const oid = order.rows[0].id;
       await c.query(
         `INSERT INTO order_items (order_id, product_id, quantity, unit_price_cents, source, live_shop_id)
          VALUES ($1,$2,1,$3,'haggle',$4)`,
-        [oid, auction.product_id, amountCents, auction.live_shop_id ?? null]
+        [oid, auction.product_id, bidCents, auction.live_shop_id ?? null]
       );
       await c.query(
         `INSERT INTO creator_earnings (creator_id, source, source_id, gross_cents, platform_fee_cents, net_cents)
@@ -592,6 +606,7 @@ async function notifyWatchlist(
 
 interface HaggleRow {
   id: string;
+  shipping_cents?: number;
   seller_id: string;
   product_id: string;
   live_shop_id: string | null;

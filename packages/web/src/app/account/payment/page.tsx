@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { Spinner } from "@/components/ui/Spinner";
+import { ShippingAddressCard } from "@/components/account/ShippingAddressCard";
 import { useToast } from "@/components/ui/Toast";
 
 const pk = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
@@ -151,10 +152,10 @@ function PaymentMethodsContent() {
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
       <h1 className="mb-1 font-display text-2xl font-bold text-itv-text">
-        Payment Methods
+        Payment &amp; shipping
       </h1>
       <p className="mb-6 text-sm text-itv-muted">
-        Cards used for Haggle wins and shop checkout.
+        Your card and shipping address for Haggle TV auctions and the shop.
       </p>
 
       {returnTo && saved && (
@@ -276,6 +277,12 @@ function PaymentMethodsContent() {
           )}
         </div>
       ) : null}
+      <ShippingAddressCard />
+      {returnTo && (
+        <p className="mt-4 text-sm">
+          <Link href={returnTo} className="text-itv-accent">← Back to the show</Link>
+        </p>
+      )}
     </div>
   );
 }

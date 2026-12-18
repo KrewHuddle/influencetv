@@ -56,6 +56,7 @@ import courseRoutes from "./routes/courses";
 import cartRoutes from "./routes/cart";
 import haggleRoutes from "./routes/haggle";
 import paymentMethodRoutes from "./routes/paymentMethods";
+import shippingAddressRoutes from "./routes/shippingAddress";
 import orderRoutes from "./routes/orders";
 import factoryRoutes from "./routes/factory";
 import factoryProductionRoutes from "./routes/factoryProduction";
@@ -150,6 +151,7 @@ async function bootstrap(): Promise<void> {
   app.use("/api/cart", cartRoutes);
   app.use("/api/haggle", haggleRoutes);
   app.use("/api/account/payment-methods", paymentMethodRoutes);
+  app.use("/api/account/shipping-address", shippingAddressRoutes);
   app.use("/api/orders", orderRoutes);
   app.use("/api/factory", factoryRoutes);
   app.use("/api/factory", factoryProductionRoutes);

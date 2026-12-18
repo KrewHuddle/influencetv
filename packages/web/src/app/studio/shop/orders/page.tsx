@@ -14,7 +14,8 @@ interface Order {
   refunded_cents: number;
   tracking_number: string | null;
   shipping_carrier: string | null;
-  shipping_address: { name?: string; line1?: string; city?: string; zip?: string } | null;
+  shipping_address: { name?: string; line1?: string; line2?: string; city?: string; state?: string; zip?: string; postalCode?: string } | null;
+  shipping_cents?: number;
   buyer_name: string | null;
   items_summary: string | null;
   created_at: string;
@@ -77,13 +78,14 @@ export default function SellerOrdersPage() {
                   </p>
                   <p className="text-xs text-itv-muted">
                     {money(o.subtotal_cents)}
+                    {o.shipping_cents ? ` + ${money(o.shipping_cents)} shipping` : ""}
                     {o.refunded_cents ? ` (refunded ${money(o.refunded_cents)})` : ""} ·{" "}
                     {new Date(o.created_at).toLocaleDateString()}
                   </p>
                   {o.items_summary && <p className="mt-1 text-xs">{o.items_summary}</p>}
                   {addr?.line1 && (
                     <p className="mt-1 text-xs text-itv-faint">
-                      Ship to: {[addr.name, addr.line1, addr.city, addr.zip].filter(Boolean).join(", ")}
+                      Ship to: {[addr.name, addr.line1, addr.line2, addr.city, addr.state, addr.postalCode ?? addr.zip].filter(Boolean).join(", ")}
                     </p>
                   )}
                   {o.tracking_number && (
