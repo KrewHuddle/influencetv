@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import { apiPost, swrFetcher } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
@@ -502,7 +502,18 @@ export default function LiveShopControlPage() {
   const { user } = useAuth();
   const socket = useSocket();
   const { toast } = useToast();
-  const channelId = useSearchParams().get("channelId");
+  const router = useRouter();
+  const urlChannel = useSearchParams().get("channelId");
+  // The channel the show runs on: from the link, else the first one you run.
+  const { data: chData } = useSWR<{ channels: { id: string; name: string; slug: string }[] }>(
+    user ? "/api/portal/channels" : null,
+    swrFetcher,
+    { shouldRetryOnError: false }
+  );
+  const myChannels = useMemo(() => chData?.channels ?? [], [chData]);
+  const channelId = urlChannel ?? myChannels[0]?.id ?? null;
+  const channelName = myChannels.find((c) => c.id === channelId)?.name ?? "Live Shop";
+  const pickChannel = (id: string) => router.replace(`/studio/shop/live?channelId=${id}`);
 
   // products
   const { data: productData } = useSWR<{ items: Product[] }>(
@@ -605,6 +616,10 @@ export default function LiveShopControlPage() {
       autoExtend: boolean;
     }) => {
       if (!selected) return;
+      if (!channelId) {
+        toast({ title: "Pick the channel you're live on first", variant: "error" });
+        return;
+      }
       setLaunching(true);
       try {
         const { auction } = await apiPost<{ auction: Auction }>(
@@ -682,21 +697,30 @@ export default function LiveShopControlPage() {
   const toggleLiveShop = useCallback(async () => {
     try {
       if (liveShopOn) {
+        if (liveShopId) await apiPost(`/api/live-shops/${liveShopId}/end`, {});
         setLiveShopOn(false);
+        setLiveShopId(null);
         toast({ title: "Live shop ended" });
         return;
       }
-      const res = await apiPost<{ liveShop?: { id: string } }>(
-        "/api/live-shops",
-        { channelId }
-      );
-      if (res.liveShop?.id) setLiveShopId(res.liveShop.id);
+      if (!channelId) {
+        toast({ title: "Pick the channel you're live on first", variant: "error" });
+        return;
+      }
+      const res = await apiPost<{ liveShopId: string }>("/api/live-shops", {
+        channelId,
+        title: `${channelName} Live Shop`,
+        startsAt: new Date().toISOString(),
+      });
+      await apiPost(`/api/live-shops/${res.liveShopId}/start`, {});
+      setLiveShopId(res.liveShopId);
       setLiveShopOn(true);
-      toast({ title: "Live shop started" });
-    } catch {
-      toast({ title: "Failed to toggle live shop", variant: "error" });
+      toast({ title: "Live shop started", description: "Pick a product and pin it, or start an auction." });
+    } catch (e) {
+      const msg = (e as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message;
+      toast({ title: "Couldn't start the live shop", description: msg ?? "Try again.", variant: "error" });
     }
-  }, [liveShopOn, channelId, toast]);
+  }, [liveShopOn, liveShopId, channelId, channelName, toast]);
 
   const pinProduct = useCallback(async () => {
     if (!liveShopId || !selected) return;
@@ -782,11 +806,23 @@ export default function LiveShopControlPage() {
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-[22px] text-itv-text">Live Shop</h1>
-          <p className="text-xs text-itv-muted">
-            {channelId
-              ? "Connected to your channel — bids update in real time."
-              : "No channel linked. Start a stream to sync live bids."}
-          </p>
+          {myChannels.length > 1 ? (
+            <label className="mt-1 flex items-center gap-2 text-xs text-itv-muted">
+              Live on
+              <select
+                value={channelId ?? ""}
+                onChange={(e) => pickChannel(e.target.value)}
+                disabled={liveShopOn}
+                className="border border-itv-border bg-itv-bg px-2 py-1 text-xs text-itv-text"
+              >
+                {myChannels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+          ) : (
+            <p className="text-xs text-itv-muted">
+              {channelId ? `Live on ${channelName}. Bids update in real time.` : "You don't run a channel yet."}
+            </p>
+          )}
         </div>
         <Button
           variant={liveShopOn ? "live" : "primary"}
