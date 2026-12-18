@@ -23,6 +23,8 @@ router.post(
       res.status(401).send("unknown stream key");
       return;
     }
+    // Go Live & Sell: the restream manager sends this feed on while it's set.
+    await query("UPDATE channels SET live_ingest_at = NOW() WHERE id = $1", [rows[0].id]).catch(() => undefined);
     // Channel status belongs to the playout engine, which is always on air;
     // a live feed only supplies the picture during a scheduled live slot.
     try {
@@ -38,7 +40,11 @@ router.post(
 // holds the slate; the channel itself stays on air.
 router.post(
   "/ended",
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    const name = (req.body?.name as string) ?? "";
+    if (name) {
+      await query("UPDATE channels SET live_ingest_at = NULL WHERE stream_key = $1", [name]).catch(() => undefined);
+    }
     res.status(200).send("ok");
   })
 );

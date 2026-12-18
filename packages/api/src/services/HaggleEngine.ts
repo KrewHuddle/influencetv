@@ -389,9 +389,10 @@ export async function settleAuction(auctionId: string): Promise<void> {
       payment_method: winner.default_payment_method_id,
       off_session: true,
       confirm: true,
-      application_fee_amount: feeCents,
+      // A network-owned product has no connected seller: the whole charge stays
+      // with the network. Stripe rejects an application fee without a destination.
       ...(seller?.stripe_account_id
-        ? { transfer_data: { destination: seller.stripe_account_id } }
+        ? { application_fee_amount: feeCents, transfer_data: { destination: seller.stripe_account_id } }
         : {}),
       metadata: { haggle_auction_id: auctionId },
     });
@@ -512,8 +513,9 @@ export async function retryHagglePayment(
       payment_method: winner.default_payment_method_id,
       off_session: true,
       confirm: true,
-      application_fee_amount: feeCents,
-      ...(s.rows[0]?.stripe_account_id ? { transfer_data: { destination: s.rows[0].stripe_account_id } } : {}),
+      ...(s.rows[0]?.stripe_account_id
+        ? { application_fee_amount: feeCents, transfer_data: { destination: s.rows[0].stripe_account_id } }
+        : {}),
       metadata: { haggle_auction_id: auctionId, retry: "1" },
     });
     if (pi.status !== "succeeded") throw new Error("charge_not_succeeded");
