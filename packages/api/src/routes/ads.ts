@@ -42,7 +42,7 @@ router.get(
 
     // Channel-only campaigns follow the video's channel.
     const vch = await query<{ channel_id: string | null }>("SELECT channel_id FROM videos WHERE id = $1", [videoId]).catch(() => null);
-    const selections = await adDecisionEngine.selectAdsForBreak(60, vch?.rows[0]?.channel_id ?? null);
+    const selections = await adDecisionEngine.selectAdsForBreak(60, vch?.rows[0]?.channel_id ?? null, videoId && isUuid(videoId) ? videoId : null);
     const preroll = selections[0] ?? null;
     const midroll = selections[1] ?? null;
     const served = [preroll, midroll].filter(Boolean) as NonNullable<typeof preroll>[];
@@ -72,7 +72,7 @@ router.get(
       ).catch(() => null);
       const points = midrollPoints(v?.rows[0]?.duration_seconds ?? 0, v?.rows[0]?.ad_cue_points);
       if (points.length) {
-        const pod = await adDecisionEngine.selectAdsForBreak(90, vch?.rows[0]?.channel_id ?? null);
+        const pod = await adDecisionEngine.selectAdsForBreak(90, vch?.rows[0]?.channel_id ?? null, videoId);
         if (pod.length) midrolls = points.map((atSeconds) => ({ atSeconds, ads: pod.map(out) }));
       }
     }
@@ -102,7 +102,7 @@ router.get(
       ? await query<{ channel_id: string | null }>("SELECT channel_id FROM videos WHERE id = $1", [videoId]).catch(() => null)
       : null;
     // Pre-roll: up to 60s of ads; mid-roll: up to 90s. TV ads are :15/:30/:60.
-    const selections = (await adDecisionEngine.selectAdsForBreak(slot === "mid" ? 90 : 60, vch?.rows[0]?.channel_id ?? null))
+    const selections = (await adDecisionEngine.selectAdsForBreak(slot === "mid" ? 90 : 60, vch?.rows[0]?.channel_id ?? null, videoId))
       .filter((s) => s.hlsUrl && s.durationSeconds > 0 && s.durationSeconds <= 120);
 
     if (selections.length === 0) {
@@ -169,7 +169,7 @@ router.get(
       ok(res, { ads: [] });
       return;
     }
-    const picked = await adDecisionEngine.selectAdsForBreak(pos.remainingSeconds, channelId);
+    const picked = await adDecisionEngine.selectAdsForBreak(pos.remainingSeconds, channelId, pos.next.videoId ?? null);
     // Keep only ads that can play in a browser and finish before the break does.
     const ads: typeof picked = [];
     let used = 0;

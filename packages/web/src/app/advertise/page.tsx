@@ -59,6 +59,15 @@ export default function AdvertisePage() {
           Reach viewers on Fire TV, Roku, phones and the web. Sponsor a show, a channel or the whole network for a flat
           monthly price, or buy ad views as you go.
         </p>
+        <div className="mt-5 flex flex-wrap items-center gap-3 border border-itv-border bg-itv-surface px-5 py-4">
+          <p className="flex-1 text-[14px]">
+            <strong>Have a commercial ready?</strong> Upload it, pick where it runs and pay by card. From $20 per 1,000
+            views, $100 to start.
+          </p>
+          <Link href="/advertiser" className="bg-itv-accent px-4 py-2 text-[12px] font-bold uppercase tracking-[1px] text-itv-on-accent">
+            Run your ad
+          </Link>
+        </div>
 
         <h2 className="mb-4 mt-10 text-[18px] font-black">Monthly sponsorships</h2>
         <div className="grid gap-px bg-itv-border md:grid-cols-3">

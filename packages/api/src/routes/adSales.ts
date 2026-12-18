@@ -106,7 +106,9 @@ router.get(
         `SELECT p.id, p.advertiser_name, p.advertiser_id, p.cpm_cents, p.budget_cents, p.is_active,
                 p.impressions_served, p.impressions_billed, p.channel_id, c.name AS channel_name,
                 v.title AS video_title,
-                (p.cpm_cents::bigint * (p.impressions_served - p.impressions_billed) / 1000) AS unbilled_cents
+                CASE WHEN p.self_serve THEN 0
+                     ELSE (p.cpm_cents::bigint * (p.impressions_served - p.impressions_billed) / 1000) END AS unbilled_cents,
+                p.self_serve, p.review_status, p.paid_cents
            FROM ad_campaigns p LEFT JOIN channels c ON c.id = p.channel_id
            LEFT JOIN videos v ON v.id = p.video_id
           WHERE NOT p.is_sponsor_spot AND ($1::uuid IS NULL OR p.channel_id = $1)
@@ -398,7 +400,7 @@ router.post(
       const c = await deal<{ channel_id: string | null; advertiser_id: string | null; unbilled: string }>(
         req,
         `SELECT channel_id, advertiser_id, (cpm_cents::bigint * (impressions_served - impressions_billed) / 1000) AS unbilled
-           FROM ad_campaigns WHERE id = $1 AND NOT is_sponsor_spot`,
+           FROM ad_campaigns WHERE id = $1 AND NOT is_sponsor_spot AND NOT self_serve`,
         refId
       );
       if (!c.advertiser_id) throw badRequest("Add an advertiser with a billing email to this campaign first", "NO_ADVERTISER");
@@ -442,7 +444,7 @@ router.post(
     }>(
       req,
       `SELECT id, channel_id, advertiser_id, advertiser_name, cpm_cents, impressions_served, impressions_billed
-         FROM ad_campaigns WHERE id = $1 AND NOT is_sponsor_spot`,
+         FROM ad_campaigns WHERE id = $1 AND NOT is_sponsor_spot AND NOT self_serve`,
       req.params.id
     );
     if (!c.advertiser_id) throw badRequest("Add an advertiser with a billing email to this campaign first", "NO_ADVERTISER");
