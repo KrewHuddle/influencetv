@@ -42,6 +42,8 @@ jobs:
             # Restart a pm2 process by name, or start it if it does not exist,
             # never leaving two copies (the old `restart || start` fallback did,
             # and the extra copy crash-looped on a busy port).
+            # Connect through the database's connection pool (see DB_POOL_NAME).
+            export DB_POOL_NAME=itv-app
             pm2_up() {
               name=$1; shift
               n=$(pm2 jlist 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let l=[];try{l=JSON.parse(s)}catch{};console.log(l.filter(p=>p.name===process.argv[1]).length)})' "$name")
@@ -73,7 +75,7 @@ jobs:
             pnpm install --frozen-lockfile
             pnpm --filter @apex/shared build
             pnpm --filter @apex/api build
-            pm2_up apex-playout bash --cwd /root/apex -- -c "pnpm --filter @apex/api playout"
+            DB_POOL_MAX=4 pm2_up apex-playout bash --cwd /root/apex -- -c "pnpm --filter @apex/api playout"
             # Give the new playout a moment to publish, then stop any old
             # publisher or HLS encoder still running for the same channel.
             sleep 20
@@ -98,9 +100,9 @@ jobs:
                   if tr '\0' ' ' < /proc/$pid/cmdline 2>/dev/null | grep -q apex-transcoding; then kill -9 "$pid" || true; fi
                 done
               fi
-              TRANSCODE_CONCURRENCY=1 pm2_up apex-transcode bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker:transcode"
+              DB_POOL_MAX=2 TRANSCODE_CONCURRENCY=1 pm2_up apex-transcode bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker:transcode"
             fi
-            pm2_up apex-webcam bash --cwd /root/apex -- -c "pnpm --filter @apex/api webcam-relay"
+            DB_POOL_MAX=1 pm2_up apex-webcam bash --cwd /root/apex -- -c "pnpm --filter @apex/api webcam-relay"
             # Media Factory workers (docs/media-factory). Acquisition only
             # downloads: a restart loses at most a partial .part file, which
             # the job retries. Production analyses and renders with ffmpeg, so
@@ -110,11 +112,11 @@ jobs:
             # Busy = ffmpeg is working under the factory work dir, whisper-cli is
             # transcribing (it can run 30+ minutes without touching a file), or a
             # finished (non-.part) file there changed in the last 30 minutes.
-            pm2_up apex-factory-acq bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker:factory"
+            DB_POOL_MAX=2 pm2_up apex-factory-acq bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker:factory"
             if pgrep -a -x ffmpeg | grep -q apex-factory || pgrep -x whisper-cli >/dev/null || [ -n "$(find /var/lib/apex-factory/work -type f ! -name '*.part' -mmin -30 2>/dev/null | head -1)" ]; then
               echo "A factory job is being processed: leaving apex-factory-prod running."
             else
               if pm2 describe apex-factory-prod 2>/dev/null | grep -q "nice -n"; then pm2 delete apex-factory-prod; fi
-              pm2_up apex-factory-prod bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker:factory-production"
+              DB_POOL_MAX=2 pm2_up apex-factory-prod bash --cwd /root/apex -- -c "pnpm --filter @apex/api worker:factory-production"
             fi
             pm2 save

@@ -1,10 +1,19 @@
 import { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
 import { env } from "./env";
 
+/** DATABASE_URL pointed at the DigitalOcean connection pool, when one is named. */
+function appUrl(): string {
+  if (!env.DB_POOL_NAME) return env.DATABASE_URL;
+  const u = new URL(env.DATABASE_URL);
+  u.port = "25061";
+  u.pathname = `/${env.DB_POOL_NAME}`;
+  return u.toString();
+}
+
 export const pool = new Pool({
-  connectionString: env.DATABASE_URL,
-  min: 2,
-  max: 20,
+  connectionString: appUrl(),
+  min: 1,
+  max: env.DB_POOL_MAX ?? 5,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 10_000,
 });

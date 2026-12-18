@@ -15,6 +15,12 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(3000),
 
   DATABASE_URL: z.string().url(),
+  // Name of the DigitalOcean connection pool (PgBouncer) on the same database.
+  // When set, the app connects through it (port 25061, database = pool name,
+  // same user and password); migrations always use DATABASE_URL directly.
+  DB_POOL_NAME: z.string().regex(/^[a-z0-9_-]+$/i).optional(),
+  // Most connections one program may hold. The database allows ~22 in all.
+  DB_POOL_MAX: z.coerce.number().int().min(1).max(50).optional(),
   REDIS_URL: z.string().url(),
 
   // DigitalOcean Spaces (S3-compatible object storage).
