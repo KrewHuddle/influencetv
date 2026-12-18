@@ -39,6 +39,19 @@ async function hasSavedCard(userId: string): Promise<boolean> {
   return Boolean(rows[0]?.c && rows[0]?.pm);
 }
 
+/** A physical item won at auction is shipped by the seller, so the bidder needs an address first. */
+async function needsAddress(auctionId: string, userId: string): Promise<boolean> {
+  const { rows } = await query<{ ship: boolean; has: boolean }>(
+    `SELECT (NOT COALESCE(p.is_digital, FALSE)) AS ship,
+            (u.shipping_address IS NOT NULL) AS has
+       FROM haggle_auctions a JOIN products p ON p.id = a.product_id
+       JOIN users u ON u.id = $2
+      WHERE a.id = $1`,
+    [auctionId, userId]
+  );
+  return Boolean(rows[0]?.ship && !rows[0].has);
+}
+
 // ───────────────────────── POST /auctions (seller/creator) ─────────────────────────
 router.post(
   "/auctions",
@@ -132,6 +145,10 @@ router.post(
       ok(res, { requiresPaymentMethod: true }, 402);
       return;
     }
+    if (await needsAddress(req.params.id, req.user!.id)) {
+      ok(res, { requiresShippingAddress: true }, 428);
+      return;
+    }
     const result = await placeBid(
       req.params.id,
       req.user!.id,
@@ -156,6 +173,10 @@ router.post(
       throw badRequest("maxAmountCents must exceed current bid + increment");
     if (stripeEnabled && !(await hasSavedCard(req.user!.id))) {
       ok(res, { requiresPaymentMethod: true }, 402);
+      return;
+    }
+    if (await needsAddress(a.id, req.user!.id)) {
+      ok(res, { requiresShippingAddress: true }, 428);
       return;
     }
     await redisClient.zadd(`haggle:proxy:${a.id}`, String(maxAmountCents), req.user!.id);

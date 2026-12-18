@@ -13,6 +13,12 @@ import QRCode from "qrcode";
 import { isRemoteImageNSFW } from "../services/moderation";
 import type { AuthedRequest } from "../types";
 
+/** Flat shipping per item, in cents: whole, 0 to $500, or null when not given. */
+const shipCentsOf = (v: unknown): number | null => {
+  const n = Number(v);
+  return v == null || !Number.isFinite(n) ? null : Math.min(50000, Math.max(0, Math.round(n)));
+};
+
 const router: ExpressRouter = Router();
 
 interface CartItem {
@@ -51,7 +57,7 @@ router.post(
       trackInventory?: boolean; imageUrls?: string[]; tags?: string[];
       weightGrams?: number; requiresShipping?: boolean;
       variants?: Array<{ name: string; sku?: string; priceCents?: number; inventoryCount?: number; option1Name?: string; option1Value?: string }>;
-      affiliateUrl?: string; affiliateNetwork?: string;
+      affiliateUrl?: string; affiliateNetwork?: string; shippingCents?: number;
     };
     await assertCanSell(req.user!.id);
     // Affiliate products are bought at the retailer through a tracked link.
@@ -88,8 +94,8 @@ router.post(
            (seller_id, title, description, category, is_digital, base_price_cents,
             compare_at_price_cents, inventory_count, track_inventory, thumbnail_url,
             image_urls, tags, weight_grams, requires_shipping, status, rejection_reason,
-            kind, affiliate_url, affiliate_network)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
+            kind, affiliate_url, affiliate_network, shipping_cents)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
         [
           req.user!.id, b.title, b.description ?? null, b.category ?? null,
           b.isDigital ?? false, Math.max(0, Math.round(b.basePriceCents ?? 0)), b.compareAtPriceCents ?? null,
@@ -97,6 +103,7 @@ router.post(
           imageUrls, b.tags ?? null, b.weightGrams ?? null,
           affiliateUrl ? false : b.requiresShipping ?? !b.isDigital, moderationStatus, rejectionReason,
           affiliateUrl ? "affiliate" : "sold", affiliateUrl, b.affiliateNetwork?.slice(0, 60) ?? null,
+          shipCentsOf(b.shippingCents) ?? 0,
         ]
       );
       for (const v of b.variants ?? []) {
@@ -182,7 +189,7 @@ router.patch(
     const b = req.body as {
       title?: string; description?: string; basePriceCents?: number;
       inventoryCount?: number; imageUrls?: string[]; tags?: string[];
-      affiliateUrl?: string; affiliateNetwork?: string;
+      affiliateUrl?: string; affiliateNetwork?: string; shippingCents?: number;
     };
     await assertCanSell(req.user!.id);
     if (b.affiliateUrl != null && !isHttpsUrl(b.affiliateUrl.trim())) throw badRequest("Affiliate link must be an https:// link");
@@ -212,6 +219,7 @@ router.patch(
          status=CASE WHEN $8 THEN 'rejected' WHEN $9 THEN 'pending' ELSE status END,
          rejection_reason=CASE WHEN $8 THEN $10 WHEN $9 THEN NULL ELSE rejection_reason END,
          affiliate_url=COALESCE($12,affiliate_url), affiliate_network=COALESCE($13,affiliate_network),
+         shipping_cents=COALESCE($14,shipping_cents),
          updated_at=NOW()
        WHERE id=$11 RETURNING id, title, status`,
       [
@@ -219,6 +227,7 @@ router.patch(
         b.inventoryCount ?? null, b.imageUrls ?? null, b.tags ?? null,
         b.imageUrls?.[0] ?? null, nsfwRejected, reReview, rejectionReason,
         req.params.productId, b.affiliateUrl?.trim() ?? null, b.affiliateNetwork?.slice(0, 60) ?? null,
+        shipCentsOf(b.shippingCents),
       ]
     );
     ok(res, { product: rows[0] });
@@ -317,8 +326,12 @@ router.post(
       track_inventory: boolean;
       status: string;
       kind: string;
+      shipping_cents: number;
+      requires_shipping: boolean;
+      is_digital: boolean;
     }>(
-      `SELECT id, seller_id, base_price_cents, inventory_count, track_inventory, status, kind
+      `SELECT id, seller_id, base_price_cents, inventory_count, track_inventory, status, kind,
+              shipping_cents, requires_shipping, is_digital
        FROM products WHERE id = ANY($1::uuid[])`,
       [ids]
     );
@@ -341,6 +354,7 @@ router.post(
     if (seller.rows[0].seller_status === "suspended") throw badRequest("This shop is paused", "SELLER_SUSPENDED");
 
     let subtotal = 0;
+    let shipping = 0;
     for (const item of items) {
       const p = products.find((x) => x.id === item.productId)!;
       if (p.status !== "approved") throw badRequest("Product unavailable");
@@ -348,6 +362,7 @@ router.post(
         throw badRequest("Insufficient inventory", "OUT_OF_STOCK");
       }
       subtotal += p.base_price_cents * item.quantity;
+      if (p.requires_shipping && !p.is_digital) shipping += (p.shipping_cents ?? 0) * item.quantity;
     }
 
     const platformFee = Math.round(subtotal * PLATFORM_FEE.shop);
@@ -356,11 +371,12 @@ router.post(
       const o = await c.query<{ id: string }>(
         `INSERT INTO orders
            (buyer_id, seller_id, status, subtotal_cents, platform_fee_cents, shipping_address,
-            source_video_id, source_channel_id)
-         VALUES ($1,$2,'pending',$3,$4,$5,$6,$7) RETURNING id`,
+            source_video_id, source_channel_id, shipping_cents)
+         VALUES ($1,$2,'pending',$3,$4,$5,$6,$7,$8) RETURNING id`,
         [
           req.user!.id, sellerId, subtotal, platformFee, shippingAddress ? JSON.stringify(shippingAddress) : null,
           isUuidish(sourceVideoId) ? sourceVideoId : null, isUuidish(sourceChannelId) ? sourceChannelId : null,
+          shipping,
         ]
       );
       for (const item of items) {
@@ -378,7 +394,8 @@ router.post(
     // (Redis reservation keys omitted for brevity; webhook is source of truth.)
 
     const pi = await stripe.paymentIntents.create({
-      amount: subtotal,
+      // Shipping goes to the seller with the rest; the network's fee is on the items only.
+      amount: subtotal + shipping,
       currency: "usd",
       application_fee_amount: platformFee,
       transfer_data: { destination: seller.rows[0].stripe_account_id },
@@ -389,7 +406,7 @@ router.post(
       orderId,
     ]);
 
-    ok(res, { clientSecret: pi.client_secret, orderId });
+    ok(res, { clientSecret: pi.client_secret, orderId, subtotalCents: subtotal, shippingCents: shipping });
   })
 );
 
@@ -453,7 +470,7 @@ router.get(
     params.push(p.limit, p.offset);
     const items = await query(
       `SELECT id, order_number, buyer_id, status, subtotal_cents, refunded_cents, tracking_number, shipping_carrier,
-              shipping_address, created_at,
+              shipping_address, shipping_cents, created_at,
               (SELECT u.display_name FROM users u WHERE u.id = orders.buyer_id) AS buyer_name,
               (SELECT string_agg(oi.quantity || ' × ' || p.title, ', ') FROM order_items oi JOIN products p ON p.id = oi.product_id
                 WHERE oi.order_id = orders.id) AS items_summary

@@ -27,6 +27,7 @@ export default function StudioShopPage() {
 
   const [title, setTitle] = useState("");
   const [price, setPrice] = useState("19.99");
+  const [shipping, setShipping] = useState("0");
   const [imageUrl, setImageUrl] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState("");
@@ -54,6 +55,7 @@ export default function StudioShopPage() {
         description: description || undefined,
         category: category || undefined,
         basePriceCents: Math.round(parseFloat(price) * 100),
+        shippingCents: Math.max(0, Math.round((parseFloat(shipping) || 0) * 100)),
         inventoryCount: parseInt(inventory, 10) || 0,
         isDigital,
         ...(isAffiliate ? { affiliateUrl: affiliateUrl.trim(), affiliateNetwork: affiliateNetwork.trim() || undefined } : {}),
@@ -105,6 +107,7 @@ export default function StudioShopPage() {
         <Input label="Title" value={title} onChange={(e) => setTitle(e.target.value)} required />
         <div className="grid grid-cols-2 gap-3">
           <Input label="Price (USD)" type="number" step="0.01" min="0.5" value={price} onChange={(e) => setPrice(e.target.value)} required />
+          <Input label="Shipping per item (USD, 0 for free)" type="number" step="0.01" min="0" value={shipping} onChange={(e) => setShipping(e.target.value)} />
           <Input label="Inventory" type="number" min="0" value={inventory} onChange={(e) => setInventory(e.target.value)} />
         </div>
         <Input label="Image URL(s) — comma separated" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://cdn.influencetvnetwork.com/..." required />

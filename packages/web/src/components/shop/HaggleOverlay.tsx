@@ -114,6 +114,11 @@ function isPaymentRequired(err: unknown): boolean {
   );
 }
 
+function isAddressRequired(err: unknown): boolean {
+  const e = err as { response?: { status?: number; data?: { data?: { requiresShippingAddress?: boolean } } } };
+  return e?.response?.status === 428 || e?.response?.data?.data?.requiresShippingAddress === true;
+}
+
 /* ------------------------------------------------------------------ */
 /* Component                                                           */
 /* ------------------------------------------------------------------ */
@@ -138,6 +143,7 @@ export function HaggleOverlay({ channelId }: { channelId: string }) {
   const [bidding, setBidding] = useState(false);
   const [settingMax, setSettingMax] = useState(false);
   const [needsCard, setNeedsCard] = useState(false);
+  const [needsAddress, setNeedsAddress] = useState(false);
 
   const fadeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -162,6 +168,7 @@ export function HaggleOverlay({ channelId }: { channelId: string }) {
     setNote(null);
     setMaxError(null);
     setNeedsCard(false);
+    setNeedsAddress(false);
     setAuction(next);
   }, []);
 
@@ -357,7 +364,8 @@ export function HaggleOverlay({ channelId }: { channelId: string }) {
         amountCents: nextBid,
       });
     } catch (err) {
-      if (isPaymentRequired(err)) setNeedsCard(true);
+      if (isAddressRequired(err)) setNeedsAddress(true);
+      else if (isPaymentRequired(err)) setNeedsCard(true);
       else flashNote("Bid failed — try again");
     } finally {
       setBidding(false);
@@ -381,7 +389,8 @@ export function HaggleOverlay({ channelId }: { channelId: string }) {
       setShowMax(false);
       flashNote(`Max bid set at ${formatPrice(maxAmountCents)}`);
     } catch (err) {
-      if (isPaymentRequired(err)) setNeedsCard(true);
+      if (isAddressRequired(err)) setNeedsAddress(true);
+      else if (isPaymentRequired(err)) setNeedsCard(true);
       else flashNote("Could not set max bid");
     } finally {
       setSettingMax(false);
@@ -478,6 +487,21 @@ export function HaggleOverlay({ channelId }: { channelId: string }) {
           {/* outbid / proxy note */}
           {note && (
             <p className="mt-2 text-[11px] font-semibold text-itv-live">{note}</p>
+          )}
+
+          {needsAddress && (
+            <div className="mt-2 flex items-center justify-between gap-3 rounded border border-itv-border bg-itv-surface2 px-3 py-2">
+              <p className="text-[11px] font-semibold text-itv-text">Add a shipping address to bid</p>
+              <Button
+                size="sm"
+                variant="subtle"
+                onClick={() =>
+                  router.push(`/account/payment?returnTo=${encodeURIComponent(window.location.pathname)}#shipping`)
+                }
+              >
+                Add address
+              </Button>
+            </div>
           )}
 
           {/* payment method required — let the user choose to leave */}
