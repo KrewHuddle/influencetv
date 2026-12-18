@@ -27,6 +27,7 @@ interface Data {
   people: Record<string, number>;
   transit: Record<string, number>;
   ads: { views: number; revenueCents: number };
+  errors?: Record<string, string>;
 }
 
 const money = (c: number) =>
@@ -144,6 +145,12 @@ export function AnalyticsDashboard() {
         <p className="text-sm text-itv-muted">{isLoading ? "Loading…" : "Couldn't load the numbers."}</p>
       ) : (
         <div className="space-y-8">
+          {d.errors && Object.keys(d.errors).length > 0 && (
+            <div className="border border-itv-live bg-itv-surface px-4 py-3 text-[12px]">
+              <p className="font-bold">Some numbers couldn&apos;t load: {Object.keys(d.errors).join(", ")}</p>
+              {Object.entries(d.errors).map(([k, v]) => <p key={k} className="text-itv-muted">{k}: {v}</p>)}
+            </div>
+          )}
           {/* Headline */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Tile label="Money kept" value={money(d.money.keptCents)} sub={`${num(d.money.payments)} payments · ${money(d.money.grossCents)} in`} />
