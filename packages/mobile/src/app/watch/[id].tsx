@@ -79,7 +79,7 @@ export default function Watch() {
           onProgress={onProgress}
           style={styles.player}
           render={({ startAt: at, onProgress: progress }) => (
-            <HlsPlayer key={`show:${at}`} url={video.hls_url!} title={video.title} image={video.thumbnail_url} startAt={at} onProgress={progress} onEnd={onEnd} style={styles.player} />
+            <HlsPlayer key={`show:${at}`} url={video.hls_url!} title={video.title} image={video.thumbnail_url} startAt={at} onProgress={progress} onEnd={onEnd} style={styles.player} watch={{ kind: "vod", videoId: video.id }} />
           )}
         />
       ) : (

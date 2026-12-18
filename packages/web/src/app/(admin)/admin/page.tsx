@@ -1,6 +1,7 @@
 "use client";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
+import { AnalyticsDashboard } from "@/components/admin/AnalyticsDashboard";
 
 interface Overview {
   live: { totalViewers: number; activeChannels: number; streamsIngesting: number };
@@ -44,7 +45,9 @@ export default function AdminOverview() {
 
   return (
     <div className="px-6 py-6">
-      <h1 className="mb-6 font-display text-2xl">Overview</h1>
+      <h1 className="mb-4 font-display text-2xl">Dashboard</h1>
+      <AnalyticsDashboard />
+      <h2 className="mb-4 mt-12 text-[18px] font-black">Right now</h2>
       {[row1, row2].map((row, i) => (
         <div key={i} className="mb-4 grid grid-cols-2 gap-4 md:grid-cols-4">
           {row.map((t) => (

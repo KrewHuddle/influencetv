@@ -1,4 +1,5 @@
 "use client";
+import { useWatchBeat, type WatchTarget } from "@/lib/watchBeat";
 import { useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
 import { Play, Pause, Volume2, VolumeX } from "lucide-react";
@@ -16,6 +17,8 @@ interface Props {
   onTimeUpdate?: (t: number) => void;
   /** When set, requests a VOD pre-roll ad and plays it before the content. */
   vodVideoId?: string;
+  /** What a live player is showing, for watch-time numbers. */
+  watch?: WatchTarget | null;
   /** Cover the parent box (absolute inset-0 + object-cover) instead of the
    * default self-sized 16:9 frame — for full-bleed hero placements. */
   fill?: boolean;
@@ -69,6 +72,7 @@ export function VideoPlayer({
   linear = false,
   onEnded,
   beaconUrl,
+  watch,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -95,6 +99,7 @@ export function VideoPlayer({
   const [contentSeek, setContentSeek] = useState<number | undefined>(undefined);
   const midrollsRef = useRef<Array<{ atSeconds: number; ads: VodAd[] }>>([]);
   const ad = adPhase ? pod[podIdx] ?? null : null;
+  useWatchBeat(watch ?? (vodVideoId ? { kind: "vod", videoId: vodVideoId } : null), videoRef, !ad);
 
   // Resolve the ads once on mount (only for VOD).
   useEffect(() => {

@@ -762,6 +762,7 @@ router.get(
             title: pos.kind === "break" ? `Up next: ${pos.next.title}` : pos.entry.title,
             nextTitle: pos.next.title,
             hlsUrl: pos.kind === "video" ? pos.entry.hlsUrl : null,
+            videoId: pos.kind === "video" ? pos.entry.videoId : null,
             youtubeVideoId: pos.kind === "video" ? pos.entry.youtubeVideoId : null,
             thumbnail: (pos.kind === "break" ? pos.next : pos.entry).thumbnail,
             isLive: false,
@@ -779,6 +780,7 @@ router.get(
     // right offset. Once its original file is processed, the channel airs the
     // file (YouTube stays for on-demand viewing).
     const { rows } = await query<{
+      video_id: string | null;
       title: string;
       hls_url: string | null;
       thumbnail_url: string | null;
@@ -788,7 +790,7 @@ router.get(
       is_live: boolean;
       video_offset_seconds: number;
     }>(
-      `SELECT s.title, v.hls_url, v.thumbnail_url, s.start_time, s.end_time, s.is_live, s.video_offset_seconds,
+      `SELECT s.video_id, s.title, v.hls_url, v.thumbnail_url, s.start_time, s.end_time, s.is_live, s.video_offset_seconds,
               CASE WHEN v.status = 'ready' AND v.s3_mezzanine_key IS NULL THEN v.youtube_video_id END AS youtube_video_id
        FROM schedule s LEFT JOIN videos v ON v.id = s.video_id
        WHERE s.channel_id = $1 AND s.start_time <= NOW() AND s.end_time > NOW()
@@ -810,6 +812,7 @@ router.get(
     }
     const now = Date.now();
     const item = {
+      videoId: row.video_id,
       title: row.title,
       hlsUrl: row.hls_url,
       thumbnail: row.thumbnail_url,

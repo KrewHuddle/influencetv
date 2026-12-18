@@ -4,6 +4,8 @@ import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 
 export interface NowPlaying {
+  /** The video on now (none during an ad break). */
+  videoId?: string | null;
   title: string;
   hlsUrl: string | null;
   thumbnail: string | null;

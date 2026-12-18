@@ -44,6 +44,7 @@ export interface VideoDetail extends VideoSummary {
 
 /** What a channel is airing now (GET /api/channels/:id/now-playing). */
 export interface NowPlaying {
+  videoId?: string | null;
   title: string;
   hlsUrl?: string | null;
   youtubeVideoId?: string | null;
