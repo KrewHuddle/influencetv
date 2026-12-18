@@ -12,6 +12,7 @@ import { COLORS } from "../lib/constants";
 import { isPaidPlan, type Channel, type NowPlaying } from "../lib/types";
 import { useFireTVSocket } from "../hooks/useFireTVSocket";
 import { useAuthStore } from "../store/authStore";
+import { useWatchBeat } from "../lib/watchBeat";
 
 type Props = StackScreenProps<RootStackParamList, "ChannelPlayer">;
 
@@ -25,6 +26,17 @@ interface PinnedProduct {
 }
 
 const NOW_PLAYING_POLL_MS = 30000;
+// Live selling (pinned products, auctions) changes fast, so check more often.
+const SHOPPING_POLL_MS = 10000;
+
+interface LiveAuction {
+  id: string;
+  title: string;
+  currentBid: number;
+  startingBid: number;
+  endsAt: string | null;
+  bidUrl: string;
+}
 
 export function ChannelPlayerScreen({ route, navigation }: Props) {
   const { channelId, slug } = route.params;
@@ -35,6 +47,8 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
   const [now, setNow] = useState<NowPlaying | null>(null);
   const [product, setProduct] = useState<PinnedProduct | null>(null);
   const [giving, setGiving] = useState(false);
+  const [auction, setAuction] = useState<LiveAuction | null>(null);
+  const markPlaying = useWatchBeat({ kind: "live", channelId });
   // Other on-air channels, for up/down channel surfing.
   const lineup = useRef<Channel[]>([]);
 
@@ -60,6 +74,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
     setNow(null);
     setProduct(null);
     setGiving(false);
+    setAuction(null);
     api
       .get<{ ready: boolean }>(`/api/giving/${encodeURIComponent(slug)}`)
       .then((g) => {
@@ -98,6 +113,12 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
     }, 1000);
     return () => clearInterval(t);
   }, [adBreak]);
+  // Auction countdown.
+  useEffect(() => {
+    if (!auction?.endsAt) return;
+    const t = setInterval(() => setClockNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [auction?.endsAt]);
   const adLabel = (() => {
     if (!adBreak) return null;
     const t = clockNow - 10_000;
@@ -116,17 +137,28 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
     let cancelled = false;
     const load = () =>
       api
-        .get<{ videoId: string | null; products: Array<{ product_id: string; title: string; base_price_cents: number }> }>(
-          `/api/channels/${channelId}/now-shopping`
-        )
+        .get<{
+          videoId: string | null;
+          products: Array<{ product_id: string; title: string; base_price_cents: number }>;
+          pinned?: PinnedProduct | null;
+          auction?: LiveAuction | null;
+        }>(`/api/channels/${channelId}/now-shopping`)
         .then((d) => {
           if (cancelled) return;
+          // A live host's pin wins over what's tagged on the video airing.
           const p = d.videoId ? d.products[0] : undefined;
-          setTagged(p ? { productId: p.product_id, title: p.title, price: p.base_price_cents, videoId: d.videoId! } : null);
+          setTagged(
+            d.pinned
+              ? { productId: d.pinned.productId, title: d.pinned.title, price: d.pinned.price, thumbnail: d.pinned.thumbnail }
+              : p
+                ? { productId: p.product_id, title: p.title, price: p.base_price_cents, videoId: d.videoId! }
+                : null
+          );
+          setAuction(d.auction ?? null);
         })
         .catch(() => undefined);
     void load();
-    const timer = setInterval(load, NOW_PLAYING_POLL_MS);
+    const timer = setInterval(load, SHOPPING_POLL_MS);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -216,7 +248,27 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
   if (channel?.requires_premium && !isPaidPlan(plan)) return <Paywall what="channel" />;
 
   const shown = product ?? tagged;
-  const pinned = shown ? (
+  const auctionLeft = auction?.endsAt ? Math.max(0, Math.ceil((Date.parse(auction.endsAt) - clockNow) / 1000)) : null;
+  const pinned = auction ? (
+        <View style={styles.product}>
+          <Text style={[styles.productLabel, styles.auctionLabel]}>LIVE AUCTION</Text>
+          <Text style={styles.productTitle} numberOfLines={2}>
+            {auction.title}
+          </Text>
+          <Text style={styles.productPrice}>
+            {auction.currentBid ? `Now $${(auction.currentBid / 100).toFixed(2)}` : `Starts at $${(auction.startingBid / 100).toFixed(2)}`}
+          </Text>
+          {auctionLeft != null ? (
+            <Text style={styles.productScan}>
+              {auctionLeft > 0 ? `${Math.floor(auctionLeft / 60)}:${String(auctionLeft % 60).padStart(2, "0")} left` : "Ending\u2026"}
+            </Text>
+          ) : null}
+          <View style={styles.productQr}>
+            <QRCode value={auction.bidUrl.replace("src=tv", "src=firetv")} size={120} backgroundColor="#fff" color="#000" />
+            <Text style={styles.productScan}>Scan to bid on your phone</Text>
+          </View>
+        </View>
+  ) : shown ? (
         <View style={styles.product}>
           <Text style={styles.productLabel}>{shown.videoId ? "SHOP THIS SHOW" : "FEATURED"}</Text>
           <Text style={styles.productTitle} numberOfLines={2}>
@@ -269,6 +321,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
           startAt={joined.current.at}
           hint={surfHint}
           onRemoteKey={surf}
+          onProgress={() => markPlaying()}
           onEnded={() => setTick((n) => n + 1)}
         />
         {pinned}
@@ -290,6 +343,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
           startAt={joined.current.at}
           hint={surfHint}
           onRemoteKey={surf}
+          onPlaybackTick={() => markPlaying()}
           onEnded={() => setTick((n) => n + 1)}
           header={header}
         />
@@ -321,6 +375,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
         subtitle={channel.name}
         hint={surfHint}
         onRemoteKey={surf}
+        onPlaybackTick={() => markPlaying()}
         header={header}
       />
 
@@ -383,4 +438,5 @@ const styles = StyleSheet.create({
   giveText: { maxWidth: 220, gap: 4 },
   productQr: { marginTop: 12, alignItems: "flex-start", gap: 6 },
   productScan: { color: COLORS.textSecondary, fontSize: 16 },
+  auctionLabel: { color: COLORS.accent },
 });

@@ -14,8 +14,11 @@ import { formatDuration } from "../lib/types";
 
 interface Props {
   hlsUrl: string;
-  /** `live`: always at the live edge, no pause/seek. `vod`: full transport controls. */
-  mode: "live" | "vod";
+  /**
+   * `live`: always at the live edge, no pause/seek. `vod`: full transport
+   * controls. `ad`: plays to the end with no pause/seek and no overlay.
+   */
+  mode: "live" | "vod" | "ad";
   title?: string;
   subtitle?: string;
   /** Rendered top-left in the overlay (channel number, etc.). */
@@ -33,6 +36,12 @@ interface Props {
    * (used by the channel screen for up/down channel surfing).
    */
   onRemoteKey?: (key: string) => boolean;
+  /** About once a second while the video is actually playing (all modes). */
+  onPlaybackTick?: (positionSeconds: number, durationSeconds: number) => void;
+  /** The first moment the video plays (used to count ad views). */
+  onStarted?: () => void;
+  /** Ad mode: the video can't play, so move on instead of retrying. */
+  onFatal?: () => void;
 }
 
 const SEEK_STEP = 10;
@@ -53,7 +62,11 @@ export function TVPlayer({
   onProgress,
   onEnded,
   onRemoteKey,
+  onPlaybackTick,
+  onStarted,
+  onFatal,
 }: Props) {
+  const started = useRef(false);
   const ref = useRef<VideoRef>(null);
   const [paused, setPaused] = useState(false);
   const [buffering, setBuffering] = useState(true);
@@ -87,6 +100,7 @@ export function TVPlayer({
     positionRef.current = 0;
     durationRef.current = 0;
     setAttempt(0);
+    started.current = false;
     showOverlay();
   }, [hlsUrl, showOverlay]);
 
@@ -125,6 +139,7 @@ export function TVPlayer({
         showOverlay();
         return;
       }
+      if (mode === "ad") return;
       if (mode === "vod") {
         if (key === "select" || key === "playPause") setPaused((p) => !p);
         else if (key === "play") setPaused(false);
@@ -154,6 +169,7 @@ export function TVPlayer({
   });
 
   const live = mode === "live";
+  const isAd = mode === "ad";
   const progress = duration > 0 ? Math.min(1, position / duration) : 0;
   const overlayVisible = overlay || paused;
 
@@ -185,6 +201,13 @@ export function TVPlayer({
           }}
           onBuffer={(e) => setBuffering(e.isBuffering)}
           onProgress={(e) => {
+            if (!paused) {
+              if (!started.current) {
+                started.current = true;
+                onStarted?.();
+              }
+              onPlaybackTick?.(e.currentTime, durationRef.current);
+            }
             if (live) return;
             positionRef.current = e.currentTime;
             setPosition(e.currentTime);
@@ -194,6 +217,10 @@ export function TVPlayer({
             if (!live) onEnded?.();
           }}
           onError={() => {
+            if (isAd && onFatal) {
+              onFatal();
+              return;
+            }
             if (attempt < MAX_RETRIES) {
               // 2s, 4s, 6s… then give up and let the viewer retry by hand.
               retryTimer.current = setTimeout(retry, 2000 * (attempt + 1));
@@ -220,7 +247,7 @@ export function TVPlayer({
         </View>
       )}
 
-      {overlayVisible && !failed && (
+      {overlayVisible && !failed && !isAd && (
         <>
           {header ? <View style={styles.header}>{header}</View> : null}
           <LinearGradient

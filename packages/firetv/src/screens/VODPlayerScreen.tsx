@@ -9,12 +9,26 @@ import { ShopPanel, ShopTag, type ShopItem } from "../components/ShopPanel";
 import { api } from "../lib/api";
 import { COLORS } from "../lib/constants";
 import { getResumePosition, saveRecent, saveResumePosition } from "../lib/progress";
+import { fireAdBeacon, useWatchBeat } from "../lib/watchBeat";
 import { episodeLabel, isPaidPlan, type VideoDetail } from "../lib/types";
 import { useAuthStore } from "../store/authStore";
 
 type Props = StackScreenProps<RootStackParamList, "VODPlayer">;
 
 const SAVE_EVERY_SECONDS = 10;
+
+interface VodAd {
+  hlsUrl: string | null;
+  durationSeconds?: number | null;
+  advertiserName?: string | null;
+  beaconUrl?: string | null;
+}
+interface AdBreak {
+  ads: VodAd[];
+  idx: number;
+  /** Where the show picks up after the break. */
+  resumeAt: number;
+}
 
 export function VODPlayerScreen({ route, navigation }: Props) {
   const { videoId, queue } = route.params;
@@ -25,6 +39,13 @@ export function VODPlayerScreen({ route, navigation }: Props) {
   const [shop, setShop] = useState<ShopItem[]>([]);
   const [shopOpen, setShopOpen] = useState(false);
   const latest = useRef({ position: 0, duration: 0, savedAt: 0 });
+  // Tubi-style ad breaks: a pod before the show and one at each natural pause.
+  const [adBreak, setAdBreak] = useState<AdBreak | null>(null);
+  const [adLeft, setAdLeft] = useState(0);
+  const midrolls = useRef<Array<{ atSeconds: number; ads: VodAd[] }>>([]);
+  // Bumped after each break so the show reloads at the right spot.
+  const [contentKey, setContentKey] = useState(0);
+  const markPlaying = useWatchBeat({ kind: "vod", videoId });
   // For the Continue Watching row.
   const meta = useRef<{ title: string; thumbnail_url?: string | null; subtitle?: string | null } | null>(null);
   const remember = useCallback(
@@ -44,8 +65,21 @@ export function VODPlayerScreen({ route, navigation }: Props) {
           `/api/videos/${videoId}/products`
         )
         .catch(() => null),
-    ]).then(([d, resume, p]) => {
+      api
+        .get<{ prerollPod?: VodAd[]; preroll?: VodAd | null; midrolls?: Array<{ atSeconds: number; ads: VodAd[] }> }>(
+          `/api/ads/vod?videoId=${encodeURIComponent(videoId)}&count=play`
+        )
+        .catch(() => null),
+    ]).then(([d, resume, p, ads]) => {
       if (cancelled) return;
+      // Ads run on our own uploaded videos (not YouTube titles).
+      if (d?.video?.hls_url && ads) {
+        const first = (ads.prerollPod?.length ? ads.prerollPod : ads.preroll ? [ads.preroll] : []).filter((a) => a.hlsUrl);
+        midrolls.current = (ads.midrolls ?? [])
+          .map((m) => ({ atSeconds: m.atSeconds, ads: m.ads.filter((a) => a.hlsUrl) }))
+          .filter((m) => m.ads.length && m.atSeconds > resume + 5);
+        if (first.length) setAdBreak({ ads: first, idx: 0, resumeAt: resume });
+      }
       setShop(
         (p?.products ?? []).map((x) => ({
           id: x.product_id,
@@ -65,6 +99,12 @@ export function VODPlayerScreen({ route, navigation }: Props) {
 
   const onProgress = useCallback(
     (position: number, duration: number) => {
+      // A mid-roll break is due: stop here and play it.
+      const due = midrolls.current.filter((m) => position >= m.atSeconds);
+      if (due.length) {
+        midrolls.current = midrolls.current.filter((m) => position < m.atSeconds);
+        setAdBreak({ ads: due[due.length - 1].ads, idx: 0, resumeAt: position });
+      }
       const l = latest.current;
       l.position = position;
       l.duration = duration;
@@ -97,6 +137,21 @@ export function VODPlayerScreen({ route, navigation }: Props) {
     if (queue?.length) navigation.replace("VODPlayer", { videoId: queue[0], queue: queue.slice(1) });
     else navigation.goBack();
   }, [navigation, videoId, queue]);
+
+  const breakRef = useRef<AdBreak | null>(null);
+  breakRef.current = adBreak;
+  const nextAd = useCallback(() => {
+    const b = breakRef.current;
+    if (!b) return;
+    setAdLeft(0);
+    if (b.idx + 1 < b.ads.length) {
+      setAdBreak({ ...b, idx: b.idx + 1 });
+      return;
+    }
+    setAdBreak(null);
+    setStartAt(b.resumeAt);
+    setContentKey((k) => k + 1);
+  }, []);
 
   if (!loaded) {
     return (
@@ -133,6 +188,29 @@ export function VODPlayerScreen({ route, navigation }: Props) {
     ? "\u25C0 \u25B6  Skip 10 seconds   \u00B7   Select  Play / Pause   \u00B7   Next episode plays after this"
     : "\u25C0 \u25B6  Skip 10 seconds   \u00B7   Select  Play / Pause";
 
+  const ad = adBreak ? adBreak.ads[adBreak.idx] : null;
+  if (adBreak && ad?.hlsUrl) {
+    const clock = `${Math.floor(adLeft / 60)}:${String(Math.floor(adLeft % 60)).padStart(2, "0")}`;
+    return (
+      <View style={styles.fill}>
+        <TVPlayer
+          key={`ad:${adBreak.resumeAt}:${adBreak.idx}`}
+          hlsUrl={ad.hlsUrl}
+          mode="ad"
+          onStarted={() => fireAdBeacon(ad.beaconUrl)}
+          onPlaybackTick={(pos, dur) => setAdLeft(Math.max(0, (dur || ad.durationSeconds || 0) - pos))}
+          onEnded={nextAd}
+          onFatal={nextAd}
+        />
+        <View style={styles.adCounter} pointerEvents="none">
+          <Text style={styles.adCounterText}>
+            {`Ad ${adBreak.idx + 1} of ${adBreak.ads.length}${adLeft > 0 ? ` \u00B7 ${clock}` : ""}`}
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
   if (video && !video.hls_url && video.youtube_video_id) {
     return (
       <View style={styles.fill}>
@@ -144,7 +222,10 @@ export function VODPlayerScreen({ route, navigation }: Props) {
           startAt={startAt}
           hint={hint}
           onRemoteKey={onRemoteKey}
-          onProgress={onProgress}
+          onProgress={(pos, dur) => {
+            markPlaying(pos, dur);
+            onProgress(pos, dur);
+          }}
           onEnded={onEnded}
         />
         {shopLayer}
@@ -164,8 +245,10 @@ export function VODPlayerScreen({ route, navigation }: Props) {
   return (
     <View style={styles.fill}>
       <TVPlayer
+        key={`content:${contentKey}`}
         hlsUrl={video.hls_url}
         mode="vod"
+        onPlaybackTick={markPlaying}
         title={video.title}
         subtitle={subtitle}
         startAt={startAt}
@@ -190,4 +273,6 @@ const styles = StyleSheet.create({
   },
   title: { color: COLORS.white, fontSize: 36, fontWeight: "800" },
   hint: { color: COLORS.textMuted, fontSize: 22 },
+  adCounter: { position: "absolute", top: 40, right: 48, backgroundColor: "rgba(0,0,0,0.8)", paddingHorizontal: 16, paddingVertical: 8 },
+  adCounterText: { color: "#fff", fontSize: 22, fontWeight: "700" },
 });
