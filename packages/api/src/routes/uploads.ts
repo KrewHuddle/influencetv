@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { Router, type Router as ExpressRouter } from "express";
+import { Router, type Router as ExpressRouter, type NextFunction, type Response } from "express";
 import multer from "multer";
 import multerS3 from "multer-s3";
 import { spacesClient, buckets } from "../config/storage";
@@ -65,7 +65,32 @@ async function assertCanReplace(videoId: string, userId: string, role: string): 
   if (v.has_file) throw badRequest("That video already has its original file", "HAS_FILE");
   if (role !== "super_admin" && v.creator_id !== userId && !v.member) throw forbidden("Not your channel's video");
 }
-const creatorRoles = requireRole("creator", "channel_manager", "super_admin");
+const staffRoles = requireRole("creator", "channel_manager", "super_admin");
+/**
+ * Creators upload shows; a self-serve advertiser (a viewer with an advertiser
+ * account) may upload their commercial too. Theirs stays private (held) and
+ * can't replace anything.
+ */
+const creatorRoles = (req: AuthedRequest, res: Response, next: NextFunction): void => {
+  staffRoles(req, res, async (err?: unknown) => {
+    if (!err) return next();
+    try {
+      const adv = req.user
+        ? await query("SELECT 1 FROM advertisers WHERE user_id = $1", [req.user.id])
+        : null;
+      if (!adv?.rowCount) return next(err);
+      if (req.body && typeof req.body === "object") {
+        delete (req.body as Record<string, unknown>).replaceVideoId;
+        (req.body as Record<string, unknown>).hold = "true";
+        (req.body as Record<string, unknown>).type = "clip";
+      }
+      (req as AuthedRequest & { advertiserUpload?: boolean }).advertiserUpload = true;
+      next();
+    } catch (e) {
+      next(e);
+    }
+  });
+};
 
 /**
  * A video file is now in the uploads bucket at `key`: either swap it in for a
@@ -146,7 +171,12 @@ router.post(
     const file = req.file as (Express.Multer.File & { key: string }) | undefined;
     if (!file) throw badRequest("No video file (mp4/mov/avi/mkv, up to 10 GB)");
 
-    const out = await registerUpload(file.key, file.originalname, (req.body ?? {}) as Record<string, string>, req.user!);
+    const fields = { ...((req.body ?? {}) as Record<string, string>) };
+    if ((req as AuthedRequest & { advertiserUpload?: boolean }).advertiserUpload) {
+      delete fields.replaceVideoId;
+      Object.assign(fields, { hold: "true", type: "clip" });
+    }
+    const out = await registerUpload(file.key, file.originalname, fields, req.user!);
     ok(res, out, 201);
   })
 );
@@ -226,7 +256,7 @@ const fileEpisodeBody = z.object({
 router.post(
   "/file-episode",
   authenticateOrKey,
-  creatorRoles,
+  staffRoles,
   validateBody(fileEpisodeBody),
   asyncHandler(async (req: AuthedRequest, res) => {
     const filed = await transaction((c) => fileEpisode(c, req.user!, req.body as z.infer<typeof fileEpisodeBody>));
@@ -238,7 +268,7 @@ router.post(
 router.get(
   "/presign",
   authenticate,
-  creatorRoles,
+  staffRoles,
   asyncHandler(async (req: AuthedRequest, res) => {
     const filename = (req.query.filename as string) ?? "video.mp4";
     const contentType = (req.query.contentType as string) ?? "video/mp4";
@@ -263,7 +293,7 @@ router.get(
 router.post(
   "/complete",
   authenticate,
-  creatorRoles,
+  staffRoles,
   asyncHandler(async (req: AuthedRequest, res) => {
     const { videoId, uploadId, parts } = req.body as {
       videoId: string;

@@ -130,6 +130,15 @@ export async function handleBillingCheckout(session: Stripe.Checkout.Session): P
     else await syncBrandedApps(sub);
     return true;
   }
+  if (kind === "ad_campaign_payment" && session.metadata?.paymentId) {
+    if (session.payment_status === "unpaid") return true;
+    const { completeCampaignPayment } = await import("../routes/advertisers");
+    await completeCampaignPayment(
+      session.metadata.paymentId,
+      (session.payment_intent as string | null) ?? null
+    );
+    return true;
+  }
   if (kind === "ad_order" && session.metadata?.orderId) {
     if (session.payment_status === "unpaid") return true; // e.g. a bank payment still clearing
     await fulfillAdOrder(

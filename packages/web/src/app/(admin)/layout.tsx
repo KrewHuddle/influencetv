@@ -58,6 +58,7 @@ const SECTIONS = [
       { href: "/admin/billing", label: "Billing" },
       { href: "/admin/whitelabel", label: "White-label" },
       { href: "/admin/ads", label: "Ad Sales" },
+      { href: "/admin/ad-review", label: "Ad Review" },
       { href: "/admin/payouts", label: "Channel Payouts" },
     ],
   },

@@ -24,7 +24,7 @@ export type AdContext = "linear" | "vod";
  */
 class AdDecisionEngine {
   /** Pick an ordered list of creatives to fill up to `targetSeconds`. */
-  async selectAdsForBreak(targetSeconds: number, channelId: string | null = null): Promise<AdSelection[]> {
+  async selectAdsForBreak(targetSeconds: number, channelId: string | null = null, videoId: string | null = null): Promise<AdSelection[]> {
     const { rows } = await query<{
       id: string;
       advertiser_name: string | null;
@@ -40,6 +40,9 @@ class AdDecisionEngine {
        FROM ad_campaigns c
        JOIN videos v ON v.id = c.video_id AND v.status = 'ready'
        WHERE c.is_active
+         AND c.review_status = 'approved'
+         -- Show campaigns air only next to that show's episodes.
+         AND (c.show_id IS NULL OR c.show_id = (SELECT show_id FROM videos WHERE id = $2))
          AND (c.start_date IS NULL OR c.start_date <= NOW())
          AND (c.end_date   IS NULL OR c.end_date   >= NOW())
          AND (c.impressions_target IS NULL OR c.impressions_served < c.impressions_target)
@@ -50,7 +53,7 @@ class AdDecisionEngine {
          AND (c.channel_id IS NULL OR NOT EXISTS (
                SELECT 1 FROM channels sc WHERE sc.id = c.channel_id AND sc.suspended_at IS NOT NULL))
        ORDER BY c.is_sponsor_spot DESC, c.impressions_served ASC, c.created_at ASC`,
-      [channelId]
+      [channelId, videoId]
     );
 
     const selections: AdSelection[] = [];
