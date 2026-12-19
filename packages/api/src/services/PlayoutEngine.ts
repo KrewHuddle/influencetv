@@ -14,6 +14,8 @@ import { liveFeedInStat } from "./liveFeed";
 const VOD_CACHE = "/tmp/apex-vod";
 const CACHE_LIMIT_BYTES = 20 * 1024 * 1024 * 1024; // 20GB
 const GAP_FILLER_THRESHOLD = 30; // seconds
+/** On channels running filler, a house promo between videos about this often. */
+const PROMO_EVERY_MS = 15 * 60_000;
 const NOWPLAYING_TTL = 300;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -51,6 +53,7 @@ interface PodEntry {
 /** Drives one channel's continuous playout to rtmp://localhost/vod/{slug}. */
 export class PlayoutEngine {
   private isRunning = false;
+  private lastPromoAt = Date.now();
   private currentProcess: ChildProcess | null = null;
   private cutPoll: NodeJS.Timeout | null = null;
   private currentItemId: string | null = null;
@@ -133,6 +136,18 @@ export class PlayoutEngine {
           // Channel Plus (and network channels) fill gaps with videos, so they
           // are on 24/7; Channel Pro holds the "be right back" card instead.
           if (untilNext > GAP_FILLER_THRESHOLD && (await fillsGaps(this.channelId).catch(() => true))) {
+            // Channels that run on filler (little or no schedule) get a house
+            // promo between videos about every 15 minutes, like a break.
+            if (Date.now() - this.lastPromoAt > PROMO_EVERY_MS) {
+              this.lastPromoAt = Date.now();
+              const [promo] = await this.pickPromos(120, true);
+              const src = promo ? this.sourceFor(promo) : null;
+              if (promo?.video_id && src && untilNext > (promo.duration_seconds ?? 30) + 5) {
+                const p = await this.downloadVOD(promo.video_id, src.key, src.bucket);
+                await this.streamFile(p, 0, Date.now() + ((promo.duration_seconds ?? 30) + 2) * 1000, promo.id);
+                continue;
+              }
+            }
             // If something gets scheduled for right now while it plays, cut to it.
             if (await this.playFiller(nextStartMs ?? Infinity, async () => Boolean(await this.currentScheduleItem()))) {
               continue;
@@ -504,7 +519,7 @@ export class PlayoutEngine {
 
   /** House promos (videos tagged "promo", two minutes or shorter) to fill
    *  what is left of an ad break, in random order. */
-  private async pickPromos(seconds: number): Promise<ScheduleItem[]> {
+  private async pickPromos(seconds: number, single = false): Promise<ScheduleItem[]> {
     if (seconds < 5) return [];
     const { rows } = await query<ScheduleItem>(
       `SELECT v.id AS video_id, v.title, v.s3_original_key, v.s3_mezzanine_key,
@@ -526,7 +541,7 @@ export class PlayoutEngine {
         out.push(v);
         left -= d;
       }
-      if (left < 5) break;
+      if (left < 5 || single) break;
     }
     return out;
   }
