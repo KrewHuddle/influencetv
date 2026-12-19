@@ -15,9 +15,10 @@ export interface CartItem {
 // Fire-and-forget server mirror. Requests without a valid token 401 and are
 // ignored, so guest carts stay purely local until sign-in.
 const mirror = {
-  add: (productId: string, quantity: number) => void api.post("/api/cart/items", { productId, quantity }).catch(() => {}),
-  remove: (productId: string) => void api.delete(`/api/cart/items/${productId}`).catch(() => {}),
-  setQty: (productId: string, quantity: number) => void api.patch(`/api/cart/items/${productId}`, { quantity }).catch(() => {}),
+  add: (productId: string, quantity: number, variantId?: string) =>
+    void api.post("/api/cart/items", { productId, quantity, ...(variantId ? { variantId } : {}) }).catch(() => {}),
+  remove: (key: string) => void api.delete(`/api/cart/items/${encodeURIComponent(key)}`).catch(() => {}),
+  setQty: (key: string, quantity: number) => void api.patch(`/api/cart/items/${encodeURIComponent(key)}`, { quantity }).catch(() => {}),
   clear: () => void api.delete("/api/cart").catch(() => {}),
 };
 
@@ -25,44 +26,42 @@ interface CartState {
   items: CartItem[];
   isOpen: boolean;
   add: (item: CartItem) => void;
-  remove: (productId: string) => void;
-  setQuantity: (productId: string, quantity: number) => void;
+  remove: (key: string) => void;
+  setQuantity: (key: string, quantity: number) => void;
   clear: () => void;
   toggle: (open?: boolean) => void;
   subtotalCents: () => number;
   hydrate: () => void;
 }
 
+/** A cart line: the product, or the product in one size or color. Pass it to remove and setQuantity. */
+export const lineKey = (i: Pick<CartItem, "productId" | "variantId">): string => (i.variantId ? `${i.productId}:${i.variantId}` : i.productId);
+
 export const useCartStore = create<CartState>((set, get) => ({
   items: [],
   isOpen: false,
   add: (item) => {
-    mirror.add(item.productId, item.quantity);
+    mirror.add(item.productId, item.quantity, item.variantId);
+    const k = lineKey(item);
     set((s) => {
-      const existing = s.items.find((i) => i.productId === item.productId);
+      const existing = s.items.find((i) => lineKey(i) === k);
       if (existing) {
         return {
-          items: s.items.map((i) =>
-            i.productId === item.productId
-              ? { ...i, quantity: i.quantity + item.quantity }
-              : i
-          ),
+          items: s.items.map((i) => (lineKey(i) === k ? { ...i, quantity: i.quantity + item.quantity } : i)),
           isOpen: true,
         };
       }
       return { items: [...s.items, item], isOpen: true };
     });
   },
-  remove: (productId) => {
-    mirror.remove(productId);
-    set((s) => ({ items: s.items.filter((i) => i.productId !== productId) }));
+  remove: (key) => {
+    mirror.remove(key);
+    set((s) => ({ items: s.items.filter((i) => lineKey(i) !== key) }));
   },
-  setQuantity: (productId, quantity) => {
-    mirror.setQty(productId, Math.max(1, quantity));
+  setQuantity: (key, quantity) => {
+    mirror.setQty(key, Math.max(1, quantity));
     set((s) => ({
-      items: s.items.map((i) =>
-        i.productId === productId ? { ...i, quantity: Math.max(1, quantity) } : i
-      ),
+      items: s.items.map((i) => (lineKey(i) === key ? { ...i, quantity: Math.max(1, quantity) } : i)),
     }));
   },
   clear: () => {

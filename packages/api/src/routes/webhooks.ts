@@ -17,6 +17,8 @@ import { clearUserCache } from "../middleware/auth";
 import { sendEmail, welcomeEmail } from "../config/email";
 import { estimateStripeFee, PLATFORM_FEE } from "../config/stripe";
 import { referralCut } from "../services/bookFees";
+import { connectionFor, forwardOrder, reconcileOrder, syncOneProduct, printify, validSignature } from "../services/printify";
+import { logger } from "../config/logger";
 import { completeDonation } from "../services/giving";
 import { getIo, rooms } from "../sockets";
 import { markAdInvoice } from "../services/adBilling";
@@ -351,6 +353,8 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
           getIo().to(rooms.user(seller.rows[0].seller_id)).emit("new-order", { orderId });
         } catch { /* socket optional */ }
       }
+      // Print-on-demand items go to Printify now (the sweep retries if this fails).
+      void forwardOrder(orderId).catch(() => undefined);
       break;
     }
 
@@ -417,6 +421,57 @@ router.post(
       return;
     }
     res.json({ received: true });
+  }
+);
+
+// Printify: order status and tracking, and products published or changed.
+// Signed with the secret we set for this seller's connection.
+router.post(
+  "/printify/:connectionId",
+  express.raw({ type: "*/*", limit: "2mb" }),
+  async (req, res) => {
+    const id = req.params.connectionId;
+    if (!/^[0-9a-f-]{36}$/i.test(id)) {
+      res.status(404).end();
+      return;
+    }
+    const c = await connectionFor({ id }).catch(() => null);
+    const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from("");
+    if (!c?.webhook_secret || !validSignature(raw, req.header("x-pfy-signature"), c.webhook_secret)) {
+      res.status(401).send("bad signature");
+      return;
+    }
+    let ev: { id?: string; type?: string; resource?: { id?: string; type?: string } };
+    try {
+      ev = JSON.parse(raw.toString("utf8"));
+    } catch {
+      res.status(400).end();
+      return;
+    }
+    // Answer fast; do the work after.
+    res.json({ received: true });
+    const rid = String(ev.resource?.id ?? "");
+    if (!rid || (ev.id && !(await redisClient.set(`printify:evt:${ev.id}`, "1", "EX", 86400, "NX").catch(() => "OK")))) return;
+    try {
+      if (ev.type?.startsWith("order:")) {
+        await reconcileOrder(c, rid);
+      } else if (ev.type === "product:publish:started" || ev.type === "product:updated") {
+        const seller = await query<{ role: string }>("SELECT role FROM users WHERE id = $1", [c.seller_id]);
+        const pid = await syncOneProduct(c, rid, seller.rows[0]?.role === "super_admin");
+        if (ev.type === "product:publish:started") {
+          // Printify waits to hear the product is live on our side.
+          const path = pid ? "publishing_succeeded" : "publishing_failed";
+          const body = pid
+            ? { external: { id: pid, handle: `${env.FRONTEND_URL}/shop/product/${pid}` } }
+            : { reason: "No enabled variants, or the product is hidden" };
+          await printify(c.token, "POST", `/shops/${c.shop_id}/products/${rid}/${path}.json`, body).catch(() => undefined);
+        }
+      } else if (ev.type === "product:deleted") {
+        await query("UPDATE products SET status = 'archived', updated_at = NOW() WHERE pod_connection_id = $1 AND pod_product_id = $2", [c.id, rid]);
+      }
+    } catch (err) {
+      logger.warn({ err: (err as Error).message, type: ev.type }, "printify webhook handling failed");
+    }
   }
 );
 

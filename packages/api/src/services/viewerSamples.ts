@@ -9,6 +9,7 @@ import { logger } from "../config/logger";
 import { syncMoneyIfDue } from "./moneySync";
 import { sellerPayoutSweep } from "./sellerPayouts";
 import { runEventReminders } from "./haggleEvents";
+import { printifySweep } from "./printify";
 import { haggleTvSweep } from "./haggleTv";
 import { settleProductCards } from "./productCards";
 
@@ -34,6 +35,7 @@ export function startAnalyticsJobs(): void {
     sampleViewers().catch((err) => logger.warn({ err }, "viewer sample failed"));
     syncMoneyIfDue().catch(() => undefined);
     sellerPayoutSweep().catch((err) => logger.warn({ err }, "seller payout sweep failed"));
+    printifySweep().catch((err) => logger.warn({ err }, "printify sweep failed"));
     settleProductCards().catch((err) => logger.warn({ err }, "product card settlement failed"));
   };
   setTimeout(tick, 30_000);

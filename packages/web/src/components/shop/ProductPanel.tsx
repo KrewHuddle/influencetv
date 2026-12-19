@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { PriceTag } from "@/components/ui/PriceTag";
 import { MakeOffer } from "@/components/shop/MakeOffer";
+import { VariantPicker, cartItemFor, type ProductVariant } from "@/components/shop/VariantPicker";
 
 interface Product {
   id: string;
@@ -37,11 +38,17 @@ export function ProductPanel() {
   const toggleCart = useCartStore((s) => s.toggle);
   const inCart = useCartStore((s) => s.items.reduce((n, i) => n + i.quantity, 0));
   const { toast } = useToast();
-  const { data, error } = useSWR<{ product: Product }>(productId ? `/api/shop/products/${productId}` : null, swrFetcher, {
+  const { data, error } = useSWR<{ product: Product; variants?: ProductVariant[] }>(productId ? `/api/shop/products/${productId}` : null, swrFetcher, {
     shouldRetryOnError: false,
   });
   const [img, setImg] = useState(0);
-  useEffect(() => setImg(0), [productId]);
+  const [variantId, setVariantId] = useState<string | null>(null);
+  useEffect(() => {
+    setImg(0);
+    setVariantId(null);
+  }, [productId]);
+  const variants = data?.variants ?? [];
+  const needsPick = variants.length > 1 && !variantId;
   useEffect(() => {
     if (!productId) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
@@ -120,14 +127,16 @@ export function ProductPanel() {
             </>
           ) : (
             <>
+              <VariantPicker variants={variants} value={variantId} onChange={setVariantId} basePriceCents={p.base_price_cents} />
               <Button
                 className="w-full"
+                disabled={needsPick}
                 onClick={() => {
-                  add({ productId: p.id, title: p.title, priceCents: p.base_price_cents, quantity: 1, thumbnail: p.thumbnail_url });
+                  add(cartItemFor(p, variants, variantId ?? (variants.length === 1 ? variants[0].id : null)));
                   toast({ title: "Added to cart", description: "Keep watching. Check out whenever you're ready." });
                 }}
               >
-                Add to cart
+                {needsPick ? "Pick a size" : "Add to cart"}
               </Button>
               {inCart > 0 && (
                 <button onClick={() => toggleCart(true)} className="mt-2 w-full text-center text-[13px] font-bold text-itv-accent hover:underline">

@@ -75,6 +75,8 @@ const envSchema = z.object({
     .string()
     .default("http://localhost:3000/api/auth/google/callback"),
   FRONTEND_URL: z.string().default("http://localhost:3001"),
+  // Where outside services (Printify webhooks) reach this API.
+  PUBLIC_API_URL: z.string().default("https://app.influencetvnetwork.com"),
 
   // SMTP email (Resend / SendGrid — replaces AWS SES).
   SMTP_HOST: z.string().optional(),
