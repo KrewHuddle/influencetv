@@ -7,6 +7,7 @@ import { apiPost, swrFetcher } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useSocket } from "@/hooks/useSocket";
 import { useToast } from "@/components/ui/Toast";
+import { ShowShippingPicker } from "@/components/shop/ShowShippingPicker";
 import {
   Badge,
   Button,
@@ -627,6 +628,7 @@ export default function LiveShopControlPage() {
           {
             productId: selected.id,
             channelId,
+            liveShopId: liveShopId ?? undefined,
             startingBidCents: payload.startingBidCents,
             reservePriceCents: payload.reservePriceCents,
             durationSeconds: payload.durationSeconds,
@@ -660,7 +662,7 @@ export default function LiveShopControlPage() {
         setLaunching(false);
       }
     },
-    [selected, channelId, toast]
+    [selected, channelId, liveShopId, toast]
   );
 
   const extend = useCallback(async () => {
@@ -832,6 +834,7 @@ export default function LiveShopControlPage() {
           {liveShopOn ? "End Live Shop" : "Start Live Shop"}
         </Button>
       </div>
+      <ShowShippingPicker />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
         {/* LEFT — active panel */}

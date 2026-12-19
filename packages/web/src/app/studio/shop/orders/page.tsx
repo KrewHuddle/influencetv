@@ -19,6 +19,7 @@ interface Order {
   buyer_name: string | null;
   items_summary: string | null;
   created_at: string;
+  shipment_group?: string | null;
 }
 
 const CARRIERS = ["USPS", "UPS", "FedEx", "DHL", "Other"];
@@ -34,6 +35,13 @@ export default function SellerOrdersPage() {
   const [tracking, setTracking] = useState<Record<string, string>>({});
   const [carrier, setCarrier] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  // Combined shipping: unshipped orders one buyer got in one show share a box.
+  const boxes = new Map<string, Order[]>();
+  for (const o of data?.items ?? []) {
+    if (o.shipment_group && (o.status === "paid" || o.status === "processing")) {
+      boxes.set(o.shipment_group, [...(boxes.get(o.shipment_group) ?? []), o]);
+    }
+  }
 
   const run = async (id: string, path: string, body: unknown, done: string) => {
     setBusy(id);
@@ -69,6 +77,8 @@ export default function SellerOrdersPage() {
         {(data?.items ?? []).map((o) => {
           const left = o.subtotal_cents - (o.refunded_cents ?? 0);
           const addr = o.shipping_address;
+          const box = o.shipment_group ? boxes.get(o.shipment_group) ?? [] : [];
+          const together = box.length > 1 ? box.filter((x) => x.id !== o.id) : [];
           return (
             <div key={o.id} className="rounded-lg border border-itv-border bg-itv-surface p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -83,6 +93,11 @@ export default function SellerOrdersPage() {
                     {new Date(o.created_at).toLocaleDateString()}
                   </p>
                   {o.items_summary && <p className="mt-1 text-xs">{o.items_summary}</p>}
+                  {together.length > 0 && (
+                    <p className="mt-1 text-xs font-medium text-itv-cyan">
+                      📦 Ship in one box with {together.map((x) => x.order_number).join(", ")} (combined shipping)
+                    </p>
+                  )}
                   {addr?.line1 && (
                     <p className="mt-1 text-xs text-itv-faint">
                       Ship to: {[addr.name, addr.line1, addr.line2, addr.city, addr.state, addr.postalCode ?? addr.zip].filter(Boolean).join(", ")}
@@ -120,7 +135,7 @@ export default function SellerOrdersPage() {
                       run(o.id, "fulfill", { trackingNumber: tracking[o.id], carrier: carrier[o.id] ?? "USPS" }, "Marked shipped; buyer emailed")
                     }
                   >
-                    Mark Shipped
+                    {together.length > 0 ? `Mark box shipped (${together.length + 1} orders)` : "Mark Shipped"}
                   </Button>
                 </div>
               )}

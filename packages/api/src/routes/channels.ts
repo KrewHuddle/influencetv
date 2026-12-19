@@ -38,9 +38,36 @@ router.get(
       ok(res, { auction: null });
       return;
     }
-    const { rows } = await query("SELECT * FROM haggle_auctions WHERE id=$1", [auctionId]);
+    const { rows } = await query<Record<string, unknown> & { id: string; title: string; product_id: string; starting_bid_cents: number; bid_increment_cents: number }>(
+      "SELECT * FROM haggle_auctions WHERE id=$1",
+      [auctionId]
+    );
     const live = await redisClient.hgetall(`haggle:auction:${auctionId}`);
-    ok(res, { auction: rows[0] ?? null, live: Object.keys(live).length ? live : null });
+    const a = rows[0];
+    let image: string | null = null;
+    if (a) {
+      const p = await query<{ thumbnail_url: string | null }>("SELECT thumbnail_url FROM products WHERE id=$1", [a.product_id]);
+      image = p.rows[0]?.thumbnail_url ?? null;
+    }
+    const winnerId = live.currentWinner || null;
+    const winnerName = winnerId
+      ? (await query<{ n: string | null }>("SELECT COALESCE(display_name, username) AS n FROM users WHERE id=$1", [winnerId])).rows[0]?.n ?? null
+      : null;
+    // Same names the live bid panel gets from the socket, plus the raw row.
+    ok(res, {
+      auction: a ? { ...a, startingBid: a.starting_bid_cents, increment: a.bid_increment_cents, image } : null,
+      live: Object.keys(live).length
+        ? {
+            ...live,
+            currentBid: Number(live.currentBid) || null,
+            endsAt: Number(live.endsAt) || null,
+            bidCount: Number(live.bidCount) || 0,
+            currentWinner: winnerName,
+            currentWinnerId: winnerId,
+            shippingNote: live.shippingNote || null,
+          }
+        : null,
+    });
   })
 );
 

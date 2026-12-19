@@ -11,6 +11,7 @@ import { sendEmail } from "../config/email";
 import { env } from "../config/env";
 import QRCode from "qrcode";
 import { isRemoteImageNSFW } from "../services/moderation";
+import { isLiveSelling, quoteShowShipping, SHOW_SHIPPING_MODES, type ShowShippingMode } from "../services/showShipping";
 import type { AuthedRequest } from "../types";
 
 /** Flat shipping per item, in cents: whole, 0 to $500, or null when not given. */
@@ -367,16 +368,36 @@ router.post(
 
     const platformFee = Math.round(subtotal * PLATFORM_FEE.shop);
 
+    // Bought during a live show: it ships with the buyer's other show buys from
+    // this seller, so shipping is paid once (or capped, or free, as the seller set).
+    let shipmentGroup: string | null = null;
+    const showChannel = isUuidish(sourceChannelId) ? sourceChannelId! : null;
+    if (shipping > 0 && (await isLiveSelling(showChannel, sellerId).catch(() => false))) {
+      const top = Math.max(
+        0,
+        ...items.map((i) => {
+          const p = products.find((x) => x.id === i.productId)!;
+          return p.requires_shipping && !p.is_digital ? p.shipping_cents ?? 0 : 0;
+        })
+      );
+      const q = await quoteShowShipping({ sellerId, buyerId: req.user!.id, channelId: showChannel, itemShipCents: top }).catch(() => null);
+      if (q) {
+        shipping = q.shipCents;
+        shipmentGroup = q.group;
+      }
+    }
+
     const orderId = await transaction(async (c) => {
       const o = await c.query<{ id: string }>(
         `INSERT INTO orders
            (buyer_id, seller_id, status, subtotal_cents, platform_fee_cents, shipping_address,
-            source_video_id, source_channel_id, shipping_cents)
-         VALUES ($1,$2,'pending',$3,$4,$5,$6,$7,$8) RETURNING id`,
+            source_video_id, source_channel_id, shipping_cents, shipment_group)
+         VALUES ($1,$2,'pending',$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
         [
           req.user!.id, sellerId, subtotal, platformFee, shippingAddress ? JSON.stringify(shippingAddress) : null,
           isUuidish(sourceVideoId) ? sourceVideoId : null, isUuidish(sourceChannelId) ? sourceChannelId : null,
           shipping,
+          shipmentGroup,
         ]
       );
       for (const item of items) {
@@ -432,10 +453,14 @@ router.post(
     }
     if (!["paid", "processing", "shipped"].includes(order.status)) throw badRequest(`Can't ship a ${order.status} order`);
 
+    // Orders in one box (combined shipping) ship together with one tracking number.
     await query(
       `UPDATE orders SET status='shipped', tracking_number=$1, shipping_carrier=$2,
-         shipped_at=NOW(), updated_at=NOW() WHERE id=$3`,
-      [trackingNumber, carrier, req.params.orderId]
+         shipped_at=NOW(), updated_at=NOW()
+        WHERE id=$3
+           OR (shipment_group IS NOT NULL AND status IN ('paid','processing') AND seller_id=$4 AND buyer_id=$5
+               AND shipment_group = (SELECT shipment_group FROM orders WHERE id=$3))`,
+      [trackingNumber, carrier, req.params.orderId, order.seller_id, order.buyer_id]
     );
     const buyer = await query<{ email: string }>(
       "SELECT email FROM users WHERE id=$1",
@@ -470,7 +495,7 @@ router.get(
     params.push(p.limit, p.offset);
     const items = await query(
       `SELECT id, order_number, buyer_id, status, subtotal_cents, refunded_cents, tracking_number, shipping_carrier,
-              shipping_address, shipping_cents, created_at,
+              shipping_address, shipping_cents, created_at, shipment_group,
               (SELECT u.display_name FROM users u WHERE u.id = orders.buyer_id) AS buyer_name,
               (SELECT string_agg(oi.quantity || ' × ' || p.title, ', ') FROM order_items oi JOIN products p ON p.id = oi.product_id
                 WHERE oi.order_id = orders.id) AS items_summary
@@ -487,6 +512,29 @@ router.get(
 );
 
 // ─────────────────────── Haggle TV additions ───────────────────────
+
+// GET/PUT /api/shop/show-shipping — the seller's default shipping for live shows:
+// bundle (pay once per box), capped (at most $X per show), or free.
+router.get(
+  "/show-shipping",
+  authenticate,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const { rows } = await query<{ mode: string; cap: number | null }>(
+      "SELECT show_shipping_mode AS mode, show_shipping_cap_cents AS cap FROM users WHERE id=$1",
+      [req.user!.id]
+    );
+    ok(res, { mode: rows[0]?.mode ?? "bundle", capCents: rows[0]?.cap ?? null });
+  })
+);
+router.put(
+  "/show-shipping",
+  authenticate,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const { mode, capCents } = parseShowShipping(req.body);
+    await query("UPDATE users SET show_shipping_mode=$2, show_shipping_cap_cents=$3 WHERE id=$1", [req.user!.id, mode, capCents]);
+    ok(res, { mode, capCents });
+  })
+);
 
 function escapeHtml(v: string): string {
   return String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -662,3 +710,15 @@ router.post(
 );
 
 export default router;
+
+export function parseShowShipping(body: unknown): { mode: ShowShippingMode; capCents: number | null } {
+  const b = (body ?? {}) as { mode?: unknown; capCents?: unknown };
+  const mode = String(b.mode ?? "bundle") as ShowShippingMode;
+  if (!SHOW_SHIPPING_MODES.includes(mode)) throw badRequest("Shipping must be bundle, capped or free");
+  let capCents: number | null = null;
+  if (mode === "capped") {
+    capCents = Math.round(Number(b.capCents));
+    if (!Number.isFinite(capCents) || capCents < 0 || capCents > 50000) throw badRequest("Shipping cap must be $0 to $500");
+  }
+  return { mode, capCents };
+}
