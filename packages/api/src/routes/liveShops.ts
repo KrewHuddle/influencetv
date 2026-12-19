@@ -8,6 +8,7 @@ import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
 import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
 import { getIo, rooms } from "../sockets";
+import { parseShowShipping } from "./shop";
 import type { AuthedRequest } from "../types";
 
 const router: ExpressRouter = Router();
@@ -29,14 +30,16 @@ router.post(
   authenticate,
   hostRoles,
   asyncHandler(async (req: AuthedRequest, res) => {
-    const { channelId, title, startsAt } = req.body as {
-      channelId?: string; title: string; startsAt?: string;
+    const { channelId, title, startsAt, shippingMode } = req.body as {
+      channelId?: string; title: string; startsAt?: string; shippingMode?: string; shippingCapCents?: number;
     };
     if (!title) throw badRequest("title required");
+    // Shipping for this show; left out, the seller's default applies.
+    const ship = shippingMode ? parseShowShipping({ mode: shippingMode, capCents: req.body.shippingCapCents }) : null;
     const { rows } = await query<{ id: string }>(
-      `INSERT INTO live_shops (channel_id, host_id, title, starts_at)
-       VALUES ($1,$2,$3,$4) RETURNING id`,
-      [channelId ?? null, req.user!.id, title, startsAt ?? null]
+      `INSERT INTO live_shops (channel_id, host_id, title, starts_at, shipping_mode, shipping_cap_cents)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [channelId ?? null, req.user!.id, title, startsAt ?? null, ship?.mode ?? null, ship?.capCents ?? null]
     );
     ok(res, { liveShopId: rows[0].id }, 201);
   })

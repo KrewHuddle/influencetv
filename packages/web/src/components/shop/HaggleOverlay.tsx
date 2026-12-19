@@ -27,6 +27,8 @@ interface AuctionState {
   endsAt: number | null; // ms epoch
   bidCount: number;
   extended: boolean;
+  /** What the winner pays for shipping (combined across the show). */
+  shippingNote?: string | null;
 }
 
 interface EndState {
@@ -48,6 +50,7 @@ interface StartedPayload {
   endsAt: number;
   increment: number;
   duration: number;
+  shippingNote?: string | null;
 }
 interface BidPayload {
   auctionId: string;
@@ -96,6 +99,7 @@ interface ActiveResponse {
     currentWinnerId?: string;
     endsAt?: number;
     bidCount?: number;
+    shippingNote?: string | null;
   } | null;
 }
 
@@ -202,6 +206,7 @@ export function HaggleOverlay({ channelId }: { channelId: string }) {
           endsAt: l.endsAt ?? null,
           bidCount: l.bidCount ?? 0,
           extended: false,
+          shippingNote: l.shippingNote ?? null,
         });
       })
       .catch(() => {
@@ -230,6 +235,7 @@ export function HaggleOverlay({ channelId }: { channelId: string }) {
         endsAt: p.endsAt,
         bidCount: 0,
         extended: false,
+        shippingNote: p.shippingNote ?? null,
       });
 
     const onBid = (p: BidPayload) =>
@@ -456,6 +462,9 @@ export function HaggleOverlay({ channelId }: { channelId: string }) {
               <p className="line-clamp-1 text-[12px] font-semibold text-itv-text">
                 {auction.title}
               </p>
+              {auction.shippingNote && (
+                <p className="line-clamp-1 text-[10px] text-itv-muted">{auction.shippingNote}</p>
+              )}
             </div>
             <div className="shrink-0 text-right">
               <span

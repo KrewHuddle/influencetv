@@ -26,6 +26,7 @@ import {
 import { presignDownload } from "../utils/s3";
 import { sendEmail } from "../config/email";
 import { logger } from "../config/logger";
+import { quoteShowShipping, shippingNote } from "./showShipping";
 
 export const HAGGLE_EVENTS_CHANNEL = "haggle:events";
 
@@ -297,6 +298,7 @@ export async function startAuction(auctionId: string): Promise<{ endsAt: number 
     extendThreshold: a.extend_threshold_seconds ?? 10,
     extensionCount: a.extension_count ?? 0,
     maxExtensions: a.max_extensions ?? 5,
+    shippingNote: (await shippingNote(a.product_id, a.seller_id, a.channel_id, a.live_shop_id).catch(() => null)) ?? "",
   });
   if (a.channel_id) await redisClient.set(kActive(a.channel_id), auctionId);
 
@@ -316,6 +318,7 @@ export async function startAuction(auctionId: string): Promise<{ endsAt: number 
       endsAt,
       increment: a.bid_increment_cents,
       duration: a.duration_seconds,
+      shippingNote: (await redisClient.hget(kAuction(auctionId), "shippingNote")) || null,
     });
   }
   return { endsAt };
@@ -374,10 +377,24 @@ export async function settleAuction(auctionId: string): Promise<void> {
   const seller = sellerRes.rows[0];
   const product = prodRes.rows[0];
   const feeCents = Math.floor(currentBid * 0.12);
-  // The winner pays the bid plus the item's shipping; the 12% is on the bid only.
-  const shipCents = product && !product.is_digital ? product.shipping_cents ?? 0 : 0;
+  // The winner pays the bid plus shipping; the 12% is on the bid only.
+  // Everything a buyer wins from this seller in one show ships in one box,
+  // so shipping is paid once (or capped, or free, as the seller set).
+  let shipCents = 0;
+  let shipmentGroup: string | null = null;
+  if (product && !product.is_digital) {
+    const q = await quoteShowShipping({
+      sellerId: auction.seller_id,
+      buyerId: winnerId,
+      channelId: auction.channel_id,
+      liveShopId: auction.live_shop_id,
+      itemShipCents: product.shipping_cents ?? 0,
+    }).catch(() => null);
+    shipCents = q ? q.shipCents : product.shipping_cents ?? 0;
+    shipmentGroup = q?.group ?? null;
+  }
   const chargeCents = currentBid + shipCents;
-  await query("UPDATE haggle_auctions SET shipping_cents=$2 WHERE id=$1", [auctionId, shipCents]);
+  await query("UPDATE haggle_auctions SET shipping_cents=$2, shipment_group=$3 WHERE id=$1", [auctionId, shipCents, shipmentGroup]);
 
   let paymentOk = false;
   let paymentIntentId: string | null = null;
@@ -423,11 +440,11 @@ export async function settleAuction(auctionId: string): Promise<void> {
     const order = await c.query<{ id: string }>(
       `INSERT INTO orders
          (buyer_id, seller_id, stripe_payment_intent_id, status, subtotal_cents,
-          platform_fee_cents, seller_payout_cents, shipping_cents, shipping_address)
-       VALUES ($1,$2,$3,'paid',$4,$5,$6,$7,$8) RETURNING id`,
+          platform_fee_cents, seller_payout_cents, shipping_cents, shipping_address, shipment_group)
+       VALUES ($1,$2,$3,'paid',$4,$5,$6,$7,$8,$9) RETURNING id`,
       [
         winnerId, auction.seller_id, paymentIntentId, currentBid, feeCents, currentBid - feeCents + shipCents,
-        shipCents, winner?.shipping_address ? JSON.stringify(winner.shipping_address) : null,
+        shipCents, winner?.shipping_address ? JSON.stringify(winner.shipping_address) : null, shipmentGroup,
       ]
     );
     const oid = order.rows[0].id;
@@ -533,11 +550,11 @@ export async function retryHagglePayment(
     const orderId = await transaction(async (c) => {
       const order = await c.query<{ id: string }>(
         `INSERT INTO orders (buyer_id, seller_id, stripe_payment_intent_id, status, subtotal_cents, platform_fee_cents,
-                             seller_payout_cents, shipping_cents, shipping_address)
-         VALUES ($1,$2,$3,'paid',$4,$5,$6,$7,$8) RETURNING id`,
+                             seller_payout_cents, shipping_cents, shipping_address, shipment_group)
+         VALUES ($1,$2,$3,'paid',$4,$5,$6,$7,$8,$9) RETURNING id`,
         [
           winnerId, auction.seller_id, pi.id, bidCents, feeCents, amountCents - feeCents, shipCents,
-          winner?.shipping_address ? JSON.stringify(winner.shipping_address) : null,
+          winner?.shipping_address ? JSON.stringify(winner.shipping_address) : null, auction.shipment_group ?? null,
         ]
       );
       const oid = order.rows[0].id;
@@ -607,6 +624,7 @@ async function notifyWatchlist(
 interface HaggleRow {
   id: string;
   shipping_cents?: number;
+  shipment_group?: string | null;
   seller_id: string;
   product_id: string;
   live_shop_id: string | null;
