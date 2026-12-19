@@ -10,6 +10,7 @@ import { syncMoneyIfDue } from "./moneySync";
 import { sellerPayoutSweep } from "./sellerPayouts";
 import { runEventReminders } from "./haggleEvents";
 import { haggleTvSweep } from "./haggleTv";
+import { settleProductCards } from "./productCards";
 
 const EVERY_MS = 5 * 60_000;
 
@@ -33,6 +34,7 @@ export function startAnalyticsJobs(): void {
     sampleViewers().catch((err) => logger.warn({ err }, "viewer sample failed"));
     syncMoneyIfDue().catch(() => undefined);
     sellerPayoutSweep().catch((err) => logger.warn({ err }, "seller payout sweep failed"));
+    settleProductCards().catch((err) => logger.warn({ err }, "product card settlement failed"));
   };
   setTimeout(tick, 30_000);
   setInterval(tick, EVERY_MS).unref();

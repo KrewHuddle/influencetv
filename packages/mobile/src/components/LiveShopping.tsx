@@ -6,6 +6,7 @@ import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/store/auth";
 import { SITE_URL } from "@/lib/config";
 import { C, PAD } from "@/lib/theme";
+import type { Moment } from "@/lib/productCards";
 
 /**
  * Live selling on a channel: bid in a live auction, enter a giveaway, or buy a
@@ -37,6 +38,9 @@ interface Shopping {
   pinned?: { productId: string; title: string; price: number; thumbnail?: string | null } | null;
   flash?: { productId: string; title: string; priceCents: number; endsAt: string } | null;
   auction?: { id: string } | null;
+  /** A product card for what's airing (set by hand or automatic), shown over the player. */
+  card?: Moment | null;
+  videoId?: string | null;
 }
 interface Giveaway {
   giveawayId: string;
@@ -58,7 +62,7 @@ const WHY: Record<string, string> = {
   AUCTION_ENDED: "This auction just ended.",
 };
 
-export function LiveShopping({ channelId, slug }: { channelId: string; slug: string }) {
+export function LiveShopping({ channelId, slug, onCard }: { channelId: string; slug: string; onCard?: (card: Moment | null, videoId: string | null) => void }) {
   const user = useAuth((s) => s.user);
   const [shop, setShop] = useState<Shopping | null>(null);
   const [active, setActive] = useState<Active | null>(null);
@@ -76,9 +80,10 @@ export function LiveShopping({ channelId, slug }: { channelId: string; slug: str
     ]);
     setShop(s);
     setGive(g?.giveaway ?? null);
+    onCard?.(s && !s.auction && !s.pinned && !s.flash ? s.card ?? null : null, s?.videoId ?? null);
     auctionId.current = s?.auction?.id ?? null;
     if (!s?.auction) setActive(null);
-  }, [channelId]);
+  }, [channelId, onCard]);
 
   const loadAuction = useCallback(async () => {
     if (!auctionId.current) return;

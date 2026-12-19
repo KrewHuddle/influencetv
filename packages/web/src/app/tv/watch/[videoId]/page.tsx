@@ -7,7 +7,8 @@ import { useWatchBeatTicks } from "@/lib/watchBeat";
 import { fireAdBeacon } from "@/components/video/VideoPlayer";
 import { resumeAt, saveProgress } from "@/lib/tvLibrary";
 import { TVPlayer } from "@/components/tv/TVPlayer";
-import { TVShopPanel, TVShopTag, type TVProduct } from "@/components/tv/TVShop";
+import { TVShopPanel, TVShopTag, type TVProduct, TVMomentTag } from "@/components/tv/TVShop";
+import { useCardView, useVideoMoments } from "@/lib/productCards";
 import { useTVNav } from "@/components/tv/useTVNav";
 
 interface Video {
@@ -49,6 +50,10 @@ export default function TVWatchPage() {
   const [startAt, setStartAt] = useState(firstStart);
   const v = data?.video;
   const markPlaying = useWatchBeatTicks({ kind: "vod", videoId });
+  // Product cards at their moments (scan to buy), while the show keeps playing.
+  const [pos, setPos] = useState(0);
+  const { active: card } = useVideoMoments(videoId, pos);
+  useCardView(card, { videoId, context: "vod" });
 
   // Tubi-style ad breaks on our own uploaded videos: a pod before the show
   // and one at each natural pause. YouTube titles don't get our ads.
@@ -105,6 +110,7 @@ export default function TVWatchPage() {
   const onProgress = useCallback(
     (pos: number, dur: number) => {
       markPlaying(pos, dur);
+      setPos(Math.floor(pos));
       // A mid-roll break is due: stop here and play it.
       const due = midrolls.current.filter((m) => pos >= m.atSeconds);
       if (due.length) {
@@ -195,7 +201,13 @@ export default function TVWatchPage() {
         onEnded={onEnded}
         onKey={onKey}
       />
-      {products.length ? shopOpen ? <TVShopPanel products={products} videoId={videoId} /> : <TVShopTag count={products.length} /> : null}
+      {shopOpen && products.length ? (
+        <TVShopPanel products={products} videoId={videoId} />
+      ) : card ? (
+        <TVMomentTag card={card} videoId={videoId} />
+      ) : products.length ? (
+        <TVShopTag count={products.length} />
+      ) : null}
     </>
   );
 }

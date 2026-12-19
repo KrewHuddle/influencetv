@@ -40,6 +40,7 @@ import liveShopRoutes from "./routes/liveShops";
 import liveChatRoutes from "./routes/liveChat";
 import haggleExtrasRoutes from "./routes/haggleExtras";
 import haggleTvRoutes from "./routes/haggleTv";
+import productCardRoutes from "./routes/productCards";
 import channelRoutes from "./routes/channels";
 import portalRoutes from "./routes/portal";
 import mcpRoutes from "./routes/mcp";
@@ -176,6 +177,7 @@ async function bootstrap(): Promise<void> {
   app.use("/api", liveChatRoutes);
   app.use("/api", haggleExtrasRoutes);
   app.use("/api", haggleTvRoutes);
+  app.use("/api", productCardRoutes);
   app.use("/api", scheduleRoutes);
 
   app.use(errorHandler);

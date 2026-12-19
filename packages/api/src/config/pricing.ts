@@ -166,3 +166,12 @@ export type SelfServeTarget = keyof typeof SELF_SERVE_CPM_CENTS;
 /** Smallest amount to start a campaign or add to one. */
 export const SELF_SERVE_MIN_CENTS = 10000;
 export const SELF_SERVE_MAX_CENTS = 5_000_000;
+
+/**
+ * Promoted product cards: per 1,000 card views, by where the card can show.
+ * The channel whose show carried a card gets the usual ad share.
+ */
+export const PRODUCT_CARD_CPM_CENTS = { network: 800, channel: 1000, show: 1200 } as const;
+export type ProductCardTarget = keyof typeof PRODUCT_CARD_CPM_CENTS;
+export const PRODUCT_CARD_MIN_CENTS = 5000;
+export const PRODUCT_CARD_MAX_CENTS = 1_000_000;

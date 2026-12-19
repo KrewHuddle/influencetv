@@ -129,3 +129,28 @@ export function TVGiveawayTag({ title, enterUrl }: { title: string; enterUrl: st
     </div>
   );
 }
+
+/** A product card on TV (set by hand or placed automatically): scan to buy on your phone. */
+export function TVMomentTag({
+  card,
+  videoId,
+  channelId,
+}: {
+  card: { productId: string; title: string; priceCents: number; kind: "sold" | "affiliate"; retailer: string | null; sponsored: boolean };
+  videoId?: string | null;
+  channelId?: string | null;
+}) {
+  const q = [videoId ? `v=${videoId}` : null, !videoId && channelId ? `c=${channelId}` : null, "src=tv"].filter(Boolean).join("&");
+  return (
+    <div className="pointer-events-none fixed bottom-[4vw] left-[4vw] z-30 flex items-center gap-[1vw] bg-black/85 p-[0.8vw]">
+      <Qr url={`${SITE}/shop/product/${card.productId}?${q}`} />
+      <div className="max-w-[16vw]">
+        <p className="itv-eyebrow text-[0.9vw] text-itv-accent">{card.sponsored ? "Sponsored · Scan to buy" : "Scan to buy"}</p>
+        <p className="mt-[0.3vw] line-clamp-2 text-[1.1vw] font-semibold leading-tight">{card.title}</p>
+        <p className="mt-[0.2vw] text-[1.1vw] font-bold text-itv-cyan">
+          {card.kind === "affiliate" && !card.priceCents ? `At ${card.retailer || "the retailer"}` : money(card.priceCents)}
+        </p>
+      </div>
+    </div>
+  );
+}

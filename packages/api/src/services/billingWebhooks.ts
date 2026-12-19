@@ -139,6 +139,12 @@ export async function handleBillingCheckout(session: Stripe.Checkout.Session): P
     );
     return true;
   }
+  if (kind === "product_promotion_payment" && session.metadata?.paymentId) {
+    if (session.payment_status === "unpaid") return true;
+    const { completePromotionPayment } = await import("../routes/productCards");
+    await completePromotionPayment(session.metadata.paymentId, (session.payment_intent as string | null) ?? null);
+    return true;
+  }
   if (kind === "ad_order" && session.metadata?.orderId) {
     if (session.payment_status === "unpaid") return true; // e.g. a bank payment still clearing
     await fulfillAdOrder(

@@ -12,6 +12,8 @@ import { useToast } from "@/components/ui/Toast";
 import { formatCount } from "@/lib/constants";
 import { useCartStore } from "@/store/cartStore";
 import { DisplayAd } from "@/components/ads/DisplayAd";
+import { MomentCard } from "@/components/shop/MomentCard";
+import { momentKey, recordCardClick, retailerUrl, useCardView, useVideoMoments, type Moment } from "@/lib/productCards";
 
 interface Video {
   id: string;
@@ -45,17 +47,6 @@ interface Episode {
 }
 const epLabel = (season: number | null, ep: number | null) =>
   [season ? `S${season}` : null, ep ? `E${ep}` : null].filter(Boolean).join(" ");
-interface TaggedProduct {
-  product_id: string;
-  timestamp_seconds: number;
-  is_featured: boolean;
-  title: string;
-  thumbnail_url?: string | null;
-  base_price_cents: number;
-}
-
-const PRODUCT_WINDOW = 15; // seconds a tagged product stays on screen
-
 export default function WatchPage({ params }: { params: { videoId: string } }) {
   const { videoId } = params;
   const { toast } = useToast();
@@ -64,20 +55,18 @@ export default function WatchPage({ params }: { params: { videoId: string } }) {
   const [dismissed, setDismissed] = useState<string | null>(null);
 
   const { data, isLoading } = useSWR<{ video: Video }>(`/api/videos/${videoId}`, swrFetcher, { shouldRetryOnError: false });
-  const { data: prodData } = useSWR<{ products: TaggedProduct[] }>(`/api/videos/${videoId}/products`, swrFetcher, { shouldRetryOnError: false });
   const video = data?.video;
-  const products = prodData?.products ?? [];
+  // Product cards: set by hand or placed automatically, up for a few seconds each.
+  const { moments, active } = useVideoMoments(videoId, t, dismissed);
+  useCardView(active, { videoId, context: "vod" });
+  const products = useMemo(() => {
+    const seen = new Set<string>();
+    return moments.filter((m) => (seen.has(m.productId) ? false : (seen.add(m.productId), true)));
+  }, [moments]);
 
-  // The tagged product whose window covers the current playback time.
-  const active = useMemo(() => {
-    const hit = [...products]
-      .filter((p) => t >= p.timestamp_seconds && t < p.timestamp_seconds + PRODUCT_WINDOW)
-      .sort((a, b) => b.timestamp_seconds - a.timestamp_seconds)[0];
-    return hit && hit.product_id !== dismissed ? hit : null;
-  }, [products, t, dismissed]);
-
-  const addToCart = (p: TaggedProduct) => {
-    add({ productId: p.product_id, title: p.title, priceCents: p.base_price_cents, quantity: 1, thumbnail: p.thumbnail_url });
+  const addToCart = (p: Moment) => {
+    recordCardClick(p);
+    add({ productId: p.productId, title: p.title, priceCents: p.priceCents, quantity: 1, thumbnail: p.thumbnailUrl });
     toast({ title: "Added to cart" });
   };
 
@@ -111,19 +100,8 @@ export default function WatchPage({ params }: { params: { videoId: string } }) {
           </div>
         )}
 
-        {/* time-synced shoppable overlay */}
-        {active && (
-          <div className="absolute bottom-4 left-1/2 z-20 flex w-[85%] max-w-md -translate-x-1/2 items-center gap-3 border-t-2 border-itv-accent bg-itv-surface p-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={active.thumbnail_url || "/placeholder.svg"} alt={active.title} className="h-12 w-12 object-cover" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold">{active.title}</p>
-              <p className="text-sm font-bold text-itv-accent">${(active.base_price_cents / 100).toFixed(2)}</p>
-            </div>
-            <button onClick={() => addToCart(active)} className="bg-itv-accent px-3 py-2 text-xs font-extrabold text-itv-on-accent hover:brightness-110">Add</button>
-            <button aria-label="Dismiss" onClick={() => setDismissed(active.product_id)} className="p-2 text-itv-faint hover:text-itv-text"><X size={16} /></button>
-          </div>
-        )}
+        {/* time-synced shoppable card: the video keeps playing */}
+        {active && <MomentCard card={active} videoId={videoId} onDismiss={() => setDismissed(momentKey(active))} />}
       </div>
 
       <div className="mt-4">
@@ -190,13 +168,22 @@ export default function WatchPage({ params }: { params: { videoId: string } }) {
           </h2>
           <div className="[scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex gap-3 overflow-x-auto pb-2">
             {products.map((p) => (
-              <div key={`${p.product_id}-${p.timestamp_seconds}`} className="w-[140px] shrink-0 border border-itv-border bg-itv-surface">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.thumbnail_url || "/placeholder.svg"} alt={p.title} loading="lazy" className="h-[100px] w-full object-cover" />
+              <div key={p.productId} className="w-[140px] shrink-0 border border-itv-border bg-itv-surface">
+                <Link href={`/shop/product/${p.productId}?v=${videoId}`} onClick={() => recordCardClick(p)}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={p.thumbnailUrl || "/placeholder.svg"} alt={p.title} loading="lazy" className="h-[100px] w-full bg-itv-bg object-contain" />
+                </Link>
                 <div className="p-2">
+                  {p.sponsored ? <p className="text-[9px] font-bold uppercase tracking-wide text-itv-faint">Sponsored</p> : null}
                   <p className="line-clamp-1 text-[12px] font-bold">{p.title}</p>
-                  <p className="text-[12px] font-bold text-itv-accent">${(p.base_price_cents / 100).toFixed(2)}</p>
-                  <button onClick={() => addToCart(p)} className="mt-1.5 w-full bg-itv-accent py-2 text-xs font-extrabold uppercase tracking-[1px] text-itv-on-accent">Add to cart</button>
+                  <p className="text-[12px] font-bold text-itv-accent">
+                    {p.kind === "affiliate" && !p.priceCents ? `At ${p.retailer || "the retailer"}` : `$${(p.priceCents / 100).toFixed(2)}`}
+                  </p>
+                  {p.kind === "affiliate" ? (
+                    <a href={retailerUrl(p, { videoId })} target="_blank" rel="noopener sponsored" onClick={() => recordCardClick(p)} className="mt-1.5 block w-full bg-itv-accent py-2 text-center text-xs font-extrabold uppercase tracking-[1px] text-itv-on-accent">Buy</a>
+                  ) : (
+                    <button onClick={() => addToCart(p)} className="mt-1.5 w-full bg-itv-accent py-2 text-xs font-extrabold uppercase tracking-[1px] text-itv-on-accent">Add to cart</button>
+                  )}
                 </div>
               </div>
             ))}

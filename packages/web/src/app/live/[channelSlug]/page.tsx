@@ -12,6 +12,7 @@ import { AdCounter } from "@/components/ads/AdCounter";
 import { ProductOverlay } from "@/components/shop/ProductOverlay";
 import { HaggleOverlay } from "@/components/shop/HaggleOverlay";
 import { LiveExtras } from "@/components/shop/LiveExtras";
+import { LiveMomentCard } from "@/components/shop/LiveMomentCard";
 import { LiveChat } from "@/components/live/LiveChat";
 import { useTuneIn } from "@/hooks/useTuneIn";
 import { ShowsRow } from "@/components/shows/ShowsRow";
@@ -99,6 +100,7 @@ export default function ChannelPlayerPage({
           {channel && <ProductOverlay channelId={channel.id} />}
           {channel && <HaggleOverlay channelId={channel.id} />}
           {channel && <LiveExtras channelId={channel.id} />}
+          {channel && <LiveMomentCard channelId={channel.id} />}
         </div>
 
         <div className="mt-4">

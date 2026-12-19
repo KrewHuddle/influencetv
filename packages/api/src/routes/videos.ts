@@ -1,3 +1,4 @@
+import { getChannelAccess } from "../middleware/channelAccess";
 import { Router, type Router as ExpressRouter } from "express";
 import { query, transaction } from "../config/database";
 import { authenticate, authenticateOrKey, optionalAuth } from "../middleware/auth";
@@ -116,7 +117,12 @@ router.patch(
   "/:videoId/products",
   authenticate,
   asyncHandler(async (req: AuthedRequest, res) => {
-    await loadOwned(req.params.videoId, req);
+    // The uploader, network staff, or the team of the video's channel.
+    const ch = await query<{ creator_id: string; channel_id: string | null }>("SELECT creator_id, channel_id FROM videos WHERE id=$1", [req.params.videoId]);
+    if (!ch.rows[0]) throw notFound("Video not found");
+    if (ch.rows[0].creator_id !== req.user!.id && !(ch.rows[0].channel_id && (await getChannelAccess(req.user!, ch.rows[0].channel_id)))) {
+      await loadOwned(req.params.videoId, req);
+    }
     const { products } = req.body as {
       products: Array<{ productId: string; timestampSeconds: number; isFeatured?: boolean }>;
     };
