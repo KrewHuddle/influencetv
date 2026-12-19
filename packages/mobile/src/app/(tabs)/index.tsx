@@ -43,7 +43,7 @@ export default function Home() {
     if (ch.status === "fulfilled") setChannels(ch.value.channels ?? []);
     // Haggle TV live auctions and upcoming shows (not essential: ignore failures).
     void api.get<HagglePromo>("/api/shop/home-promo").then(setHaggle).catch(() => undefined);
-    if (sh.status === "fulfilled") setShows(sh.value ?? []);
+    if (sh.status === "fulfilled") setShows((sh.value ?? []).filter((s) => s.channel_slug !== TRANSIT_SLUG));
     if (bc.status === "fulfilled") setRows((bc.value.channels ?? []).filter((r) => !r.channel.is_feed && r.channel.slug !== TRANSIT_SLUG));
     setFailed([ch, sh, bc].every((r) => r.status === "rejected"));
   }, []);
@@ -114,6 +114,21 @@ export default function Home() {
           </View>
         ) : null}
 
+        {!(haggle?.live?.length || haggle?.upcoming?.length) ? (
+          <Pressable
+            onPress={() => void WebBrowser.openBrowserAsync(`${SITE_URL}/shop/shows`)}
+            accessibilityRole="link"
+            accessibilityLabel="Haggle TV live shopping"
+            style={({ pressed }) => [styles.transit, styles.haggle, pressed && { opacity: 0.85 }]}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.transitKicker, { color: "#ff2ea6" }]}>HAGGLE TV · LIVE SHOPPING</Text>
+              <Text style={styles.transitTitle}>Live auctions and deals.</Text>
+              <Text style={styles.transitBody}>Bid live, grab flash deals and win giveaways. See upcoming shows or start selling.</Text>
+            </View>
+            <Text style={[styles.transitCta, { color: "#ff2ea6" }]}>Shop ›</Text>
+          </Pressable>
+        ) : null}
         <Rail
           title="Haggle TV · Live auctions"
           data={[
@@ -239,6 +254,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
   },
+  haggle: { backgroundColor: "#24081a", borderColor: "#ff2ea6", marginTop: 16 },
   transitKicker: { color: "#f5a524", fontSize: 11, fontWeight: "800", letterSpacing: 1 },
   transitTitle: { color: "#fff", fontSize: 17, fontWeight: "800", marginTop: 4 },
   transitBody: { color: "#c9d1e3", fontSize: 13, marginTop: 4 },

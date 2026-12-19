@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { Image } from "expo-image";
 import { api } from "@/lib/api";
 import { C, PAD } from "@/lib/theme";
+import { TRANSIT_SLUG } from "@/lib/config";
 import { formatDuration, type Channel, type VideoSummary } from "@/lib/types";
 
 interface Results {
@@ -42,7 +43,7 @@ export default function Search() {
   }, [q]);
 
   const rows: Row[] = res
-    ? [...res.channels.filter((c) => !c.is_feed).map((c) => ({ kind: "channel" as const, c })), ...res.items.map((v) => ({ kind: "video" as const, v }))]
+    ? [...res.channels.filter((c) => !c.is_feed).map((c) => ({ kind: "channel" as const, c })), ...res.items.filter((v) => v.channel_slug !== TRANSIT_SLUG).map((v) => ({ kind: "video" as const, v }))]
     : [];
 
   return (

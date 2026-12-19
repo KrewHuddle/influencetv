@@ -418,7 +418,28 @@ export function HaggleRow(props: { promo: TVHaggle; onSpot: (s: Spot) => void })
   const { promo, onSpot } = props;
   const when = (iso: string) =>
     new Date(iso).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  if (!promo.live.length && !promo.upcoming.length) return null;
+  if (!promo.live.length && !promo.upcoming.length)
+    return (
+      <Row eyebrow="Haggle TV · Live shopping" title="Live auctions and deals.">
+        <button
+          type="button"
+          data-tv=""
+          onFocus={() =>
+            onSpot({
+              eyebrow: "Haggle TV",
+              title: "Live auctions and deals.",
+              blurb: "Bid live, grab flash deals and win giveaways. See upcoming shows or start selling at influencetvnetwork.com/shop/shows.",
+              image: null,
+            })
+          }
+          className="relative flex aspect-video w-[21vw] shrink-0 flex-col justify-end overflow-hidden bg-gradient-to-br from-itv-accent/40 to-itv-surface2 p-[1vw] text-left"
+        >
+          <span className="text-[0.85vw] font-extrabold uppercase tracking-widest text-itv-accent">Haggle TV</span>
+          <span className="mt-[0.3vw] text-[1.3vw] font-bold leading-tight">Live auctions and deals</span>
+          <span className="mt-[0.3vw] text-[0.9vw] text-white/70">influencetvnetwork.com/shop/shows</span>
+        </button>
+      </Row>
+    );
   return (
     <Row eyebrow="Haggle TV · Live shopping" title={promo.live.length ? "Bidding live right now." : "Live auctions coming up."}>
       {promo.live.map((l) => (
