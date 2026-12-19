@@ -141,7 +141,16 @@ export function HaggleHome({ wrap }: { wrap: string }) {
       )}
 
       {empty && (
-        <div className="mt-7 flex flex-wrap items-center justify-between gap-4 border border-itv-border bg-itv-surface p-6">
+        <div className="mt-7 overflow-hidden border border-itv-border bg-itv-surface">
+          <Link href="/shop/shows" className="group relative block aspect-video overflow-hidden sm:aspect-[21/9]" aria-label="Haggle TV live shopping">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/art/channels/haggle-tv-banner.jpg"
+              alt="Haggle TV live shopping"
+              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+            />
+          </Link>
+          <div className="flex flex-wrap items-center justify-between gap-4 p-5">
           <p className="max-w-xl text-[15px] text-itv-muted">
             Sell live on Influence TV: auctions, flash sales and giveaways, streamed to TV, phones and Facebook.
           </p>
@@ -152,6 +161,7 @@ export function HaggleHome({ wrap }: { wrap: string }) {
             <Link href="/sell" className="bg-itv-accent px-4 py-2.5 text-[13px] font-bold text-itv-on-accent">
               Start selling
             </Link>
+          </div>
           </div>
         </div>
       )}
