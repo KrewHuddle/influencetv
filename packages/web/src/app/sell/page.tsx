@@ -61,8 +61,9 @@ export default function SellPage() {
       </p>
 
       {!user && (
-        <div className="mt-6">
-          <Link href="/login?next=/sell"><Button>Sign in to apply</Button></Link>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link href="/register?next=/sell"><Button>Create a free account to apply</Button></Link>
+          <Link href="/login?next=/sell"><Button variant="subtle">I have an account</Button></Link>
         </div>
       )}
 

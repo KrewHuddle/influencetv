@@ -96,6 +96,8 @@ router.post(
        WHERE id = $1`,
       [req.user!.id, b.businessName, b.about]
     );
+    // Tell the network team there's an application to review.
+    void notifyAdminsOfApplication(b.businessName, b.about, s.email).catch(() => undefined);
     ok(res, { status: "pending" });
   })
 );
@@ -224,3 +226,15 @@ for (const [path, status] of [
 }
 
 export default router;
+
+async function notifyAdminsOfApplication(businessName: string, about: string, email: string): Promise<void> {
+  const { rows } = await query<{ email: string }>("SELECT email FROM users WHERE role = 'super_admin' AND email IS NOT NULL");
+  const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+  const link = `${env.FRONTEND_URL}/admin/sellers`;
+  const html = `<p><strong>${esc(businessName)}</strong> (${esc(email)}) applied to sell on Haggle TV.</p>
+<p>${esc(about).slice(0, 1000)}</p>
+<p><a href="${link}">Review it in Admin → Sellers</a></p>`;
+  for (const r of rows) {
+    await sendEmail(r.email, `New Haggle TV seller application: ${businessName}`, html, html.replace(/<[^>]+>/g, " ")).catch(() => undefined);
+  }
+}
