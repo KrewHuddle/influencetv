@@ -1,6 +1,6 @@
 import { Router, type Router as ExpressRouter } from "express";
 import { query, transaction } from "../config/database";
-import { stripe, PLATFORM_FEE, HAGGLE_REFERRAL_SHARE } from "../config/stripe";
+import { stripe, PLATFORM_FEE, REFERRAL_PART_OF_FEE } from "../config/stripe";
 import { authenticate } from "../middleware/auth";
 import { requireRole } from "../middleware/requireRole";
 import { asyncHandler } from "../utils/asyncHandler";
@@ -16,6 +16,7 @@ import { redisClient } from "../config/redis";
 import { networkKeepsAll, refundOrderPayment, releasePayout, sellerPayoutsReady, sellerShare } from "../services/sellerPayouts";
 import { buyLabel, labelRates, shippoEnabled, type Parcel } from "../services/shippo";
 import { addressSchema } from "./shippingAddress";
+import { feeRateOf } from "../services/bookFees";
 import { validateBody } from "../utils/validate";
 import { logger } from "../config/logger";
 import type { AuthedRequest } from "../types";
@@ -336,9 +337,13 @@ router.post(
       shipping_cents: number;
       requires_shipping: boolean;
       is_digital: boolean;
+      platform_fee_percent: string | number | null;
+      book_format: string | null;
+      file_ready: boolean;
     }>(
       `SELECT id, seller_id, base_price_cents, inventory_count, track_inventory, status, kind,
-              shipping_cents, requires_shipping, is_digital
+              shipping_cents, requires_shipping, is_digital, platform_fee_percent, book_format,
+              (digital_uploaded_at IS NOT NULL) AS file_ready
        FROM products WHERE id = ANY($1::uuid[])`,
       [ids]
     );
@@ -368,9 +373,12 @@ router.post(
 
     let subtotal = 0;
     let shipping = 0;
+    let feeExact = 0;
     for (const item of items) {
       const p = products.find((x) => x.id === item.productId)!;
       if (p.status !== "approved") throw badRequest("Product unavailable");
+      // An ebook or audiobook can't be sold before its file is uploaded.
+      if (p.is_digital && p.book_format && !p.file_ready) throw badRequest("This book's download isn't ready yet", "FILE_NOT_READY");
       if (p.track_inventory && p.inventory_count < item.quantity) {
         throw badRequest("Insufficient inventory", "OUT_OF_STOCK");
       }
@@ -387,10 +395,12 @@ router.post(
       }
       (item as CartItem & { unitCents?: number }).unitCents = unit;
       subtotal += unit * item.quantity;
+      // Each product carries its own fee (12% by default, 10% for ebooks and audiobooks).
+      feeExact += unit * item.quantity * feeRateOf(p.platform_fee_percent);
       if (p.requires_shipping && !p.is_digital) shipping += (p.shipping_cents ?? 0) * item.quantity;
     }
 
-    const platformFee = Math.round(subtotal * PLATFORM_FEE.shop);
+    const platformFee = Math.round(feeExact);
 
     // Bought during a live show: it ships with the buyer's other show buys from
     // this seller, so shipping is paid once (or capped, or free, as the seller set).
@@ -856,7 +866,8 @@ router.post(
         `INSERT INTO creator_earnings (creator_id, source, source_id, gross_cents, platform_fee_cents, stripe_fee_cents, net_cents)
          SELECT creator_id, 'haggle_referral', source_id, -$2::int, 0, 0, -FLOOR($2 * $3)::int
            FROM creator_earnings WHERE source = 'haggle_referral' AND source_id = $1 AND net_cents > 0 LIMIT 1`,
-        [o.id, amount, HAGGLE_REFERRAL_SHARE]
+        // The creator's rate on this order: half of its fee rate.
+        [o.id, amount, (o.subtotal_cents > 0 ? o.platform_fee_cents / o.subtotal_cents : PLATFORM_FEE.shop) * REFERRAL_PART_OF_FEE]
       );
     }
     const buyer = await query<{ email: string }>("SELECT email FROM users WHERE id=$1", [o.buyer_id]);

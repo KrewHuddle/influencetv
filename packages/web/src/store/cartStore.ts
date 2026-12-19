@@ -8,6 +8,8 @@ export interface CartItem {
   priceCents: number;
   quantity: number;
   thumbnail?: string | null;
+  /** Nothing to ship (an ebook or audiobook): checkout skips the address. */
+  digital?: boolean;
 }
 
 // Fire-and-forget server mirror. Requests without a valid token 401 and are

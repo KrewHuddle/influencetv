@@ -31,6 +31,35 @@ export async function presignDownload(
   );
 }
 
+/** Presigned PUT URL so a browser can upload one private file straight to storage. */
+export async function presignUpload(
+  key: string,
+  contentType: string,
+  expiresSeconds = PRESIGN_TTL,
+  bucket: string = buckets.assets
+): Promise<string> {
+  return getSignedUrl(
+    spacesClient,
+    new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, ACL: "private" }),
+    { expiresIn: expiresSeconds }
+  );
+}
+
+/** Presigned GET URL that downloads under a given file name. */
+export async function presignNamedDownload(
+  key: string,
+  fileName: string,
+  expiresSeconds = PRESIGN_TTL,
+  bucket: string = buckets.assets
+): Promise<string> {
+  const safe = fileName.replace(/[^\w .-]+/g, "_").slice(0, 150) || "download";
+  return getSignedUrl(
+    spacesClient,
+    new GetObjectCommand({ Bucket: bucket, Key: key, ResponseContentDisposition: `attachment; filename="${safe}"` }),
+    { expiresIn: expiresSeconds }
+  );
+}
+
 export interface PresignedPart {
   partNumber: number;
   url: string;

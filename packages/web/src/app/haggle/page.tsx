@@ -159,7 +159,10 @@ export default function HagglePage() {
   return (
     <div className="mx-auto max-w-[1400px] px-4 py-6">
       <h1 className="mb-1 font-display text-2xl font-bold text-itv-text">Haggle</h1>
-      <p className="mb-4 text-sm text-itv-muted">Live auctions inside the stream.</p>
+      <p className="mb-4 text-sm text-itv-muted">
+        Live auctions inside the stream.{" "}
+        <Link href="/books" className="font-medium text-itv-accent hover:underline">Shop books from the authors you watch</Link>
+      </p>
 
       <Tabs
         items={TABS}

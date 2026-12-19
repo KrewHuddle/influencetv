@@ -15,7 +15,8 @@ import { query, transaction } from "../config/database";
 import { redisClient } from "../config/redis";
 import { clearUserCache } from "../middleware/auth";
 import { sendEmail, welcomeEmail } from "../config/email";
-import { estimateStripeFee, HAGGLE_REFERRAL_SHARE, PLATFORM_FEE } from "../config/stripe";
+import { estimateStripeFee, PLATFORM_FEE } from "../config/stripe";
+import { referralCut } from "../services/bookFees";
 import { completeDonation } from "../services/giving";
 import { getIo, rooms } from "../sockets";
 import { markAdInvoice } from "../services/adBilling";
@@ -282,8 +283,8 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
       const orderId = pi.metadata.orderId;
       if (!orderId) break;
       await transaction(async (c) => {
-        const o = await c.query<{ seller_id: string; subtotal_cents: number; source_video_id: string | null; source_channel_id: string | null }>(
-          "UPDATE orders SET status='paid', updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING seller_id, subtotal_cents, source_video_id, source_channel_id",
+        const o = await c.query<{ seller_id: string; subtotal_cents: number; platform_fee_cents: number | null; source_video_id: string | null; source_channel_id: string | null }>(
+          "UPDATE orders SET status='paid', updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING seller_id, subtotal_cents, platform_fee_cents, source_video_id, source_channel_id",
           [orderId]
         );
         if (!o.rows[0]) return;
@@ -298,8 +299,19 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
             [it.quantity, it.product_id]
           );
         }
+        // Nothing to ship (ebooks, audiobooks): the buyer downloads it now, and
+        // the seller's payout is released by the next sweep.
+        const kinds = await c.query<{ n: number; digital: number }>(
+          `SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE p.is_digital)::int AS digital
+             FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = $1`,
+          [orderId]
+        );
+        if (kinds.rows[0] && kinds.rows[0].n > 0 && kinds.rows[0].n === kinds.rows[0].digital) {
+          await c.query("UPDATE orders SET download_url=$2 WHERE id=$1", [orderId, `/api/orders/${orderId}/download`]);
+        }
         const gross = o.rows[0].subtotal_cents ?? pi.amount;
-        const platformFee = Math.round(gross * PLATFORM_FEE.shop);
+        // The fee set at checkout (each product has its own rate).
+        const platformFee = o.rows[0].platform_fee_cents ?? Math.round(gross * PLATFORM_FEE.shop);
         const stripeFee = estimateStripeFee(gross);
         await c.query(
           `INSERT INTO creator_earnings
@@ -318,7 +330,8 @@ async function handleEvent(event: Stripe.Event): Promise<void> {
         );
         const creatorId = referrer.rows[0]?.creator_id;
         if (creatorId && creatorId !== o.rows[0].seller_id) {
-          const cut = Math.floor(gross * HAGGLE_REFERRAL_SHARE);
+          // Half of the network's fee on this order (6% of a 12% sale, 5% of a 10% one).
+          const cut = referralCut(platformFee);
           if (cut > 0) {
             await c.query(
               `INSERT INTO creator_earnings

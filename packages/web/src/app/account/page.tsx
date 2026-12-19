@@ -63,6 +63,7 @@ export default function AccountPage() {
 
       <div className="flex gap-2">
         <Link href="/account/orders"><Button variant="ghost">My orders</Button></Link>
+        <Link href="/account/library"><Button variant="ghost">My library</Button></Link>
         <Link href="/account/settings"><Button variant="ghost">Settings</Button></Link>
         <Button variant="ghost" onClick={() => void logout()}>Sign Out</Button>
       </div>

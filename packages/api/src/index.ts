@@ -64,6 +64,7 @@ import haggleRoutes from "./routes/haggle";
 import paymentMethodRoutes from "./routes/paymentMethods";
 import shippingAddressRoutes from "./routes/shippingAddress";
 import orderRoutes from "./routes/orders";
+import bookRoutes from "./routes/books";
 import factoryRoutes from "./routes/factory";
 import factoryProductionRoutes from "./routes/factoryProduction";
 import factoryProgrammingRoutes from "./routes/factoryProgramming";
@@ -161,6 +162,7 @@ async function bootstrap(): Promise<void> {
   app.use("/api/account/payment-methods", paymentMethodRoutes);
   app.use("/api/account/shipping-address", shippingAddressRoutes);
   app.use("/api/orders", orderRoutes);
+  app.use("/api/books", bookRoutes);
   app.use("/api/factory", factoryRoutes);
   app.use("/api/factory", factoryProductionRoutes);
   app.use("/api/factory", factoryProgrammingRoutes);
@@ -189,6 +191,13 @@ async function bootstrap(): Promise<void> {
     const origins = allowedOrigins.filter((o) => o.startsWith("http"));
     ensureUploadCors(buckets.uploads, origins).catch((err) =>
       logger.warn({ err }, "Could not set CORS on the uploads bucket; large uploads from the browser will fail")
+    );
+  }
+  // Authors upload ebook and audiobook files from the browser to the (private) assets bucket.
+  if (env.NODE_ENV !== "test" && buckets.assets) {
+    const origins = allowedOrigins.filter((o) => o.startsWith("http"));
+    ensureUploadCors(buckets.assets, origins).catch((err) =>
+      logger.warn({ err }, "Could not set CORS on the assets bucket; ebook uploads from the browser will fail")
     );
   }
 
