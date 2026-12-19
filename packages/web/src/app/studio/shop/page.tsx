@@ -7,6 +7,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { PayoutsBanner } from "@/components/shop/PayoutsBanner";
 
 interface Product {
   id: string;
@@ -80,6 +81,7 @@ export default function StudioShopPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-6 py-6">
+      <PayoutsBanner />
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-[22px] font-black">Shop</h1>
         <div className="flex gap-4">

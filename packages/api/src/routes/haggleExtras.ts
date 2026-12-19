@@ -10,6 +10,7 @@ import { sendEmail } from "../config/email";
 import { env } from "../config/env";
 import { logger } from "../config/logger";
 import type { AuthedRequest } from "../types";
+import { networkKeepsAll } from "../services/sellerPayouts";
 
 /**
  * Haggle TV: make an offer on Buy It Now items, pre-bid on auctions lined up
@@ -151,7 +152,8 @@ async function chargeOffer(o: OfferRow, priceCents: number): Promise<{ ok: boole
   if (!buyer?.c || !buyer.pm || !prod) return { ok: false };
   const ship = prod.requires_shipping && !prod.is_digital ? prod.shipping_cents ?? 0 : 0;
   const fee = Math.round(priceCents * PLATFORM_FEE.shop);
-  const acct = s.rows[0]?.acct ?? null;
+  // Held for the seller unless the network itself is selling.
+  const keepAll = !s.rows[0]?.acct && (await networkKeepsAll(o.seller_id));
   try {
     const pi = await stripe.paymentIntents.create(
       {
@@ -162,7 +164,7 @@ async function chargeOffer(o: OfferRow, priceCents: number): Promise<{ ok: boole
         off_session: true,
         confirm: true,
         transfer_group: `offer-${o.id}`,
-        metadata: { offerId: o.id, networkFeeCents: String(acct ? fee : priceCents + ship) },
+        metadata: { offerId: o.id, networkFeeCents: String(keepAll ? priceCents + ship : fee) },
       },
       { idempotencyKey: `offer-${o.id}` }
     );
@@ -173,7 +175,7 @@ async function chargeOffer(o: OfferRow, priceCents: number): Promise<{ ok: boole
                              seller_payout_cents, shipping_cents, shipping_address, payout_status)
          VALUES ($1,$2,$3,'paid',$4,$5,$6,$7,$8,$9) RETURNING id`,
         [o.buyer_id, o.seller_id, pi.id, priceCents, fee, priceCents - fee + ship, ship,
-         buyer.addr ? JSON.stringify(buyer.addr) : null, acct ? "held" : null]
+         buyer.addr ? JSON.stringify(buyer.addr) : null, keepAll ? null : "held"]
       );
       await c.query(
         `INSERT INTO order_items (order_id, product_id, quantity, unit_price_cents, source) VALUES ($1,$2,1,$3,'offer')`,

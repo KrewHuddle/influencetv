@@ -12,6 +12,7 @@ import { ShowExtrasControls } from "@/components/shop/ShowExtrasControls";
 import { ScheduleShows } from "@/components/shop/ScheduleShows";
 import { LinedUpItems } from "@/components/shop/LinedUpItems";
 import { HaggleStage, type HaggleTvInfo } from "@/components/shop/HaggleStage";
+import { PayoutsBanner } from "@/components/shop/PayoutsBanner";
 import {
   Badge,
   Button,
@@ -880,6 +881,7 @@ export default function LiveShopControlPage() {
           </Button>
         )}
       </div>
+      <PayoutsBanner />
       {onHaggle && haggleTv ? <HaggleStage info={haggleTv} onChanged={() => void reloadHaggleTv()} /> : null}
       <ShowShippingPicker />
 

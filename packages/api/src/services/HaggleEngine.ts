@@ -28,6 +28,7 @@ import { presignDownload } from "../utils/s3";
 import { sendEmail } from "../config/email";
 import { logger } from "../config/logger";
 import { quoteShowShipping, shippingNote } from "./showShipping";
+import { networkKeepsAll } from "./sellerPayouts";
 
 export const HAGGLE_EVENTS_CHANNEL = "haggle:events";
 
@@ -408,7 +409,8 @@ export async function settleAuction(auctionId: string): Promise<void> {
     ),
   ]);
   const winner = winnerRes.rows[0];
-  const seller = sellerRes.rows[0];
+  // Held for the seller unless the network itself is selling.
+  const keepAll = !sellerRes.rows[0]?.stripe_account_id && (await networkKeepsAll(auction.seller_id));
   const product = prodRes.rows[0];
   const feeCents = Math.floor(currentBid * 0.12);
   // The winner pays the bid plus shipping; the 12% is on the bid only.
@@ -450,7 +452,7 @@ export async function settleAuction(auctionId: string): Promise<void> {
       transfer_group: `haggle-${auctionId}`,
       metadata: {
         haggle_auction_id: auctionId,
-        networkFeeCents: String(seller?.stripe_account_id ? feeCents : chargeCents),
+        networkFeeCents: String(keepAll ? chargeCents : feeCents),
       },
     });
     paymentOk = pi.status === "succeeded";
@@ -481,7 +483,7 @@ export async function settleAuction(auctionId: string): Promise<void> {
       [
         winnerId, auction.seller_id, paymentIntentId, currentBid, feeCents, currentBid - feeCents + shipCents,
         shipCents, winner?.shipping_address ? JSON.stringify(winner.shipping_address) : null, shipmentGroup,
-        seller?.stripe_account_id ? "held" : null,
+        keepAll ? null : "held",
       ]
     );
     const oid = order.rows[0].id;
@@ -563,6 +565,7 @@ export async function retryHagglePayment(
     query<{ is_digital: boolean }>("SELECT is_digital FROM products WHERE id=$1", [auction.product_id]),
   ]);
   const winner = w.rows[0];
+  const retryKeepAll = !s.rows[0]?.stripe_account_id && (await networkKeepsAll(auction.seller_id));
   // amountCents is the bid plus shipping; the 12% is on the bid only.
   const shipCents = Math.min(auction.shipping_cents ?? 0, amountCents);
   const bidCents = amountCents - shipCents;
@@ -582,7 +585,7 @@ export async function retryHagglePayment(
       metadata: {
         haggle_auction_id: auctionId,
         retry: "1",
-        networkFeeCents: String(s.rows[0]?.stripe_account_id ? feeCents : amountCents),
+        networkFeeCents: String(retryKeepAll ? amountCents : feeCents),
       },
     });
     if (pi.status !== "succeeded") throw new Error("charge_not_succeeded");
@@ -595,7 +598,7 @@ export async function retryHagglePayment(
         [
           winnerId, auction.seller_id, pi.id, bidCents, feeCents, amountCents - feeCents, shipCents,
           winner?.shipping_address ? JSON.stringify(winner.shipping_address) : null, auction.shipment_group ?? null,
-          s.rows[0]?.stripe_account_id ? "held" : null,
+          retryKeepAll ? null : "held",
         ]
       );
       const oid = order.rows[0].id;

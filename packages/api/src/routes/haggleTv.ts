@@ -16,6 +16,7 @@ import {
   type StageSession,
 } from "../services/haggleTv";
 import type { AuthedRequest } from "../types";
+import { payoutsNeeded, sellerPayoutsReady } from "../services/sellerPayouts";
 
 const router: ExpressRouter = Router();
 
@@ -63,6 +64,7 @@ router.get(
       stage: publicStage(stage, me),
       upcoming: upcoming.rows,
       canGoLive: me ? await isApprovedSeller(me) : false,
+      payoutsReady: me ? await sellerPayoutsReady(me) : false,
       maxMinutes: MAX_MINUTES,
     });
   })
@@ -76,6 +78,7 @@ router.post(
   asyncHandler(async (req: AuthedRequest, res) => {
     const me = req.user!.id;
     if (!(await isApprovedSeller(me))) throw forbidden("Only approved sellers can go live on Haggle TV. Apply at /sell.");
+    if (!(await sellerPayoutsReady(me, { fresh: true }))) throw payoutsNeeded();
     const title = String(req.body?.title ?? "").trim().slice(0, 200);
     const minutes = Math.round(Number(req.body?.minutes));
     if (!title) throw badRequest("Give your show a title");

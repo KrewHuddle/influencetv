@@ -38,3 +38,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS haggle_tv_one_on_stage
   ON haggle_tv_sessions (channel_id) WHERE status IN ('setup', 'live');
 CREATE INDEX IF NOT EXISTS idx_haggle_tv_sessions_key ON haggle_tv_sessions (stream_key);
 CREATE INDEX IF NOT EXISTS idx_haggle_tv_sessions_seller ON haggle_tv_sessions (seller_id, created_at DESC);
+
+-- Sellers can't sell until Stripe can pay them: details submitted and
+-- transfers active on their Stripe account (checked against Stripe, cached here).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS seller_payouts_ready BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS seller_payouts_checked_at TIMESTAMPTZ;

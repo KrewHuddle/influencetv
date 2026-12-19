@@ -4,6 +4,7 @@ import { redisClient } from "../config/redis";
 import { scheduleFlashSale } from "../config/queue";
 import { authenticate, optionalAuth } from "../middleware/auth";
 import { notifyFollowersLive } from "../services/sellerFollows";
+import { payoutsNeeded, networkKeepsAll, sellerPayoutsReady } from "../services/sellerPayouts";
 import { SHOW_HOLD_MINUTES, attachLiveShop, canSellLiveOn, isApprovedSeller, isHaggleChannel, sessionHeldBy, showInWindow } from "../services/haggleTv";
 import { requireRole } from "../middleware/requireRole";
 import { asyncHandler } from "../utils/asyncHandler";
@@ -381,6 +382,9 @@ router.post(
     );
     if (!product.rows[0]) throw notFound("Product not found");
     if (product.rows[0].seller_id !== req.user!.id && req.user!.role !== "super_admin") throw forbidden("Put your own products on sale");
+    if (!(await sellerPayoutsReady(product.rows[0].seller_id)) && !(await networkKeepsAll(product.rows[0].seller_id))) {
+      throw payoutsNeeded();
+    }
     // Without a live shop, the channel the seller is live on.
     if (!product.rows[0].channel_id && channelId && /^[0-9a-f-]{36}$/i.test(channelId)) {
       const can = await canSellLiveOn(req.user!, channelId);

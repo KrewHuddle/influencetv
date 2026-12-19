@@ -11,6 +11,7 @@ import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
 import { AppError, badRequest, notFound } from "../middleware/errorHandler";
 import type { AuthedRequest } from "../types";
+import { sellerPayoutsReady } from "../services/sellerPayouts";
 
 /**
  * Haggle TV sellers. Anyone with an account can apply to sell; the network
@@ -68,7 +69,7 @@ router.get(
       about: s.seller_about,
       appliedAt: s.seller_applied_at,
       reviewNote: s.seller_review_note,
-      payouts: await payoutState(s.stripe_account_id),
+      payouts: { ...(await payoutState(s.stripe_account_id)), ready: await sellerPayoutsReady(req.user!.id, { fresh: true }) },
       feePercent: 12,
     });
   })
@@ -154,11 +155,15 @@ router.get(
     const { rows } = await query(
       `SELECT id, email, display_name, username, seller_status AS status, seller_business_name AS business_name,
               seller_about AS about, seller_applied_at AS applied_at, seller_review_note AS review_note,
-              stripe_account_id IS NOT NULL AS payouts_started,
+              stripe_account_id IS NOT NULL AS payouts_started, seller_payouts_ready AS payouts_ready,
               (SELECT COUNT(*)::int FROM products p WHERE p.seller_id = users.id AND p.status = 'approved') AS products
        FROM users WHERE seller_status = $1 ORDER BY seller_applied_at DESC NULLS LAST LIMIT 200`,
       [status]
     );
+    // Ask Stripe about sellers who started payouts but aren't marked ready yet.
+    for (const r of rows.filter((x) => x.payouts_started && !x.payouts_ready).slice(0, 30)) {
+      r.payouts_ready = await sellerPayoutsReady(r.id);
+    }
     ok(res, { items: rows });
   })
 );

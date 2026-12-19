@@ -13,6 +13,7 @@ interface Applicant {
   applied_at: string | null;
   review_note: string | null;
   payouts_started: boolean;
+  payouts_ready?: boolean;
   products: number;
 }
 
@@ -57,7 +58,7 @@ export default function AdminSellersPage() {
               <p className="text-sm font-bold">{s.business_name ?? s.display_name ?? s.email}</p>
               <p className="text-[11px] text-itv-faint">
                 {s.email} · {s.applied_at ? new Date(s.applied_at).toLocaleDateString() : "—"} · payouts{" "}
-                {s.payouts_started ? "started" : "not started"} · {s.products} live products
+                {s.payouts_ready ? "ready ✓" : s.payouts_started ? "started, not finished" : "not started"} · {s.products} live products
               </p>
               {s.about && <p className="mt-1 text-[13px] text-itv-muted">{s.about}</p>}
               {s.review_note && <p className="mt-1 text-[11px] text-itv-faint">Note: {s.review_note}</p>}

@@ -23,6 +23,7 @@ export interface HaggleTvInfo {
   } | null;
   upcoming: Array<{ id: string; title: string; starts_at: string; seller_name: string | null; mine: boolean }>;
   canGoLive: boolean;
+  payoutsReady?: boolean;
   maxMinutes: number;
 }
 
@@ -77,6 +78,15 @@ export function HaggleStage({ info, onChanged }: { info: HaggleTvInfo; onChanged
         <p className="mt-1 text-itv-muted">
           Haggle TV is open to approved sellers. <Link href="/sell" className="font-bold text-itv-accent">Apply to sell</Link> and you can go live as soon as you&rsquo;re approved.
         </p>
+      </div>
+    );
+  }
+
+  if (!info.payoutsReady && !stage?.mine) {
+    return (
+      <div className="mb-5 border border-itv-border bg-itv-surface p-4 text-[13px]">
+        <p className="font-extrabold">Go live on Haggle TV</p>
+        <p className="mt-1 text-itv-muted">Finish payouts setup (above) and you can take the stage.</p>
       </div>
     );
   }
