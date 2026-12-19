@@ -44,13 +44,32 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > packages/firetv/android/app/apex-release.keystore
           echo "SIGNING_ARGS=-PAPEX_UPLOAD_STORE_FILE=apex-release.keystore" >> "$GITHUB_ENV"
 
-      - name: Build Fire TV APK and Google TV app bundle
+      - name: Build Fire TV APK
         working-directory: packages/firetv/android
         env:
           ORG_GRADLE_PROJECT_APEX_UPLOAD_KEY_ALIAS: ${{ secrets.FIRETV_KEY_ALIAS }}
           ORG_GRADLE_PROJECT_APEX_UPLOAD_STORE_PASSWORD: ${{ secrets.FIRETV_KEYSTORE_PASSWORD }}
           ORG_GRADLE_PROJECT_APEX_UPLOAD_KEY_PASSWORD: ${{ secrets.FIRETV_KEY_PASSWORD }}
-        run: ./gradlew assembleFiretvRelease assembleGoogletvRelease bundleGoogletvRelease --no-daemon $SIGNING_ARGS
+        run: ./gradlew assembleFiretvRelease --no-daemon $SIGNING_ARGS
+
+      # Google Play needs the Google TV build signed with an upload key (its own
+      # secrets, so the Fire TV signing never changes). Without them it is
+      # debug-signed: fine to sideload and test, not accepted by Google Play.
+      - name: Prepare Google TV upload key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.GOOGLETV_KEYSTORE_BASE64 }}
+        if: env.KEYSTORE_BASE64 != ''
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > packages/firetv/android/app/googletv-upload.keystore
+          echo "GTV_SIGNING_ARGS=-PAPEX_UPLOAD_STORE_FILE=googletv-upload.keystore" >> "$GITHUB_ENV"
+
+      - name: Build Google TV app bundle and APK
+        working-directory: packages/firetv/android
+        env:
+          ORG_GRADLE_PROJECT_APEX_UPLOAD_KEY_ALIAS: ${{ secrets.GOOGLETV_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_APEX_UPLOAD_STORE_PASSWORD: ${{ secrets.GOOGLETV_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_APEX_UPLOAD_KEY_PASSWORD: ${{ secrets.GOOGLETV_KEYSTORE_PASSWORD }}
+        run: ./gradlew bundleGoogletvRelease assembleGoogletvRelease --no-daemon $GTV_SIGNING_ARGS
 
       - uses: actions/upload-artifact@v4
         with:
