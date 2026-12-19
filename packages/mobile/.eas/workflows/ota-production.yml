@@ -1,0 +1,9 @@
+name: Phone app over-the-air update (production)
+jobs:
+  publish:
+    name: Publish update to phones on 1.1.0
+    type: update
+    params:
+      channel: production
+      platform: all
+      message: Haggle TV live auctions, giveaways, chat, shows rail, watch tracking
