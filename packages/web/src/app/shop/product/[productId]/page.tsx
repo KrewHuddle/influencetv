@@ -76,7 +76,7 @@ export default function ProductDetailPage({
             priority
             unoptimized /* sellers link images from their own stores */
             sizes="(max-width: 768px) 100vw, 480px"
-            className="object-cover"
+            className="object-contain"
           />
         )}
       </div>
@@ -84,11 +84,15 @@ export default function ProductDetailPage({
         <h1 className="font-display text-2xl">{product.title}</h1>
         <p className="mt-1 text-sm text-itv-muted">by {product.seller_name}</p>
         <p className="my-4">
-          <PriceTag
-            cents={product.base_price_cents}
-            compareAtCents={product.compare_at_price_cents}
-            size="lg"
-          />
+          {product.kind === "affiliate" && !product.base_price_cents ? (
+            <span className="text-[15px] font-semibold text-itv-muted">See price at {product.affiliate_network || "the retailer"}</span>
+          ) : (
+            <PriceTag
+              cents={product.base_price_cents}
+              compareAtCents={product.compare_at_price_cents}
+              size="lg"
+            />
+          )}
         </p>
         {product.description && (
           <p className="mb-6 text-sm text-itv-muted">{product.description}</p>
