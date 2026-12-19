@@ -11,6 +11,8 @@ import { LinearPlayer } from "@/components/video/LinearPlayer";
 import { AdCounter } from "@/components/ads/AdCounter";
 import { ProductOverlay } from "@/components/shop/ProductOverlay";
 import { HaggleOverlay } from "@/components/shop/HaggleOverlay";
+import { LiveExtras } from "@/components/shop/LiveExtras";
+import { LiveChat } from "@/components/live/LiveChat";
 import { useTuneIn } from "@/hooks/useTuneIn";
 import { ShowsRow } from "@/components/shows/ShowsRow";
 import { useAuth } from "@/hooks/useAuth";
@@ -96,6 +98,7 @@ export default function ChannelPlayerPage({
 
           {channel && <ProductOverlay channelId={channel.id} />}
           {channel && <HaggleOverlay channelId={channel.id} />}
+          {channel && <LiveExtras channelId={channel.id} />}
         </div>
 
         <div className="mt-4">
@@ -119,17 +122,8 @@ export default function ChannelPlayerPage({
       {/* chat panel */}
       <aside className="flex h-full flex-col border-l border-itv-border bg-itv-bg lg:min-h-[420px]">
         <h2 className="border-b border-itv-border px-4 py-3 text-[13px] font-extrabold">Live Chat</h2>
-        {canChat ? (
-          <>
-            <div className="flex-1 overflow-y-auto px-4 py-3" />
-            <div className="border-t border-itv-border p-3">
-              <input
-                disabled
-                placeholder="Chat coming soon"
-                className="w-full bg-itv-surface2 px-3 py-2 text-sm text-itv-text outline-none placeholder:text-itv-faint disabled:opacity-60"
-              />
-            </div>
-          </>
+        {canChat && channel ? (
+          <LiveChat channelId={channel.id} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
             <p className="text-sm text-itv-muted">Sign in to join the chat.</p>

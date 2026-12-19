@@ -116,3 +116,16 @@ export function TVAuctionTag({ auction }: { auction: TVAuction }) {
     </div>
   );
 }
+
+/** A giveaway on a live channel: enter from the phone. */
+export function TVGiveawayTag({ title, enterUrl }: { title: string; enterUrl: string }) {
+  return (
+    <div className="pointer-events-none fixed bottom-[4vw] right-[4vw] z-30 flex items-center gap-[1vw] bg-black/85 p-[0.8vw]">
+      <Qr url={enterUrl} />
+      <div className="max-w-[16vw]">
+        <p className="itv-eyebrow text-[0.9vw] text-itv-cyan">Giveaway · Scan to enter free</p>
+        <p className="mt-[0.3vw] line-clamp-2 text-[1.1vw] font-semibold leading-tight">{title}</p>
+      </div>
+    </div>
+  );
+}

@@ -12,6 +12,7 @@ import { env } from "../config/env";
 import QRCode from "qrcode";
 import { isRemoteImageNSFW } from "../services/moderation";
 import { isLiveSelling, quoteShowShipping, SHOW_SHIPPING_MODES, type ShowShippingMode } from "../services/showShipping";
+import { redisClient } from "../config/redis";
 import type { AuthedRequest } from "../types";
 
 /** Flat shipping per item, in cents: whole, 0 to $500, or null when not given. */
@@ -354,6 +355,10 @@ router.post(
     }
     if (seller.rows[0].seller_status === "suspended") throw badRequest("This shop is paused", "SELLER_SUSPENDED");
 
+    // A flash sale running on the show this buyer came from: its price applies
+    // while it lasts, up to the units the seller set.
+    const flash = await activeFlashSale(isUuidish(sourceChannelId) ? sourceChannelId : null);
+
     let subtotal = 0;
     let shipping = 0;
     for (const item of items) {
@@ -362,7 +367,19 @@ router.post(
       if (p.track_inventory && p.inventory_count < item.quantity) {
         throw badRequest("Insufficient inventory", "OUT_OF_STOCK");
       }
-      subtotal += p.base_price_cents * item.quantity;
+      let unit = p.base_price_cents;
+      if (flash && flash.productId === p.id) {
+        if (flash.unitsKey) {
+          const left = await redisClient.decrby(flash.unitsKey, item.quantity);
+          if (left < 0) {
+            await redisClient.incrby(flash.unitsKey, item.quantity);
+            throw badRequest("The flash sale sold out", "FLASH_SOLD_OUT");
+          }
+        }
+        unit = flash.priceCents;
+      }
+      (item as CartItem & { unitCents?: number }).unitCents = unit;
+      subtotal += unit * item.quantity;
       if (p.requires_shipping && !p.is_digital) shipping += (p.shipping_cents ?? 0) * item.quantity;
     }
 
@@ -405,7 +422,7 @@ router.post(
         await c.query(
           `INSERT INTO order_items (order_id, product_id, variant_id, quantity, unit_price_cents)
            VALUES ($1,$2,$3,$4,$5)`,
-          [o.rows[0].id, item.productId, item.variantId ?? null, item.quantity, p.base_price_cents]
+          [o.rows[0].id, item.productId, item.variantId ?? null, item.quantity, (item as CartItem & { unitCents?: number }).unitCents ?? p.base_price_cents]
         );
       }
       return o.rows[0].id;
@@ -721,4 +738,18 @@ export function parseShowShipping(body: unknown): { mode: ShowShippingMode; capC
     if (!Number.isFinite(capCents) || capCents < 0 || capCents > 50000) throw badRequest("Shipping cap must be $0 to $500");
   }
   return { mode, capCents };
+}
+
+/** The flash sale live on a channel right now, if any. */
+async function activeFlashSale(channelId: string | null): Promise<{ productId: string; priceCents: number; unitsKey: string | null } | null> {
+  if (!channelId) return null;
+  const id = await redisClient.get(`flashsale:active:${channelId}`);
+  if (!id) return null;
+  const { rows } = await query<{ product_id: string; sale_price_cents: number; max_units: number | null }>(
+    "SELECT product_id, sale_price_cents, max_units FROM flash_sales WHERE id=$1 AND is_active AND NOW() BETWEEN starts_at AND ends_at",
+    [id]
+  );
+  const f = rows[0];
+  if (!f) return null;
+  return { productId: f.product_id, priceCents: f.sale_price_cents, unitsKey: f.max_units != null ? `flashsale:inventory:${id}` : null };
 }

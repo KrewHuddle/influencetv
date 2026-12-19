@@ -63,12 +63,12 @@ export async function scheduleFlashSale(
   await flashSaleQueue.add(
     "start",
     { flashSaleId, channelId, phase: "start" },
-    { delay: Math.max(0, startDelayMs), jobId: `${flashSaleId}:start` }
+    { delay: Math.max(0, startDelayMs), jobId: `${flashSaleId}-start` }
   );
   await flashSaleQueue.add(
     "end",
     { flashSaleId, channelId, phase: "end" },
-    { delay: Math.max(0, endDelayMs), jobId: `${flashSaleId}:end` }
+    { delay: Math.max(0, endDelayMs), jobId: `${flashSaleId}-end` }
   );
 }
 
@@ -102,7 +102,7 @@ export async function scheduleHaggleSettlement(
   await haggleSettlementQueue.add(
     "settle",
     { auctionId },
-    { delay: Math.max(0, delayMs), jobId: `settle:${auctionId}`, removeOnComplete: true }
+    { delay: Math.max(0, delayMs), jobId: `settle-${auctionId}`, removeOnComplete: true }
   );
 }
 
@@ -116,7 +116,7 @@ export async function scheduleHagglePaymentRetry(
   await hagglePaymentRetryQueue.add(
     "retry",
     { auctionId, winnerId, amountCents },
-    { delay: Math.max(0, delayMs), jobId: `retry:${auctionId}`, removeOnComplete: true }
+    { delay: Math.max(0, delayMs), jobId: `retry-${auctionId}`, removeOnComplete: true }
   );
 }
 

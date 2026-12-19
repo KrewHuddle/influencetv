@@ -160,21 +160,24 @@ router.post(
   authenticate,
   hostRoles,
   asyncHandler(async (req: AuthedRequest, res) => {
-    const { productId, liveShopId, salePriceCents, startsAt, endsAt, maxUnits } =
+    const { productId, liveShopId, salePriceCents, startsAt, endsAt, maxUnits, channelId } =
       req.body as {
         productId: string; liveShopId?: string; salePriceCents: number;
-        startsAt: string; endsAt: string; maxUnits?: number;
+        startsAt: string; endsAt: string; maxUnits?: number; channelId?: string;
       };
     if (!productId || !salePriceCents || !startsAt || !endsAt) {
       throw badRequest("productId, salePriceCents, startsAt, endsAt required");
     }
-    const product = await query<{ base_price_cents: number; channel_id: string | null }>(
-      `SELECT p.base_price_cents,
+    const product = await query<{ base_price_cents: number; channel_id: string | null; seller_id: string }>(
+      `SELECT p.base_price_cents, p.seller_id,
               (SELECT channel_id FROM live_shops WHERE id=$2) AS channel_id
        FROM products p WHERE p.id=$1`,
       [productId, liveShopId ?? null]
     );
     if (!product.rows[0]) throw notFound("Product not found");
+    if (product.rows[0].seller_id !== req.user!.id && req.user!.role !== "super_admin") throw forbidden("Put your own products on sale");
+    // Without a live shop, the channel the seller is live on.
+    if (!product.rows[0].channel_id && channelId && /^[0-9a-f-]{36}$/i.test(channelId)) product.rows[0].channel_id = channelId;
     if (salePriceCents >= product.rows[0].base_price_cents) {
       throw badRequest("Sale price must be below base price");
     }
@@ -207,7 +210,9 @@ router.get(
       return;
     }
     const { rows } = await query(
-      "SELECT id, product_id, sale_price_cents, starts_at, ends_at, max_units FROM flash_sales WHERE id=$1",
+      `SELECT f.id, f.product_id, f.sale_price_cents, f.starts_at, f.ends_at, f.max_units,
+              p.title, p.thumbnail_url, p.base_price_cents
+         FROM flash_sales f JOIN products p ON p.id = f.product_id WHERE f.id=$1 AND f.is_active`,
       [saleId]
     );
     const unitsRemaining = await redisClient.get(`flashsale:inventory:${saleId}`);

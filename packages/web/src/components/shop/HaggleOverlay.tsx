@@ -29,6 +29,8 @@ interface AuctionState {
   extended: boolean;
   /** What the winner pays for shipping (combined across the show). */
   shippingNote?: string | null;
+  /** No extra time for late bids: the clock ends it. */
+  suddenDeath?: boolean;
 }
 
 interface EndState {
@@ -51,6 +53,7 @@ interface StartedPayload {
   increment: number;
   duration: number;
   shippingNote?: string | null;
+  suddenDeath?: boolean;
 }
 interface BidPayload {
   auctionId: string;
@@ -100,6 +103,7 @@ interface ActiveResponse {
     endsAt?: number;
     bidCount?: number;
     shippingNote?: string | null;
+    suddenDeath?: boolean;
   } | null;
 }
 
@@ -207,6 +211,7 @@ export function HaggleOverlay({ channelId }: { channelId: string }) {
           bidCount: l.bidCount ?? 0,
           extended: false,
           shippingNote: l.shippingNote ?? null,
+          suddenDeath: Boolean(l.suddenDeath),
         });
       })
       .catch(() => {
@@ -236,6 +241,7 @@ export function HaggleOverlay({ channelId }: { channelId: string }) {
         bidCount: 0,
         extended: false,
         shippingNote: p.shippingNote ?? null,
+        suddenDeath: Boolean(p.suddenDeath),
       });
 
     const onBid = (p: BidPayload) =>
@@ -462,6 +468,9 @@ export function HaggleOverlay({ channelId }: { channelId: string }) {
               <p className="line-clamp-1 text-[12px] font-semibold text-itv-text">
                 {auction.title}
               </p>
+              {auction.suddenDeath && (
+                <p className="text-[10px] font-extrabold uppercase tracking-[1px] text-itv-accent">💀 Sudden death · no extra time</p>
+              )}
               {auction.shippingNote && (
                 <p className="line-clamp-1 text-[10px] text-itv-muted">{auction.shippingNote}</p>
               )}
