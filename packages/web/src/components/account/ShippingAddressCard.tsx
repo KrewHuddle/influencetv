@@ -12,10 +12,22 @@ interface Address {
 const EMPTY: Address = { name: "", line1: "", line2: "", city: "", state: "", postalCode: "", country: "US", phone: "" };
 const field = "mt-1 w-full rounded border border-itv-border bg-itv-bg px-3 py-2 text-sm";
 
-/** The address Haggle TV wins ship to. */
-export function ShippingAddressCard({ onSaved }: { onSaved?: () => void }) {
+/** The address Haggle TV wins ship to (or, for sellers, the ship-from address on labels). */
+export function ShippingAddressCard({
+  onSaved,
+  endpoint = "/api/account/shipping-address",
+  title = "Shipping address",
+  blurb = "Where the things you win in a live auction are shipped.",
+  anchor = "shipping",
+}: {
+  onSaved?: () => void;
+  endpoint?: string;
+  title?: string;
+  blurb?: string;
+  anchor?: string;
+}) {
   const { toast } = useToast();
-  const { data, mutate } = useSWR<{ address: Address | null }>("/api/account/shipping-address", swrFetcher);
+  const { data, mutate } = useSWR<{ address: Address | null }>(endpoint, swrFetcher);
   const [a, setA] = useState<Address>(EMPTY);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -31,10 +43,10 @@ export function ShippingAddressCard({ onSaved }: { onSaved?: () => void }) {
   const save = async () => {
     setBusy(true);
     try {
-      await api.put("/api/account/shipping-address", { ...a, country: a.country.toUpperCase() || "US" });
+      await api.put(endpoint, { ...a, country: a.country.toUpperCase() || "US" });
       await mutate();
       setEditing(false);
-      toast({ title: "Shipping address saved" });
+      toast({ title: `${title} saved` });
       onSaved?.();
     } catch (e) {
       const msg = (e as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message;
@@ -45,9 +57,9 @@ export function ShippingAddressCard({ onSaved }: { onSaved?: () => void }) {
   };
 
   return (
-    <Card id="shipping" className="mt-8 p-5">
-      <h2 className="font-display text-lg font-bold text-itv-text">Shipping address</h2>
-      <p className="mb-4 text-sm text-itv-muted">Where the things you win in a live auction are shipped.</p>
+    <Card id={anchor} className="mt-8 p-5">
+      <h2 className="font-display text-lg font-bold text-itv-text">{title}</h2>
+      <p className="mb-4 text-sm text-itv-muted">{blurb}</p>
       {!editing && data?.address ? (
         <div className="flex items-start justify-between gap-4 text-sm">
           <p className="leading-relaxed">

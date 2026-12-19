@@ -56,6 +56,8 @@ const envSchema = z.object({
   JWT_REFRESH_EXPIRY: z.string().default("30d"),
 
   STRIPE_SECRET_KEY: z.string().optional(),
+  // Prepaid shipping labels for Haggle TV sellers (shippo.com). Without it, sellers enter tracking by hand.
+  SHIPPO_API_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   STRIPE_CONNECT_CLIENT_ID: z.string().optional(),
   STRIPE_PREMIUM_PRICE_ID: z.string().optional(),

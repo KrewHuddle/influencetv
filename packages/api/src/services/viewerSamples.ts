@@ -7,6 +7,7 @@ import { query } from "../config/database";
 import { redisClient } from "../config/redis";
 import { logger } from "../config/logger";
 import { syncMoneyIfDue } from "./moneySync";
+import { sellerPayoutSweep } from "./sellerPayouts";
 
 const EVERY_MS = 5 * 60_000;
 
@@ -29,6 +30,7 @@ export function startAnalyticsJobs(): void {
   const tick = () => {
     sampleViewers().catch((err) => logger.warn({ err }, "viewer sample failed"));
     syncMoneyIfDue().catch(() => undefined);
+    sellerPayoutSweep().catch((err) => logger.warn({ err }, "seller payout sweep failed"));
   };
   setTimeout(tick, 30_000);
   setInterval(tick, EVERY_MS).unref();
