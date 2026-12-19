@@ -407,3 +407,64 @@ export function ResumeRow(props: {
     </Row>
   );
 }
+
+export interface TVHaggle {
+  live: Array<{ id: string; title: string | null; seller_name: string; channel_slug: string | null; channel_name: string | null; auction_title: string | null; auction_image: string | null }>;
+  upcoming: Array<{ id: string; title: string | null; starts_at: string; seller_name: string; image: string | null; items: number }>;
+}
+
+/** Haggle TV on the TV home: live auctions to jump into, and the next shows. */
+export function HaggleRow(props: { promo: TVHaggle; onSpot: (s: Spot) => void }) {
+  const { promo, onSpot } = props;
+  const when = (iso: string) =>
+    new Date(iso).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  if (!promo.live.length && !promo.upcoming.length) return null;
+  return (
+    <Row eyebrow="Haggle TV · Live shopping" title={promo.live.length ? "Bidding live right now." : "Live auctions coming up."}>
+      {promo.live.map((l) => (
+        <Link
+          key={l.id}
+          href={`/tv/live/${l.channel_slug}`}
+          data-tv=""
+          onFocus={() =>
+            onSpot({
+              eyebrow: "Haggle TV · Live now",
+              title: l.auction_title ?? l.title ?? `${l.seller_name} is live`,
+              blurb: `Scan the code on screen to bid from your phone. ${l.seller_name}${l.channel_name ? ` on ${l.channel_name}` : ""}.`,
+              image: l.auction_image,
+            })
+          }
+          className="relative block aspect-video w-[21vw] shrink-0 overflow-hidden bg-itv-surface2 outline outline-[0.2vw] outline-itv-accent"
+        >
+          <Art src={l.auction_image} className="h-full w-full" />
+          <span className="absolute left-[0.6vw] top-[0.6vw] bg-itv-accent px-[0.6vw] py-[0.2vw] text-[0.85vw] font-extrabold uppercase text-itv-on-accent">● Live</span>
+          <span aria-hidden className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/85 to-transparent" />
+          <span className="absolute inset-x-[0.8vw] bottom-[0.6vw] line-clamp-2 text-[1.05vw] font-semibold leading-tight">
+            {l.auction_title ?? l.title ?? l.seller_name}
+          </span>
+        </Link>
+      ))}
+      {promo.upcoming.map((u) => (
+        <button
+          key={u.id}
+          type="button"
+          data-tv=""
+          onFocus={() =>
+            onSpot({
+              eyebrow: `Haggle TV · ${when(u.starts_at)}`,
+              title: u.title ?? `${u.seller_name}'s show`,
+              blurb: `${u.seller_name}${u.items ? ` · ${u.items} items` : ""}. Pre-bid and follow at influencetvnetwork.com/shop/shows.`,
+              image: u.image,
+            })
+          }
+          className="relative block aspect-video w-[21vw] shrink-0 overflow-hidden bg-itv-surface2 text-left"
+        >
+          <Art src={u.image} className="h-full w-full opacity-70" />
+          <span className="absolute left-[0.6vw] top-[0.6vw] bg-itv-cyan px-[0.6vw] py-[0.2vw] text-[0.85vw] font-extrabold uppercase text-black">{when(u.starts_at)}</span>
+          <span aria-hidden className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/85 to-transparent" />
+          <span className="absolute inset-x-[0.8vw] bottom-[0.6vw] line-clamp-2 text-[1.05vw] font-semibold leading-tight">{u.title ?? u.seller_name}</span>
+        </button>
+      ))}
+    </Row>
+  );
+}

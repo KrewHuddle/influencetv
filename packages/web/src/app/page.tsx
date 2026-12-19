@@ -9,6 +9,7 @@ import { PromoGrid, type Promo } from "@/components/home/PromoGrid";
 import { LinearPlayer } from "@/components/video/LinearPlayer";
 import { useTuneIn } from "@/hooks/useTuneIn";
 import { DisplayAd } from "@/components/ads/DisplayAd";
+import { HaggleHome } from "@/components/home/HaggleHome";
 
 interface HomeVideo {
   id: string;
@@ -261,6 +262,9 @@ export default function HomePage() {
         )}
       </section>
       <DisplayAd placement="billboard" className={`${WRAP} pt-10`} />
+
+      {/* Haggle TV: live auctions, upcoming shows, sellers to follow */}
+      <HaggleHome wrap={WRAP} />
 
       {/* latest episodes */}
       {episodes.length > 0 ? (
