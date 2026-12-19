@@ -24,6 +24,8 @@ export default function StorefrontPage({
     { shouldRetryOnError: false }
   );
 
+  const { data: ratings } = useSWR<{ average: number | null; count: number }>(`/api/shop/sellers/${sellerId}/ratings`, swrFetcher);
+
   if (isLoading)
     return (
       <div className="px-6 py-6">
@@ -52,6 +54,11 @@ export default function StorefrontPage({
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="font-display text-2xl">{data?.seller?.display_name ?? "Seller"}</h1>
           <FollowSellerButton sellerId={sellerId} />
+          {ratings?.count ? (
+            <span className="text-sm text-itv-muted">
+              <span className="text-itv-gold">★</span> {ratings.average?.toFixed(1)} ({ratings.count} rating{ratings.count === 1 ? "" : "s"})
+            </span>
+          ) : null}
         </div>
         {data?.seller?.bio && (
           <p className="text-sm text-itv-muted">{data.seller.bio}</p>

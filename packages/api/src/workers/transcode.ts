@@ -1,5 +1,6 @@
 import { assertDbConnection } from "../config/database";
 import { startTranscodeWorker } from "./transcodeWorker";
+import { startReplayIngest } from "../services/replays";
 import { startWorkerMetricsServer } from "./metricsServer";
 import { logger } from "../config/logger";
 
@@ -15,6 +16,8 @@ import { logger } from "../config/logger";
 async function main(): Promise<void> {
   await assertDbConnection();
   const worker = startTranscodeWorker();
+  // On the streaming server: turn live show recordings into replays.
+  startReplayIngest();
   startWorkerMetricsServer();
   logger.info(
     { concurrency: process.env.TRANSCODE_CONCURRENCY ?? "2" },

@@ -306,6 +306,7 @@ export async function startAuction(auctionId: string): Promise<{ endsAt: number 
 
   await scheduleHaggleSettlement(auctionId, durationMs);
 
+
   if (a.channel_id) {
     const prod = await query<{ thumbnail_url: string | null }>(
       "SELECT thumbnail_url FROM products WHERE id=$1",
@@ -323,6 +324,21 @@ export async function startAuction(auctionId: string): Promise<{ endsAt: number 
       shippingNote: (await redisClient.hget(kAuction(auctionId), "shippingNote")) || null,
       suddenDeath: !a.auto_extend,
     });
+  }
+  // Pre-bids made before the show become max bids: the highest pre-bidder
+  // opens at the lowest price that beats everyone else's max.
+  const pre = await query<{ user_id: string; max_cents: number }>(
+    "SELECT user_id, max_cents FROM haggle_prebids WHERE auction_id=$1 ORDER BY max_cents DESC, created_at ASC",
+    [auctionId]
+  ).catch(() => ({ rows: [] as Array<{ user_id: string; max_cents: number }> }));
+  if (pre.rows.length) {
+    for (const p of pre.rows) await redisClient.zadd(kProxy(auctionId), String(p.max_cents), p.user_id);
+    const top = pre.rows[0];
+    const second = pre.rows[1]?.max_cents ?? 0;
+    const opening = Math.min(top.max_cents, Math.max(a.starting_bid_cents, second ? second + a.bid_increment_cents : 0));
+    await placeBid(auctionId, top.user_id, opening, top.max_cents, true).catch((err) =>
+      logger.warn({ err, auctionId }, "opening pre-bid failed")
+    );
   }
   return { endsAt };
 }

@@ -272,7 +272,7 @@ router.get(
     );
     if (!seller.rows[0]) throw notFound("Seller not found");
     const products = await query(
-      `SELECT id, title, thumbnail_url, base_price_cents, compare_at_price_cents
+      `SELECT id, title, thumbnail_url, base_price_cents, compare_at_price_cents, accepts_offers, is_digital, kind
        FROM products WHERE seller_id=$1 AND status='approved' ORDER BY created_at DESC`,
       [req.params.sellerId]
     );
@@ -633,7 +633,8 @@ router.get(
   asyncHandler(async (req: AuthedRequest, res) => {
     const { rows } = await query(
       `SELECT o.id, o.order_number, o.status, o.subtotal_cents, o.refunded_cents, o.tracking_number, o.shipping_carrier,
-              o.created_at, o.shipped_at, o.delivered_at,
+              o.created_at, o.shipped_at, o.delivered_at, o.seller_id,
+              (SELECT stars FROM seller_ratings r WHERE r.order_id = o.id) AS my_rating,
               u.display_name AS seller_name,
               COALESCE(json_agg(json_build_object('title', p.title, 'quantity', oi.quantity,
                 'thumbnail_url', p.thumbnail_url, 'unit_price_cents', oi.unit_price_cents))

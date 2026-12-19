@@ -38,6 +38,7 @@ import watchPartyRoutes from "./routes/watchParties";
 import adminRoutes from "./routes/admin";
 import liveShopRoutes from "./routes/liveShops";
 import liveChatRoutes from "./routes/liveChat";
+import haggleExtrasRoutes from "./routes/haggleExtras";
 import channelRoutes from "./routes/channels";
 import portalRoutes from "./routes/portal";
 import mcpRoutes from "./routes/mcp";
@@ -168,6 +169,7 @@ async function bootstrap(): Promise<void> {
   // list/guide/slug routes win; the :id/* sub-paths fall through to here.
   app.use("/api", liveShopRoutes);
   app.use("/api", liveChatRoutes);
+  app.use("/api", haggleExtrasRoutes);
   app.use("/api", scheduleRoutes);
 
   app.use(errorHandler);

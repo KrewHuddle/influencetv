@@ -14,6 +14,8 @@ interface Product {
   base_price_cents: number;
   status: string;
   thumbnail_url?: string | null;
+  accepts_offers?: boolean;
+  kind?: string;
 }
 
 export default function StudioShopPage() {
@@ -80,9 +82,14 @@ export default function StudioShopPage() {
     <div className="mx-auto max-w-3xl px-6 py-6">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-[22px] font-black">Shop</h1>
-        <Link href="/studio/shop/orders" className="text-[12px] font-semibold text-itv-accent">
-          View Orders →
-        </Link>
+        <div className="flex gap-4">
+          <Link href="/studio/shop/offers" className="text-[12px] font-semibold text-itv-accent">
+            Offers →
+          </Link>
+          <Link href="/studio/shop/orders" className="text-[12px] font-semibold text-itv-accent">
+            View Orders →
+          </Link>
+        </div>
       </div>
 
       {/* existing products */}
@@ -92,6 +99,19 @@ export default function StudioShopPage() {
             <span className="text-sm font-medium">{p.title}</span>
             <div className="flex items-center gap-3">
               <span className="text-[11px] uppercase tracking-[1px] text-itv-faint">{p.status}</span>
+              {p.kind !== "affiliate" && (
+                <label className="flex items-center gap-1 text-[11px] text-itv-muted">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(p.accepts_offers)}
+                    onChange={async (e) => {
+                      await api.put(`/api/shop/products/${p.id}/accepts-offers`, { acceptsOffers: e.target.checked }).catch(() => undefined);
+                      void mutate();
+                    }}
+                  />
+                  Take offers
+                </label>
+              )}
               <span className="text-sm">${(p.base_price_cents / 100).toFixed(2)}</span>
             </div>
           </div>
