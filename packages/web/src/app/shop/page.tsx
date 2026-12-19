@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import useSWR from "swr";
+import Link from "next/link";
 import { swrFetcher } from "@/lib/api";
 import { ProductCard, type ProductSummary } from "@/components/shop/ProductCard";
 import { Button } from "@/components/ui/Button";
@@ -24,7 +25,12 @@ export default function ShopPage() {
 
   return (
     <div className="mx-auto max-w-[1400px] px-4 py-6">
-      <h1 className="mb-4 font-display text-2xl font-bold text-itv-text">Shop</h1>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-2xl font-bold text-itv-text">Shop</h1>
+        <Link href="/shop/shows" className="border border-itv-accent px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-[1px] text-itv-accent">
+          ● Live &amp; upcoming shows
+        </Link>
+      </div>
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <PillFilter

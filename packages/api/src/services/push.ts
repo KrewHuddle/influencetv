@@ -83,3 +83,21 @@ export async function pushNewEpisodes(showId: string, videoIds: string[]): Promi
   await pushOnce(`episode:${first.id}`, 30 * 86400, "episodes", msg, "influence");
   if (first.on_transit) await pushOnce(`transit-episode:${first.id}`, 30 * 86400, "episodes", msg, "transit");
 }
+
+/** Push to the phones signed in as these users (e.g. a seller's followers). Never throws. */
+export async function pushToUsers(userIds: string[], msg: PushMessage, app: PushApp = "influence"): Promise<number> {
+  if (!userIds.length) return 0;
+  try {
+    const { rows } = await query<{ token: string }>(
+      "SELECT token FROM push_tokens WHERE user_id = ANY($1::uuid[]) AND app = $2",
+      [userIds, app]
+    );
+    let sent = 0;
+    for (let i = 0; i < rows.length; i += BATCH) sent += await sendBatch(rows.slice(i, i + BATCH).map((r) => r.token), msg);
+    return sent;
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error("[push] user send failed:", (err as Error).message);
+    return 0;
+  }
+}

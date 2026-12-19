@@ -2,7 +2,8 @@ import { Router, type Router as ExpressRouter } from "express";
 import { query } from "../config/database";
 import { redisClient } from "../config/redis";
 import { scheduleFlashSale } from "../config/queue";
-import { authenticate } from "../middleware/auth";
+import { authenticate, optionalAuth } from "../middleware/auth";
+import { notifyFollowersLive } from "../services/sellerFollows";
 import { requireRole } from "../middleware/requireRole";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
@@ -30,16 +31,18 @@ router.post(
   authenticate,
   hostRoles,
   asyncHandler(async (req: AuthedRequest, res) => {
-    const { channelId, title, startsAt, shippingMode } = req.body as {
-      channelId?: string; title: string; startsAt?: string; shippingMode?: string; shippingCapCents?: number;
+    const { channelId, title, startsAt, shippingMode, description } = req.body as {
+      channelId?: string; title: string; startsAt?: string; shippingMode?: string; shippingCapCents?: number; description?: string;
     };
+    if (startsAt && Number.isNaN(Date.parse(startsAt))) throw badRequest("Pick a date and time");
     if (!title) throw badRequest("title required");
     // Shipping for this show; left out, the seller's default applies.
     const ship = shippingMode ? parseShowShipping({ mode: shippingMode, capCents: req.body.shippingCapCents }) : null;
     const { rows } = await query<{ id: string }>(
-      `INSERT INTO live_shops (channel_id, host_id, title, starts_at, shipping_mode, shipping_cap_cents)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-      [channelId ?? null, req.user!.id, title, startsAt ?? null, ship?.mode ?? null, ship?.capCents ?? null]
+      `INSERT INTO live_shops (channel_id, host_id, title, starts_at, shipping_mode, shipping_cap_cents, description)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      [channelId ?? null, req.user!.id, String(title).slice(0, 255), startsAt ?? null, ship?.mode ?? null, ship?.capCents ?? null,
+       description ? String(description).slice(0, 500) : null]
     );
     ok(res, { liveShopId: rows[0].id }, 201);
   })
@@ -54,7 +57,8 @@ router.post(
     const shop = await loadHost(req.params.id);
     if (!shop) throw notFound("Live shop not found");
     if (shop.host_id !== req.user!.id && req.user!.role !== "super_admin") throw forbidden("Not host");
-    await query("UPDATE live_shops SET status='live' WHERE id=$1", [req.params.id]);
+    await query("UPDATE live_shops SET status='live', starts_at=COALESCE(starts_at, NOW()) WHERE id=$1", [req.params.id]);
+    void notifyFollowersLive(req.params.id).catch(() => undefined);
     if (shop.channel_id) {
       await redisClient.set(`liveshop:active:${shop.channel_id}`, req.params.id, "EX", 7200);
       try {
@@ -140,6 +144,93 @@ router.post(
       } catch { /* socket optional */ }
     }
     ok(res, { unpinned: true });
+  })
+);
+
+// GET /api/live-shops/mine — the caller's scheduled and live shows.
+router.get(
+  "/live-shops/mine",
+  authenticate,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const { rows } = await query(
+      `SELECT l.id, l.title, l.description, l.starts_at, l.status, l.channel_id, c.name AS channel_name
+         FROM live_shops l LEFT JOIN channels c ON c.id = l.channel_id
+        WHERE l.host_id = $1 AND l.status IN ('scheduled','live')
+          AND (l.status = 'live' OR l.starts_at IS NULL OR l.starts_at > NOW() - interval '6 hours')
+        ORDER BY l.starts_at ASC NULLS LAST LIMIT 50`,
+      [req.user!.id]
+    );
+    ok(res, { shows: rows });
+  })
+);
+
+// DELETE /api/live-shops/:id — cancel a scheduled show.
+router.delete(
+  "/live-shops/:id",
+  authenticate,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const shop = await loadHost(req.params.id);
+    if (!shop) throw notFound("Show not found");
+    if (shop.host_id !== req.user!.id && req.user!.role !== "super_admin") throw forbidden("Not your show");
+    await query("UPDATE live_shops SET status='cancelled' WHERE id=$1 AND status='scheduled'", [req.params.id]);
+    ok(res, { cancelled: true });
+  })
+);
+
+// GET /api/shop/shows — live now and upcoming shows (public), with follow state.
+router.get(
+  "/shop/shows",
+  optionalAuth,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const { rows } = await query(
+      `SELECT l.id, l.title, l.description, l.starts_at, l.status, l.host_id AS seller_id,
+              COALESCE(u.display_name, u.username) AS seller_name, u.avatar_url,
+              c.slug AS channel_slug, c.name AS channel_name,
+              (SELECT COUNT(*)::int FROM seller_follows f WHERE f.seller_id = l.host_id) AS followers,
+              ${req.user ? "EXISTS (SELECT 1 FROM seller_follows f WHERE f.seller_id = l.host_id AND f.follower_id = $1)" : "FALSE"} AS following
+         FROM live_shops l JOIN users u ON u.id = l.host_id LEFT JOIN channels c ON c.id = l.channel_id
+        WHERE l.status = 'live'
+           OR (l.status = 'scheduled' AND l.starts_at > NOW() - interval '30 minutes' AND l.starts_at < NOW() + interval '30 days')
+        ORDER BY (l.status = 'live') DESC, l.starts_at ASC NULLS LAST
+        LIMIT 100`,
+      req.user ? [req.user.id] : []
+    );
+    ok(res, { live: rows.filter((r) => r.status === "live"), upcoming: rows.filter((r) => r.status === "scheduled") });
+  })
+);
+
+// GET/POST/DELETE /api/shop/sellers/:sellerId/follow
+router.get(
+  "/shop/sellers/:sellerId/follow",
+  optionalAuth,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.sellerId)) throw notFound("Seller not found");
+    const { rows } = await query<{ n: number; me: boolean }>(
+      `SELECT COUNT(*)::int AS n, COALESCE(BOOL_OR(follower_id = $2), FALSE) AS me FROM seller_follows WHERE seller_id = $1`,
+      [req.params.sellerId, req.user?.id ?? null]
+    );
+    ok(res, { followers: rows[0]?.n ?? 0, following: Boolean(rows[0]?.me) });
+  })
+);
+router.post(
+  "/shop/sellers/:sellerId/follow",
+  authenticate,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.sellerId)) throw notFound("Seller not found");
+    if (req.params.sellerId === req.user!.id) throw badRequest("That's you");
+    await query(
+      "INSERT INTO seller_follows (follower_id, seller_id) SELECT $1, id FROM users WHERE id = $2 ON CONFLICT DO NOTHING",
+      [req.user!.id, req.params.sellerId]
+    );
+    ok(res, { following: true });
+  })
+);
+router.delete(
+  "/shop/sellers/:sellerId/follow",
+  authenticate,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    await query("DELETE FROM seller_follows WHERE follower_id=$1 AND seller_id=$2", [req.user!.id, req.params.sellerId]);
+    ok(res, { following: false });
   })
 );
 
