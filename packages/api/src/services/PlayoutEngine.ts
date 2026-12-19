@@ -592,6 +592,19 @@ export class PlayoutEngine {
         "-f", "flv", out,
       ];
     }
+    // A channel can have its own holding picture: art/channels/<slug>-slate.jpg
+    // in the website's public folder (shipped with the repo).
+    const still = join(__dirname, "../../../web/public/art/channels", `${this.slug}-slate.jpg`);
+    if (this.slug && existsSync(still)) {
+      return [
+        "-re", "-loop", "1", "-framerate", "30", "-i", still,
+        "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+        "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+        "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-b:v", "800k", "-g", "60",
+        "-c:a", "aac", "-b:a", "96k",
+        "-f", "flv", out,
+      ];
+    }
     const text = withText
       ? [
           "-vf",
