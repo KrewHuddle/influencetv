@@ -1,6 +1,7 @@
-import React, { useMemo } from "react";
+import React, { useCallback, useMemo, useRef } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { WebView } from "react-native-webview";
+import { useFocusEffect } from "expo-router";
 import { SITE_URL } from "@/lib/config";
 
 interface Props {
@@ -55,9 +56,19 @@ function onYouTubeIframeAPIReady(){
 </script></body></html>`;
   }, [videoId, startAt, autoPlay, live]);
 
+  // Pause when another screen opens on top; resume when the viewer returns.
+  const web = useRef<{ injectJavaScript: (js: string) => void } | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      web.current?.injectJavaScript("try{player&&player.playVideo&&player.playVideo()}catch(e){};true;");
+      return () => web.current?.injectJavaScript("try{player&&player.pauseVideo&&player.pauseVideo()}catch(e){};true;");
+    }, []),
+  );
+
   return (
     <View style={[styles.box, style]}>
       <WebView
+        ref={web as never}
         source={{ html, baseUrl: SITE_URL }}
         style={styles.web}
         allowsInlineMediaPlayback

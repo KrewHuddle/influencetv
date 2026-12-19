@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { useEvent, useEventListener } from "expo";
+import { useFocusEffect } from "expo-router";
 import { VideoAirPlayButton, VideoView, useVideoPlayer } from "expo-video";
 import { useWatchBeat, type WatchTarget } from "@/lib/watchBeat";
 import { CastButton, useCast, useIsCasting } from "@/lib/cast";
@@ -80,6 +81,30 @@ export function HlsPlayer({
     if (autoPlay) player.play();
     else player.pause();
   }, [autoPlay, player]);
+
+  // Stop when another screen opens on top (a show picked from the live
+  // channel), and pick back up when the viewer comes back.
+  const playOnReturn = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (playOnReturn.current) {
+        playOnReturn.current = false;
+        try {
+          player.play();
+        } catch {
+          /* player gone */
+        }
+      }
+      return () => {
+        try {
+          playOnReturn.current = player.playing;
+          player.pause();
+        } catch {
+          /* player already released */
+        }
+      };
+    }, [player]),
+  );
 
   useEventListener(player, "timeUpdate", ({ currentTime }) => {
     onProgress?.(currentTime, player.duration);
