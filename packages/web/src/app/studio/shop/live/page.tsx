@@ -9,6 +9,7 @@ import { useSocket } from "@/hooks/useSocket";
 import { useToast } from "@/components/ui/Toast";
 import { ShowShippingPicker } from "@/components/shop/ShowShippingPicker";
 import { ShowExtrasControls } from "@/components/shop/ShowExtrasControls";
+import { ScheduleShows } from "@/components/shop/ScheduleShows";
 import {
   Badge,
   Button,
@@ -697,6 +698,22 @@ export default function LiveShopControlPage() {
 
   /* ---------------------------- session controls ---------------------------- */
 
+  // Go live with a show scheduled ahead of time (followers get the alert).
+  const goLiveWith = useCallback(
+    async (showId: string) => {
+      try {
+        await apiPost(`/api/live-shops/${showId}/start`, {});
+        setLiveShopId(showId);
+        setLiveShopOn(true);
+        toast({ title: "You're live", description: "Followers are getting an alert." });
+      } catch (e) {
+        const msg = (e as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message;
+        toast({ title: "Couldn't start the show", description: msg ?? "Try again.", variant: "error" });
+      }
+    },
+    [toast]
+  );
+
   const toggleLiveShop = useCallback(async () => {
     try {
       if (liveShopOn) {
@@ -900,6 +917,7 @@ export default function LiveShopControlPage() {
             )}
           </Card>
           <ShowExtrasControls channelId={channelId} liveShopId={liveShopId} product={selected} />
+          <ScheduleShows channelId={channelId} live={liveShopOn} onGoLive={(id) => void goLiveWith(id)} />
         </div>
 
         {/* RIGHT — stats */}

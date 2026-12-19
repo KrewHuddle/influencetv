@@ -4,6 +4,7 @@ import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import { Badge, Skeleton } from "@/components/ui";
 import { ProductCard, type ProductSummary } from "@/components/shop/ProductCard";
+import { FollowSellerButton } from "@/components/shop/FollowSellerButton";
 
 interface Storefront {
   seller: { display_name: string | null; bio?: string | null; banner_url?: string | null };
@@ -48,7 +49,10 @@ export default function StorefrontPage({
   return (
     <div className="px-6 py-6">
       <div className="mb-6">
-        <h1 className="font-display text-2xl">{data?.seller?.display_name ?? "Seller"}</h1>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="font-display text-2xl">{data?.seller?.display_name ?? "Seller"}</h1>
+          <FollowSellerButton sellerId={sellerId} />
+        </div>
         {data?.seller?.bio && (
           <p className="text-sm text-itv-muted">{data.seller.bio}</p>
         )}
