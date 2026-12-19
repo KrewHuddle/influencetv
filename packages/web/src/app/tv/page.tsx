@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import { exitTVApp, useTVNav } from "@/components/tv/useTVNav";
-import { ChannelRow, HaggleRow, LiveRow, ResumeRow, Rows, ShowRow, ShowsRow, Spot, Spotlight, TallRow, TVChannel, TVShow, TVVideo, VideoRow, tvSwr, videoSpot, type TVHaggle } from "@/components/tv/TVParts";
+import { ChannelRow, EventsRow, HaggleRow, LiveRow, ResumeRow, Rows, ShowRow, ShowsRow, Spot, Spotlight, TallRow, TVChannel, TVShow, TVVideo, VideoRow, tvSwr, videoSpot, type TVHaggle } from "@/components/tv/TVParts";
 import { continueWatching, type RecentVideo } from "@/lib/tvLibrary";
 
 /**
@@ -63,6 +63,7 @@ export default function TVHomePage() {
         {latest.length > 0 ? (
           <VideoRow eyebrow="Fresh conversations" title="Latest on the network." videos={latest} onSpot={setSpot} start lead />
         ) : null}
+        {haggle ? <EventsRow promo={haggle} onSpot={setSpot} /> : null}
         {haggle ? <HaggleRow promo={haggle} onSpot={setSpot} /> : null}
         {shows.length > 0 ? <ShowsRow eyebrow="Series" title="Shows." shows={shows} onSpot={setSpot} /> : null}
         {shorts.length > 0 ? <TallRow eyebrow="Shorts and clips · More on Transit TV" title="The short version." videos={shorts} onSpot={setSpot} /> : null}

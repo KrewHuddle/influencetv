@@ -216,6 +216,9 @@ sub showHero(item as Dynamic)
     else if item.kind = "channel"
         m.heroKicker.text = "CHANNEL"
         m.watchNowText.text = "OK  Browse"
+    else if item.kind = "event"
+        m.heroKicker.text = "HAGGLE TV EVENT  ·  " + item.whenText
+        m.watchNowText.text = "OK  How to RSVP"
     else
         m.heroKicker.text = "ON DEMAND"
         m.watchNowText.text = "OK  Watch Now"

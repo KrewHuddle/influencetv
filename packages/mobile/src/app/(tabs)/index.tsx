@@ -14,6 +14,7 @@ import { formatDuration, type Channel, type NowPlaying, type ShowSummary, type V
 import { continueWatching, useLibrary } from "@/store/library";
 
 interface HagglePromo {
+  events?: { id: string; slug: string; title: string; coverUrl: string | null; startsAt: string; phase: "upcoming" | "live" | "ended"; channelSlug: string | null; sellers: { name: string }[] }[];
   live: { id: string; title: string | null; seller_name: string; channel_slug: string | null; auction_title: string | null; auction_image: string | null }[];
   upcoming: { id: string; title: string | null; starts_at: string; seller_name: string; image: string | null; items: number }[];
 }
@@ -114,7 +115,27 @@ export default function Home() {
           </View>
         ) : null}
 
-        {!(haggle?.live?.length || haggle?.upcoming?.length) ? (
+        <Rail
+          title="Haggle TV · Events"
+          data={(haggle?.events ?? []).filter((e) => e.phase !== "ended")}
+          keyOf={(e) => e.id}
+          action={{ label: "All events", onPress: () => void WebBrowser.openBrowserAsync(`${SITE_URL}/events`) }}
+          render={(e) => (
+            <Card
+              title={e.title}
+              subtitle={
+                e.phase === "live"
+                  ? `Live now${e.sellers.length ? ` · ${e.sellers[0].name}` : ""}`
+                  : `${new Date(e.startsAt).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+              }
+              image={e.coverUrl}
+              badge={e.phase === "live" ? "live" : undefined}
+              width={card}
+              onPress={() => router.push(`/events/${e.slug}`)}
+            />
+          )}
+        />
+        {!(haggle?.live?.length || haggle?.upcoming?.length || haggle?.events?.length) ? (
           <Pressable
             onPress={() => void WebBrowser.openBrowserAsync(`${SITE_URL}/shop/shows`)}
             accessibilityRole="link"

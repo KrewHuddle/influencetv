@@ -228,4 +228,26 @@ export const aiContentTools: AiTool[] = [
     run: async (ctx, a) =>
       ctx.api("PATCH", `/api/transit/admin/shows/${(await showOf(ctx, a)).id}`, pick(a, ["category", "genres", "tags", "freeEpisodes", "coinPrice", "featuredRank"])),
   },
+  {
+    name: "list_upcoming_events",
+    description:
+      "Haggle TV events coming up or live now (launch nights, new-seller showcases): title, time, featured sellers, RSVP count, cover image, the public link and a ready-to-post social caption. For the Marketing Bot: post each event with its link a few days before, the day before and when it goes live.",
+    inputSchema: obj({}, []),
+    run: async (ctx) => {
+      const r = await ctx.api("GET", "/api/events");
+      const events = (r.events as Row[]) ?? [];
+      // The detail has the caption and calendar links.
+      return Promise.all(
+        events.map(async (e) => {
+          const d = await ctx.api("GET", `/api/events/${String(e.slug)}`).catch(() => null);
+          const ev = (d?.event ?? {}) as Row;
+          return {
+            title: e.title, tagline: e.tagline, startsAt: e.startsAt, endsAt: e.endsAt, live: e.phase === "live",
+            sellers: ((e.sellers as Row[]) ?? []).map((s) => s.name), rsvps: e.rsvpCount, coverImage: e.coverUrl,
+            link: ev.url, caption: ev.shareText,
+          };
+        })
+      );
+    },
+  },
 ];

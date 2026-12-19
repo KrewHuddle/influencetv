@@ -26,6 +26,21 @@ type Props = StackScreenProps<RootStackParamList, "Home">;
 
 type Status = "loading" | "ready" | "error";
 
+interface HaggleEvent {
+  id: string;
+  slug: string;
+  title: string;
+  tagline: string | null;
+  coverUrl: string | null;
+  startsAt: string;
+  phase: "upcoming" | "live" | "ended";
+  channelSlug: string | null;
+  sellers: { name: string }[];
+}
+
+const eventWhen = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
 // TV rows skip vertical videos and Transit TV episodes (they have their own app).
 const tvFriendly = (items: VideoSummary[]) =>
   items.filter((v) => !v.is_vertical && v.channel_slug !== TRANSIT_SLUG);
@@ -39,9 +54,16 @@ export function HomeScreen({ navigation }: Props) {
   const [resume, setResume] = useState<RecentVideo[]>([]);
   const [now, setNow] = useState<NowPlaying | null>(null);
   const [status, setStatus] = useState<Status>("loading");
+  const [events, setEvents] = useState<HaggleEvent[]>([]);
+  const [picked, setPicked] = useState<HaggleEvent | null>(null);
 
   const load = useCallback(async () => {
     void getContinueWatching().then(setResume);
+    // Haggle TV events (launch nights, showcases); not essential.
+    api
+      .get<{ events?: HaggleEvent[] }>("/api/shop/home-promo")
+      .then((d) => setEvents((d.events ?? []).filter((e) => e.phase !== "ended")))
+      .catch(() => undefined);
     const [ch, nw, tr, sh, bc] = await Promise.allSettled([
       api.get<{ channels: Channel[] }>("/api/channels"),
       api.get<{ items: VideoSummary[] }>(
@@ -213,6 +235,42 @@ export function HomeScreen({ navigation }: Props) {
         </View>
       </View>
 
+      <Rail title="HAGGLE TV EVENTS">
+        {events.map((e) => (
+          <MediaCard
+            key={e.id}
+            title={e.title}
+            subtitle={
+              e.phase === "live"
+                ? `Live now${e.sellers.length ? ` \u00B7 ${e.sellers[0].name}` : ""}`
+                : eventWhen(e.startsAt)
+            }
+            imageUrl={e.coverUrl}
+            badge={e.phase === "live" ? "live" : null}
+            width={320}
+            height={180}
+            onSelect={() => {
+              const ch = channels.find((c) => c.slug === (e.channelSlug ?? "haggle-tv"));
+              if (e.phase === "live" && ch) navigation.navigate("ChannelPlayer", { channelId: ch.id, slug: ch.slug });
+              else setPicked(e);
+            }}
+          />
+        ))}
+      </Rail>
+      {picked ? (
+        <View style={styles.eventInfo}>
+          <Text style={styles.eventWhen}>{eventWhen(picked.startsAt)}</Text>
+          <Text style={styles.eventTitle}>{picked.title}</Text>
+          {picked.tagline ? <Text style={styles.eventBody}>{picked.tagline}</Text> : null}
+          {picked.sellers.length ? (
+            <Text style={styles.eventBody}>With {picked.sellers.map((s) => s.name).join(", ")}</Text>
+          ) : null}
+          <Text style={styles.eventBody}>
+            RSVP free for a reminder on your phone: influencetvnetwork.com/events/{picked.slug}
+          </Text>
+        </View>
+      ) : null}
+
       <Rail title="CONTINUE WATCHING">
         {resume.map((v) => (
           <MediaCard
@@ -328,4 +386,15 @@ const styles = StyleSheet.create({
   },
   messageTitle: { color: COLORS.white, fontSize: 40, fontWeight: "800" },
   messageBody: { color: COLORS.textSecondary, fontSize: 24, marginBottom: 16 },
+  eventInfo: {
+    marginHorizontal: SAFE.x,
+    marginTop: -8,
+    marginBottom: 16,
+    padding: 20,
+    borderRadius: 10,
+    backgroundColor: COLORS.surface2,
+  },
+  eventWhen: { color: COLORS.cyan, fontSize: 18, fontWeight: "700" },
+  eventTitle: { color: COLORS.white, fontSize: 26, fontWeight: "800", marginTop: 4 },
+  eventBody: { color: COLORS.textSecondary, fontSize: 18, marginTop: 6 },
 });
