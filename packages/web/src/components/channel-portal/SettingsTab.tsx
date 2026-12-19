@@ -57,9 +57,9 @@ export function SettingsTab({
         <ChannelArtField
           channelId={channel.id}
           kind="poster"
-          label="Poster"
-          spec="Tall, 2:3. Best at 1000 × 1500 px."
-          where="Shown in Find your channel on the website and the TV app."
+          label="Channel tile"
+          spec="Square, 1:1. Best at 1080 × 1080 px."
+          where="Shown in Find your channel on the website and the TV app. Keep the logo and words in the middle; corners may be covered by the channel number."
           url={channel.artwork_url ?? null}
           onChanged={onSaved}
         />
