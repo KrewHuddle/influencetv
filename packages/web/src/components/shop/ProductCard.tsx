@@ -11,6 +11,8 @@ export interface ProductSummary {
   compare_at_price_cents?: number | null;
   seller_name?: string | null;
   seller_username?: string | null;
+  kind?: "sold" | "affiliate";
+  affiliate_network?: string | null;
 }
 
 export function ProductCard({ product }: { product: ProductSummary }) {
@@ -25,7 +27,7 @@ export function ProductCard({ product }: { product: ProductSummary }) {
                 src={product.thumbnail_url}
                 alt={product.title}
                 loading="lazy"
-                className="h-full w-full object-cover"
+                className="h-full w-full object-contain"
               />
             )}
           </div>
@@ -33,12 +35,16 @@ export function ProductCard({ product }: { product: ProductSummary }) {
             <h3 className="line-clamp-1 text-[13px] font-semibold text-itv-text">
               {product.title}
             </h3>
-            <PriceTag
-              cents={product.base_price_cents}
-              compareAtCents={product.compare_at_price_cents}
-              size="sm"
-              className="mt-1"
-            />
+            {product.kind === "affiliate" && !product.base_price_cents ? (
+              <p className="mt-1 text-[12px] font-semibold text-itv-accent">See price at {product.affiliate_network || "the retailer"}</p>
+            ) : (
+              <PriceTag
+                cents={product.base_price_cents}
+                compareAtCents={product.compare_at_price_cents}
+                size="sm"
+                className="mt-1"
+              />
+            )}
           </div>
         </Card>
       </Link>
