@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "start": "react-native-tvos start",
-    "android": "react-native-tvos run-android",
+    "android": "react-native-tvos run-android --mode firetvDebug",
+    "android:googletv": "react-native-tvos run-android --mode googletvDebug --appId com.influencetvnetwork.tv",
     "build:release": "bash scripts/build-release.sh",
     "lint": "tsc --noEmit",
     "test": "echo \"no tests\" && exit 0"

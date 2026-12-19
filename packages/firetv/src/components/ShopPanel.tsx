@@ -1,14 +1,14 @@
 import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
-import { COLORS, SAFE } from "../lib/constants";
+import { COLORS, SAFE, TV_PLATFORM } from "../lib/constants";
 
 // Haggle on the TV: scan the code with a phone to buy on the website.
 
 export const SITE_URL = "https://influencetvnetwork.com";
 /** Product page link; v/c say which video or channel sold it (for the creator's credit). */
 export const productUrl = (id: string, from?: { v?: string | null; c?: string | null }) => {
-  const q = [from?.v ? `v=${from.v}` : "", from?.c ? `c=${from.c}` : "", "src=firetv"].filter(Boolean).join("&");
+  const q = [from?.v ? `v=${from.v}` : "", from?.c ? `c=${from.c}` : "", `src=${TV_PLATFORM}`].filter(Boolean).join("&");
   return `${SITE_URL}/shop/product/${id}?${q}`;
 };
 

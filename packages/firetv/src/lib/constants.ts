@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 // The API is served from the main domain (nginx routes /api and /socket.io);
 // there is no api. subdomain in DNS.
 export const API_URL = "https://app.influencetvnetwork.com";
@@ -29,3 +30,10 @@ export const COLORS = {
 
 /** 10-foot UI safe area: keep content off the outer 5% of the screen. */
 export const SAFE = { x: 64, y: 36 };
+
+/**
+ * Which TV this is: the same app ships to Fire TV (Amazon Appstore) and to
+ * Google TV / Android TV (Google Play). Used to label watch time and links.
+ */
+const maker = String((Platform.constants as { Manufacturer?: string }).Manufacturer ?? "").toLowerCase();
+export const TV_PLATFORM: "firetv" | "googletv" = maker === "amazon" ? "firetv" : "googletv";
