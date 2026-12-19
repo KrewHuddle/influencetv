@@ -20,7 +20,7 @@ const uuid = () =>
   });
 
 let anon: string | null = null;
-async function anonId(): Promise<string> {
+export async function anonId(): Promise<string> {
   if (anon) return anon;
   try {
     anon = (await AsyncStorage.getItem("itv-anon")) ?? uuid();
