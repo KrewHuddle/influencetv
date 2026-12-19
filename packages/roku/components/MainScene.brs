@@ -145,6 +145,8 @@ sub onPick(msg as Object)
     else if item.kind = "channel"
         m.spinner.visible = true
         request({ kind: "channelPage", id: item.slug, title: item.title })
+    else if item.kind = "event"
+        showError(item.title + ": " + item.whenText + ". " + item.description)
     else
         m.queue = invalid
         playVideo(item.itemId)

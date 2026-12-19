@@ -71,7 +71,10 @@ export default function ShowsPage() {
   return (
     <div className="mx-auto max-w-4xl px-6 py-8">
       <h1 className="font-display text-3xl">Live shows</h1>
-      <p className="mt-1 text-sm text-itv-muted">Live auctions, flash sales and giveaways. Follow a seller to get an alert when they go live.</p>
+      <p className="mt-1 text-sm text-itv-muted">
+        Live auctions, flash sales and giveaways. Follow a seller to get an alert when they go live.{" "}
+        <Link href="/events" className="font-medium text-itv-accent hover:underline">See launch nights and events</Link>
+      </p>
 
       <h2 className="mt-8 text-[12px] font-extrabold uppercase tracking-[1px] text-itv-accent">Live now</h2>
       <ul className="mt-3 space-y-3">

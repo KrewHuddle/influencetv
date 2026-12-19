@@ -8,6 +8,7 @@ import { redisClient } from "../config/redis";
 import { logger } from "../config/logger";
 import { syncMoneyIfDue } from "./moneySync";
 import { sellerPayoutSweep } from "./sellerPayouts";
+import { runEventReminders } from "./haggleEvents";
 import { haggleTvSweep } from "./haggleTv";
 
 const EVERY_MS = 5 * 60_000;
@@ -37,4 +38,6 @@ export function startAnalyticsJobs(): void {
   setInterval(tick, EVERY_MS).unref();
   // Haggle TV turns end on the minute, not up to five minutes late.
   setInterval(() => haggleTvSweep().catch((err) => logger.warn({ err }, "haggle tv sweep failed")), 60_000).unref();
+  // Event reminders (day before, hour before, at the start) go out on the minute.
+  setInterval(() => runEventReminders().catch((err) => logger.warn({ err }, "event reminders failed")), 60_000).unref();
 }

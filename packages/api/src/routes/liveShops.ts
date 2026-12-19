@@ -13,6 +13,8 @@ import { badRequest, forbidden, notFound } from "../middleware/errorHandler";
 import { getIo, rooms } from "../sockets";
 import { parseShowShipping } from "./shop";
 import type { AuthedRequest } from "../types";
+import { upcomingEvents } from "./events";
+
 
 const router: ExpressRouter = Router();
 const hostRoles = requireRole("seller", "creator", "super_admin");
@@ -310,7 +312,10 @@ router.get(
       ...live.rows,
       ...auctions.rows.map((a) => ({ id: `auction-${a.auction_id}`, title: null, ...a })),
     ].slice(0, 8);
-    ok(res, { live: liveNow, upcoming: upcoming.rows, sellers: sellers.rows });
+    // Launch nights and other events: live first, then soonest.
+    const events = await upcomingEvents(8).catch(() => []);
+    events.sort((a, b) => (a.phase === "live" ? 0 : 1) - (b.phase === "live" ? 0 : 1));
+    ok(res, { live: liveNow, upcoming: upcoming.rows, sellers: sellers.rows, events });
   })
 );
 

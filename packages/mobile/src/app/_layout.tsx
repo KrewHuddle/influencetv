@@ -46,6 +46,7 @@ export default function RootLayout() {
         <Stack.Screen name="live/[slug]" options={{ title: "" }} />
         <Stack.Screen name="watch/[id]" options={{ title: "" }} />
         <Stack.Screen name="show/[slug]" options={{ title: "" }} />
+        <Stack.Screen name="events/[slug]" options={{ title: "" }} />
         <Stack.Screen name="channel/[slug]" options={{ title: "" }} />
       </Stack>
     </>

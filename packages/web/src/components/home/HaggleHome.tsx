@@ -3,6 +3,7 @@
 import Link from "next/link";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
+import { eventWhen, type EventCard } from "@/lib/events";
 
 interface LiveItem {
   id: string;
@@ -39,13 +40,14 @@ const when = (iso: string) =>
  * sellers to follow. With nothing live or coming up, it invites sellers instead.
  */
 export function HaggleHome({ wrap }: { wrap: string }) {
-  const { data } = useSWR<{ live: LiveItem[]; upcoming: Upcoming[]; sellers: Seller[] }>("/api/shop/home-promo", swrFetcher, {
+  const { data } = useSWR<{ live: LiveItem[]; upcoming: Upcoming[]; sellers: Seller[]; events?: EventCard[] }>("/api/shop/home-promo", swrFetcher, {
     refreshInterval: 60000,
     shouldRetryOnError: false,
   });
   if (!data) return null;
   const { live, upcoming, sellers } = data;
-  const empty = !live.length && !upcoming.length;
+  const events = data.events ?? [];
+  const empty = !live.length && !upcoming.length && !events.length;
 
   return (
     <section className={`${wrap} pt-16 sm:pt-20`} aria-labelledby="haggle-home">
@@ -60,6 +62,45 @@ export function HaggleHome({ wrap }: { wrap: string }) {
           All shows →
         </Link>
       </div>
+
+      {events.length > 0 && (
+        <div className="mt-7 grid gap-4 md:grid-cols-[2fr_1fr]">
+          <Link href={`/events/${events[0].slug}`} className="group relative block overflow-hidden border border-itv-accent bg-itv-surface">
+            <div className="relative aspect-[21/9] bg-itv-surface2">
+              {events[0].coverUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={events[0].coverUrl} alt="" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]" />
+              ) : null}
+              <span className={`absolute left-3 top-3 px-2 py-1 text-[11px] font-extrabold uppercase tracking-[1px] ${events[0].phase === "live" ? "bg-itv-accent text-itv-on-accent" : "bg-black/70 text-white"}`}>
+                {events[0].phase === "live" ? "Live now" : "Event"}
+              </span>
+            </div>
+            <div className="p-4">
+              <p className="text-[12px] font-bold text-itv-cyan">{eventWhen(events[0].startsAt)}</p>
+              <p className="mt-1 text-[18px] font-extrabold leading-snug group-hover:text-itv-accent">{events[0].title}</p>
+              {events[0].sellers.length > 0 && <p className="text-xs text-itv-muted">with {events[0].sellers.map((s) => s.name).join(", ")}</p>}
+              <p className="mt-2 text-[13px] font-semibold text-itv-accent">{events[0].phase === "live" ? "Watch live →" : "RSVP free →"}</p>
+            </div>
+          </Link>
+          <div className="flex flex-col gap-3">
+            {events.slice(1, 4).map((e) => (
+              <Link key={e.id} href={`/events/${e.slug}`} className="group flex gap-3 border border-itv-border bg-itv-surface p-2 hover:border-itv-cyan">
+                <div className="aspect-video w-28 shrink-0 bg-itv-surface2">
+                  {e.coverUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={e.coverUrl} alt="" className="h-full w-full object-cover" />
+                  ) : null}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-itv-cyan">{e.phase === "live" ? "Live now" : eventWhen(e.startsAt)}</p>
+                  <p className="line-clamp-2 text-[14px] font-bold group-hover:text-itv-accent">{e.title}</p>
+                </div>
+              </Link>
+            ))}
+            <Link href="/events" className="text-[13px] font-semibold text-itv-accent hover:underline">All events →</Link>
+          </div>
+        </div>
+      )}
 
       {live.length > 0 && (
         <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

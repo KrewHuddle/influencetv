@@ -84,6 +84,58 @@ function channelNode(ch as Object) as Object
     return n
 end function
 
+' A Haggle TV event tile. Live with its channel: plays it. Otherwise it
+' shows where to RSVP.
+function eventNode(e as Object, ch as Dynamic) as Object
+    if ch <> invalid
+        n = channelNode(ch)
+        n.id = "ev:" + e.id
+        n.title = safeStr(e.title)
+        n.shortDescriptionLine1 = safeStr(e.title)
+        n.shortDescriptionLine2 = "Live event now"
+        n.description = safeStr(e.tagline)
+        if e.coverUrl <> invalid and e.coverUrl <> ""
+            art = localCopy(safeStr(e.coverUrl), "ev_" + e.id)
+            n.HDPosterUrl = art
+            n.FHDPosterUrl = art
+        end if
+        return n
+    end if
+    n = CreateObject("roSGNode", "ContentNode")
+    n.id = "ev:" + e.id
+    n.title = safeStr(e.title)
+    n.shortDescriptionLine1 = safeStr(e.title)
+    whenText = eventWhenText(safeStr(e.startsAt))
+    n.shortDescriptionLine2 = whenText
+    who = ""
+    if e.sellers <> invalid
+        for each s in e.sellers
+            if who <> "" then who = who + ", "
+            who = who + safeStr(s.name)
+        end for
+    end if
+    desc = safeStr(e.tagline)
+    if who <> "" then desc = desc + " With " + who + "."
+    n.description = desc + " RSVP free at influencetvnetwork.com/events/" + safeStr(e.slug)
+    art = localCopy(safeStr(e.coverUrl), "ev_" + e.id)
+    n.HDPosterUrl = art
+    n.FHDPosterUrl = art
+    n.addFields({ kind: "event", itemId: e.id, slug: safeStr(e.slug), progress: 0.0, whenText: whenText })
+    return n
+end function
+
+' "Thu Jan 14  7:00 PM" in the Roku's own time zone.
+function eventWhenText(iso as String) as String
+    sec = isoSeconds(iso)
+    if sec = 0 then return ""
+    d = CreateObject("roDateTime")
+    d.FromSeconds(sec)
+    d.ToLocalTime()
+    days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    return days[d.GetDayOfWeek()] + " " + months[d.GetMonth() - 1] + " " + d.GetDayOfMonth().ToStr() + "  " + clockText(sec)
+end function
+
 ' An on-demand video tile.
 function videoNode(v as Object) as Object
     n = CreateObject("roSGNode", "ContentNode")
@@ -173,6 +225,25 @@ function buildHome() as Dynamic
         for each ch in live.channels
             if ch.is_main <> true and ch.hls_output_url <> invalid and ch.requires_premium <> true and ch.is_feed <> true and ch.slug <> TransitSlug()
                 row.appendChild(channelNode(ch))
+            end if
+        end for
+    end if
+    addRow(root, row)
+
+    ' Haggle TV events (launch nights, showcases): watch live ones, RSVP to the
+    ' next on a phone. Not essential: skipped if it fails.
+    promo = getJson("/api/shop/home-promo")
+    row = newRow("Haggle TV Events", "events")
+    if promo <> invalid and promo.events <> invalid
+        for each e in promo.events
+            if e.phase = "live" or e.phase = "upcoming"
+                liveCh = invalid
+                if e.phase = "live" and live <> invalid and live.channels <> invalid
+                    for each ch in live.channels
+                        if ch.slug = e.channelSlug and ch.hls_output_url <> invalid then liveCh = ch
+                    end for
+                end if
+                row.appendChild(eventNode(e, liveCh))
             end if
         end for
     end if

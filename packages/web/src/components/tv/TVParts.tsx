@@ -409,6 +409,7 @@ export function ResumeRow(props: {
 }
 
 export interface TVHaggle {
+  events?: Array<{ id: string; slug: string; title: string; tagline: string | null; coverUrl: string | null; startsAt: string; phase: "upcoming" | "live" | "ended"; channelSlug: string | null; sellers: Array<{ name: string }> }>;
   live: Array<{ id: string; title: string | null; seller_name: string; channel_slug: string | null; channel_name: string | null; auction_title: string | null; auction_image: string | null }>;
   upcoming: Array<{ id: string; title: string | null; starts_at: string; seller_name: string; image: string | null; items: number }>;
 }
@@ -486,6 +487,66 @@ export function HaggleRow(props: { promo: TVHaggle; onSpot: (s: Spot) => void })
           <span className="absolute inset-x-[0.8vw] bottom-[0.6vw] line-clamp-2 text-[1.05vw] font-semibold leading-tight">{u.title ?? u.seller_name}</span>
         </button>
       ))}
+    </Row>
+  );
+}
+
+/** Haggle TV events (launch nights, showcases) on the TV home: watch live ones, RSVP to the next from a phone. */
+export function EventsRow(props: { promo: TVHaggle; onSpot: (s: Spot) => void }) {
+  const events = (props.promo.events ?? []).filter((e) => e.phase !== "ended");
+  if (!events.length) return null;
+  const when = (iso: string) =>
+    new Date(iso).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const live = events.some((e) => e.phase === "live");
+  return (
+    <Row eyebrow="Haggle TV · Events" title={live ? "Live event now." : "Coming up on Haggle TV."}>
+      {events.map((e) => {
+        const who = e.sellers.map((s) => s.name).join(", ");
+        const spot: Spot = {
+          eyebrow: e.phase === "live" ? "Haggle TV · Live now" : `Haggle TV · ${when(e.startsAt)}`,
+          title: e.title,
+          blurb:
+            e.phase === "live"
+              ? `${who ? `With ${who}. ` : ""}Press select to watch. Scan the code on screen to buy from your phone.`
+              : `${e.tagline ? e.tagline + " " : ""}${who ? `With ${who}. ` : ""}RSVP free for a reminder at influencetvnetwork.com/events/${e.slug}`,
+          image: e.coverUrl,
+        };
+        const inner = (
+          <>
+            <Art src={e.coverUrl} className={`h-full w-full ${e.phase === "live" ? "" : "opacity-80"}`} />
+            <span
+              className={`absolute left-[0.6vw] top-[0.6vw] px-[0.6vw] py-[0.2vw] text-[0.85vw] font-extrabold uppercase ${
+                e.phase === "live" ? "bg-itv-accent text-itv-on-accent" : "bg-itv-cyan text-black"
+              }`}
+            >
+              {e.phase === "live" ? "● Live" : when(e.startsAt)}
+            </span>
+            <span aria-hidden className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/85 to-transparent" />
+            <span className="absolute inset-x-[0.8vw] bottom-[0.6vw] line-clamp-2 text-[1.05vw] font-semibold leading-tight">{e.title}</span>
+          </>
+        );
+        return e.phase === "live" ? (
+          <Link
+            key={e.id}
+            href={`/tv/live/${e.channelSlug ?? "haggle-tv"}`}
+            data-tv=""
+            onFocus={() => props.onSpot(spot)}
+            className="relative block aspect-video w-[21vw] shrink-0 overflow-hidden bg-itv-surface2 outline outline-[0.2vw] outline-itv-accent"
+          >
+            {inner}
+          </Link>
+        ) : (
+          <button
+            key={e.id}
+            type="button"
+            data-tv=""
+            onFocus={() => props.onSpot(spot)}
+            className="relative block aspect-video w-[21vw] shrink-0 overflow-hidden bg-itv-surface2 text-left"
+          >
+            {inner}
+          </button>
+        );
+      })}
     </Row>
   );
 }
