@@ -43,7 +43,7 @@ export default function Home() {
     if (ch.status === "fulfilled") setChannels(ch.value.channels ?? []);
     // Haggle TV live auctions and upcoming shows (not essential: ignore failures).
     void api.get<HagglePromo>("/api/shop/home-promo").then(setHaggle).catch(() => undefined);
-    if (sh.status === "fulfilled") setShows(sh.value ?? []);
+    if (sh.status === "fulfilled") setShows((sh.value ?? []).filter((s) => s.channel_slug !== TRANSIT_SLUG));
     if (bc.status === "fulfilled") setRows((bc.value.channels ?? []).filter((r) => !r.channel.is_feed && r.channel.slug !== TRANSIT_SLUG));
     setFailed([ch, sh, bc].every((r) => r.status === "rejected"));
   }, []);

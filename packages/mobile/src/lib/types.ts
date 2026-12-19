@@ -66,6 +66,7 @@ export interface ShowSummary {
   banner_url?: string | null;
   image_url?: string | null;
   channel_name?: string | null;
+  channel_slug?: string | null;
   episode_count?: number;
 }
 
