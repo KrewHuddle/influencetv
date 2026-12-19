@@ -10,6 +10,7 @@ import { PriceTag } from "@/components/ui/PriceTag";
 import { rememberSourceFromUrl, type HaggleSource } from "@/lib/haggleSource";
 import { API_URL } from "@/lib/constants";
 import { MakeOffer } from "@/components/shop/MakeOffer";
+import { VariantPicker, cartItemFor, type ProductVariant } from "@/components/shop/VariantPicker";
 
 interface Product {
   id: string;
@@ -33,13 +34,16 @@ export default function ProductDetailPage({
   const { productId } = params;
   const router = useRouter();
   const add = useCartStore((s) => s.add);
-  const { data, error, mutate } = useSWR<{ product: Product }>(
+  const { data, error, mutate } = useSWR<{ product: Product; variants?: ProductVariant[] }>(
     `/api/shop/products/${productId}`,
     swrFetcher,
     { shouldRetryOnError: false }
   );
   const product = data?.product;
   const [source, setSource] = useState<HaggleSource>({});
+  const variants = data?.variants ?? [];
+  const [variantId, setVariantId] = useState<string | null>(null);
+  const needsPick = variants.length > 1 && !variantId;
   useEffect(() => setSource(rememberSourceFromUrl()), []);
 
   if (error)
@@ -55,14 +59,10 @@ export default function ProductDetailPage({
   if (!product)
     return <div className="p-8 text-sm text-itv-muted">Loading…</div>;
 
-  const addToCart = () => {
-    add({
-      productId: product.id,
-      title: product.title,
-      priceCents: product.base_price_cents,
-      quantity: 1,
-      thumbnail: product.thumbnail_url,
-    });
+  const addToCart = (): boolean => {
+    if (needsPick) return false;
+    add(cartItemFor(product, variants, variantId ?? (variants.length === 1 ? variants[0].id : null)));
+    return true;
   };
 
   return (
@@ -94,6 +94,9 @@ export default function ProductDetailPage({
             />
           )}
         </p>
+        {product.kind !== "affiliate" && (
+          <VariantPicker variants={variants} value={variantId} onChange={setVariantId} basePriceCents={product.base_price_cents} />
+        )}
         {product.description && (
           <p className="mb-6 text-sm text-itv-muted">{product.description}</p>
         )}
@@ -116,12 +119,12 @@ export default function ProductDetailPage({
           </div>
         ) : (
         <div className="flex gap-2">
-          <Button onClick={addToCart}>Add to Cart</Button>
+          <Button disabled={needsPick} onClick={() => addToCart()}>{needsPick ? "Pick a size" : "Add to Cart"}</Button>
           <Button
             variant="ghost"
+            disabled={needsPick}
             onClick={() => {
-              addToCart();
-              router.push("/shop/checkout");
+              if (addToCart()) router.push("/shop/checkout");
             }}
           >
             Buy Now

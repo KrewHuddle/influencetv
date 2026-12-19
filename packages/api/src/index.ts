@@ -67,6 +67,7 @@ import shippingAddressRoutes from "./routes/shippingAddress";
 import orderRoutes from "./routes/orders";
 import bookRoutes from "./routes/books";
 import eventRoutes from "./routes/events";
+import podRoutes from "./routes/pod";
 import factoryRoutes from "./routes/factory";
 import factoryProductionRoutes from "./routes/factoryProduction";
 import factoryProgrammingRoutes from "./routes/factoryProgramming";
@@ -166,6 +167,7 @@ async function bootstrap(): Promise<void> {
   app.use("/api/orders", orderRoutes);
   app.use("/api/books", bookRoutes);
   app.use("/api/events", eventRoutes);
+  app.use("/api/pod", podRoutes);
   app.use("/api/factory", factoryRoutes);
   app.use("/api/factory", factoryProductionRoutes);
   app.use("/api/factory", factoryProgrammingRoutes);

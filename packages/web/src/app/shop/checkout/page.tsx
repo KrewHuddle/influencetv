@@ -12,7 +12,10 @@ import {
   useElements,
 } from "@stripe/react-stripe-js";
 import { apiPost } from "@/lib/api";
-import { useCartStore } from "@/store/cartStore";
+import useSWR from "swr";
+import { swrFetcher } from "@/lib/api";
+import { lineKey, useCartStore, type CartItem } from "@/store/cartStore";
+import { cartItemFor, type ProductVariant } from "@/components/shop/VariantPicker";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -61,7 +64,7 @@ function CheckoutContent() {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [address, setAddress] = useState({ name: "", line1: "", city: "", zip: "" });
+  const [address, setAddress] = useState({ name: "", line1: "", line2: "", city: "", state: "", zip: "", country: "US" });
   // Ebooks and audiobooks only: nothing to ship, so no address.
   const allDigital = items.length > 0 && items.every((i) => i.digital);
 
@@ -131,20 +134,23 @@ function CheckoutContent() {
 
       <div className="mb-6 space-y-2">
         {items.map((i) => (
-          <div key={i.productId} className="flex items-center justify-between rounded-lg border border-itv-border bg-itv-surface p-3 text-sm">
-            <span>{i.title}</span>
+          <div key={lineKey(i)} className="flex items-center justify-between rounded-lg border border-itv-border bg-itv-surface p-3 text-sm">
+            <span>
+              {i.title}
+              {!i.variantId && <PickSize item={i} />}
+            </span>
             <div className="flex items-center gap-3">
               <input
                 type="number"
                 min={1}
                 value={i.quantity}
-                onChange={(e) => setQuantity(i.productId, Number(e.target.value))}
+                onChange={(e) => setQuantity(lineKey(i), Number(e.target.value))}
                 className="w-14 rounded border border-itv-border bg-itv-bg px-2 py-1"
               />
               <PriceTag cents={i.priceCents * i.quantity} size="sm" />
               <button
                 aria-label="Remove item"
-                onClick={() => remove(i.productId)}
+                onClick={() => remove(lineKey(i))}
                 className="text-itv-faint transition-colors hover:text-itv-live"
               >
                 <X size={14} />
@@ -166,8 +172,10 @@ function CheckoutContent() {
               <h2 className="font-display text-sm">Shipping</h2>
               <Input label="Name" value={address.name} onChange={(e) => setAddress({ ...address, name: e.target.value })} />
               <Input label="Address" value={address.line1} onChange={(e) => setAddress({ ...address, line1: e.target.value })} />
-              <div className="grid grid-cols-2 gap-3">
+              <Input label="Apt, suite (optional)" value={address.line2} onChange={(e) => setAddress({ ...address, line2: e.target.value })} />
+              <div className="grid grid-cols-3 gap-3">
                 <Input label="City" value={address.city} onChange={(e) => setAddress({ ...address, city: e.target.value })} />
+                <Input label="State" maxLength={30} value={address.state} onChange={(e) => setAddress({ ...address, state: e.target.value })} />
                 <Input label="ZIP" value={address.zip} onChange={(e) => setAddress({ ...address, zip: e.target.value })} />
               </div>
             </>
@@ -184,6 +192,38 @@ function CheckoutContent() {
         <p className="text-sm text-itv-live">Stripe is not configured.</p>
       )}
     </div>
+  );
+}
+
+/**
+ * An item added without a size (from a quick "Add" button) whose product has
+ * several: pick one here, before paying.
+ */
+function PickSize({ item }: { item: CartItem }) {
+  const { data } = useSWR<{ product: { id: string; title: string; base_price_cents: number; thumbnail_url: string | null; is_digital?: boolean }; variants?: ProductVariant[] }>(
+    `/api/shop/products/${item.productId}`,
+    swrFetcher,
+    { shouldRetryOnError: false, revalidateOnFocus: false }
+  );
+  const { add, remove } = useCartStore();
+  const variants = data?.variants ?? [];
+  if (!data || variants.length < 2) return null;
+  return (
+    <select
+      aria-label="Pick a size or option"
+      defaultValue=""
+      onChange={(e) => {
+        if (!e.target.value) return;
+        remove(lineKey(item));
+        add({ ...cartItemFor(data.product, variants, e.target.value), quantity: item.quantity });
+      }}
+      className="ml-2 rounded border border-itv-accent bg-itv-bg px-2 py-0.5 text-xs"
+    >
+      <option value="">Pick a size…</option>
+      {variants.map((v) => (
+        <option key={v.id} value={v.id}>{v.name ?? "Option"}</option>
+      ))}
+    </select>
   );
 }
 

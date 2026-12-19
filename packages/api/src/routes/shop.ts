@@ -173,7 +173,7 @@ router.get(
     // The retailer link is only handed out through the tracked /out redirect.
     delete (rows[0] as Record<string, unknown>).affiliate_url;
     const variants = await query(
-      "SELECT id, name, sku, price_cents, inventory_count, option1_name, option1_value FROM product_variants WHERE product_id=$1",
+      "SELECT id, name, sku, price_cents, inventory_count, option1_name, option1_value FROM product_variants WHERE product_id=$1 AND is_enabled ORDER BY position NULLS LAST, created_at, name",
       [req.params.productId]
     );
     ok(res, { product: rows[0], variants: variants.rows });
@@ -340,10 +340,11 @@ router.post(
       platform_fee_percent: string | number | null;
       book_format: string | null;
       file_ready: boolean;
+      pod_product_id: string | null;
     }>(
       `SELECT id, seller_id, base_price_cents, inventory_count, track_inventory, status, kind,
               shipping_cents, requires_shipping, is_digital, platform_fee_percent, book_format,
-              (digital_uploaded_at IS NOT NULL) AS file_ready
+              (digital_uploaded_at IS NOT NULL) AS file_ready, pod_product_id
        FROM products WHERE id = ANY($1::uuid[])`,
       [ids]
     );
@@ -383,6 +384,19 @@ router.post(
         throw badRequest("Insufficient inventory", "OUT_OF_STOCK");
       }
       let unit = p.base_price_cents;
+      // A size or color: its own price, and it must belong to this product.
+      // Print-on-demand items with several choices need one picked.
+      const vrows = await query<{ id: string; price_cents: number | null; is_enabled: boolean }>(
+        "SELECT id, price_cents, is_enabled FROM product_variants WHERE product_id = $1",
+        [p.id]
+      );
+      if (item.variantId) {
+        const v = vrows.rows.find((x) => x.id === item.variantId);
+        if (!v || !v.is_enabled) throw badRequest("That size or option isn't available", "VARIANT_UNAVAILABLE");
+        if (v.price_cents != null && v.price_cents > 0) unit = v.price_cents;
+      } else if (vrows.rows.filter((x) => x.is_enabled).length > 1 && p.pod_product_id) {
+        throw badRequest("Pick a size or option first", "VARIANT_REQUIRED");
+      }
       if (flash && flash.productId === p.id) {
         if (flash.unitsKey) {
           const left = await redisClient.decrby(flash.unitsKey, item.quantity);

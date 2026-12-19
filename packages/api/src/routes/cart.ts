@@ -21,6 +21,9 @@ interface StoredItem {
   digital?: boolean;
 }
 
+/** A cart line: the product, or the product in one size or color. */
+const lineKey = (productId: string, variantId?: string | null) => (variantId ? `${productId}:${variantId}` : productId);
+
 async function readCart(userId: string): Promise<StoredItem[]> {
   const hash = await redisClient.hgetall(key(userId));
   return Object.values(hash).map((v) => JSON.parse(v) as StoredItem);
@@ -54,14 +57,27 @@ router.post(
     if (!p) throw notFound("Product not found");
     if (p.status !== "approved") throw badRequest("Product not available");
 
-    const existing = await redisClient.hget(key(req.user!.id), productId);
+    // A size or color is its own cart line, at its own price.
+    let title = p.title;
+    let price = p.base_price_cents;
+    if (variantId) {
+      const v = await query<{ name: string | null; price_cents: number | null }>(
+        "SELECT name, price_cents FROM product_variants WHERE id = $1 AND product_id = $2 AND is_enabled",
+        [variantId, productId]
+      );
+      if (!v.rows[0]) throw badRequest("That size or option isn't available");
+      if (v.rows[0].name) title = `${p.title} — ${v.rows[0].name}`;
+      if (v.rows[0].price_cents) price = v.rows[0].price_cents;
+    }
+    const field = lineKey(productId, variantId);
+    const existing = await redisClient.hget(key(req.user!.id), field);
     const prevQty = existing ? (JSON.parse(existing) as StoredItem).quantity : 0;
     const item: StoredItem = {
-      productId, variantId: variantId ?? null, title: p.title,
-      priceCents: p.base_price_cents, thumbnail: p.thumbnail_url, quantity: prevQty + qty,
+      productId, variantId: variantId ?? null, title,
+      priceCents: price, thumbnail: p.thumbnail_url, quantity: prevQty + qty,
       digital: p.is_digital,
     };
-    await redisClient.hset(key(req.user!.id), productId, JSON.stringify(item));
+    await redisClient.hset(key(req.user!.id), field, JSON.stringify(item));
     ok(res, { item }, 201);
   })
 );

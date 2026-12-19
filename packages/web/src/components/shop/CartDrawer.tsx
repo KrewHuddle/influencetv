@@ -10,7 +10,7 @@ import {
   useStripe,
   useElements,
 } from "@stripe/react-stripe-js";
-import { useCartStore } from "@/store/cartStore";
+import { lineKey, useCartStore } from "@/store/cartStore";
 import { apiPost } from "@/lib/api";
 import { Button, PriceTag } from "@/components/ui";
 
@@ -147,7 +147,7 @@ export function CartDrawer() {
             <>
               <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
                 {items.map((i) => (
-                  <div key={i.productId} className="flex gap-3">
+                  <div key={lineKey(i)} className="flex gap-3">
                     <div className="h-12 w-12 shrink-0 overflow-hidden rounded-md bg-itv-surface3">
                       {i.thumbnail && (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -171,7 +171,7 @@ export function CartDrawer() {
                       <div className="mt-2 flex items-center gap-2">
                         <QtyBtn
                           label="Decrease quantity"
-                          onClick={() => setQuantity(i.productId, i.quantity - 1)}
+                          onClick={() => setQuantity(lineKey(i), i.quantity - 1)}
                         >
                           <Minus size={13} />
                         </QtyBtn>
@@ -180,13 +180,13 @@ export function CartDrawer() {
                         </span>
                         <QtyBtn
                           label="Increase quantity"
-                          onClick={() => setQuantity(i.productId, i.quantity + 1)}
+                          onClick={() => setQuantity(lineKey(i), i.quantity + 1)}
                         >
                           <Plus size={13} />
                         </QtyBtn>
                         <button
                           aria-label="Remove item"
-                          onClick={() => remove(i.productId)}
+                          onClick={() => remove(lineKey(i))}
                           className="ml-auto text-itv-faint transition-colors hover:text-itv-live"
                         >
                           <Trash2 size={15} />

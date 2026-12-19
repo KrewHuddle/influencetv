@@ -12,6 +12,7 @@ const NAV = [
   { href: "/studio/moments", label: "Product moments" },
   { href: "/studio/books", label: "Books" },
   { href: "/studio/events", label: "Events" },
+  { href: "/studio/print-on-demand", label: "Print on demand" },
   { href: "/studio/community", label: "Community" },
   { href: "/studio/patrons", label: "Patrons" },
   { href: "/studio/analytics", label: "Analytics" },
