@@ -203,6 +203,10 @@ export class PlayoutEngine {
     );
     if (curated[0]) return curated[0];
 
+    // A channel with its own holding picture (e.g. Haggle TV) fills gaps only
+    // with its own videos (show replays), then the holding picture; never
+    // with whatever else is in the network library.
+    const ownOnly = this.slug ? existsSync(this.slatePath()) : false;
     const { rows } = await query<ScheduleItem>(
       `SELECT v.id AS video_id, v.title, v.s3_original_key, v.s3_mezzanine_key,
               v.hls_url, v.thumbnail_url, c.slug, v.duration_seconds,
@@ -215,8 +219,9 @@ export class PlayoutEngine {
          -- Not upright phone clips, and not an advertiser's spot.
          AND v.is_vertical IS NOT TRUE
          AND NOT EXISTS (SELECT 1 FROM ad_campaigns ac WHERE ac.video_id = v.id)
+         AND ($2::boolean IS FALSE OR v.channel_id = c.id)
        ORDER BY random() LIMIT 1`,
-      [this.channelId]
+      [this.channelId, ownOnly]
     );
     return rows[0] ?? null;
   }
@@ -580,6 +585,11 @@ export class PlayoutEngine {
 
   private static slateTextOk = true;
 
+  /** This channel's own holding picture, if it has one. */
+  private slatePath(): string {
+    return join(__dirname, "../../../web/public/art/channels", `${this.slug}-slate.jpg`);
+  }
+
   private buildSlateArgs(withText: boolean): string[] {
     const out = `rtmp://localhost/vod/${this.slug}`;
     const custom = process.env.SLATE_PATH;
@@ -594,7 +604,7 @@ export class PlayoutEngine {
     }
     // A channel can have its own holding picture: art/channels/<slug>-slate.jpg
     // in the website's public folder (shipped with the repo).
-    const still = join(__dirname, "../../../web/public/art/channels", `${this.slug}-slate.jpg`);
+    const still = this.slatePath();
     if (this.slug && existsSync(still)) {
       return [
         "-re", "-loop", "1", "-framerate", "30", "-i", still,
