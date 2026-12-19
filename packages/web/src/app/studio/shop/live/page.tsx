@@ -8,6 +8,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useSocket } from "@/hooks/useSocket";
 import { useToast } from "@/components/ui/Toast";
 import { ShowShippingPicker } from "@/components/shop/ShowShippingPicker";
+import { ShowExtrasControls } from "@/components/shop/ShowExtrasControls";
 import {
   Badge,
   Button,
@@ -261,14 +262,14 @@ function LaunchForm({
 
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium uppercase tracking-wide text-itv-muted">
-          Auto-extend
+          {autoExtend ? "Late bids add time" : "💀 Sudden death: no extra time"}
         </span>
         <Button
           variant={autoExtend ? "primary" : "subtle"}
           size="sm"
           onClick={() => setAutoExtend((v) => !v)}
         >
-          {autoExtend ? "On" : "Off"}
+          {autoExtend ? "Switch to sudden death" : "Add time on late bids"}
         </Button>
       </div>
 
@@ -898,6 +899,7 @@ export default function LiveShopControlPage() {
               </span>
             )}
           </Card>
+          <ShowExtrasControls channelId={channelId} liveShopId={liveShopId} product={selected} />
         </div>
 
         {/* RIGHT — stats */}

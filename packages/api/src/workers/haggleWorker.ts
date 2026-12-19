@@ -8,8 +8,11 @@ import {
 import { bullConnection } from "../config/redis";
 import { settleAuction, retryHagglePayment } from "../services/HaggleEngine";
 import { logger } from "../config/logger";
+import { endGiveaway } from "../services/giveaways";
 
 async function settle(job: Job<HaggleSettlementJob>): Promise<void> {
+  // Giveaways ride the same timed queue (auctionId holds the giveaway id).
+  if (job.name === "giveaway") return endGiveaway(job.data.auctionId);
   await settleAuction(job.data.auctionId);
 }
 

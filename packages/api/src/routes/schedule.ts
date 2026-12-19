@@ -832,11 +832,11 @@ router.get(
   asyncHandler(async (req, res) => {
     const channelId = req.params.channelId;
     if (!isUuid(channelId)) {
-      ok(res, { videoId: null, products: [], pinned: null, auction: null });
+      ok(res, { videoId: null, products: [], pinned: null, auction: null, flash: null, giveaway: null });
       return;
     }
     // A live host's pinned product and live auction, for TVs with no socket.
-    const live = await liveSelling(channelId).catch(() => ({ pinned: null, auction: null }));
+    const live = await liveSelling(channelId).catch(() => ({ pinned: null, auction: null, flash: null, giveaway: null }));
     let videoId: string | null = null;
     const pl = (await loadPlaylists([channelId])).get(channelId);
     if (pl) {
@@ -872,7 +872,12 @@ interface LivePin { productId: string; title: string; price: number; thumbnail?:
 interface LiveAuction { id: string; title: string; currentBid: number; startingBid: number; endsAt: string | null; bidUrl: string }
 
 /** What a live host is selling on a channel right now: a pinned product and/or a live auction. */
-async function liveSelling(channelId: string): Promise<{ pinned: LivePin | null; auction: LiveAuction | null }> {
+async function liveSelling(channelId: string): Promise<{
+  pinned: LivePin | null;
+  auction: LiveAuction | null;
+  flash: { productId: string; title: string; priceCents: number; endsAt: string } | null;
+  giveaway: { title: string; endsAt: string; enterUrl: string } | null;
+}> {
   const raw = await redisClient.get(`pinnedproduct:${channelId}`);
   let pinned: LivePin | null = null;
   if (raw) {
@@ -902,7 +907,29 @@ async function liveSelling(channelId: string): Promise<{ pinned: LivePin | null;
       }
     }
   }
-  return { pinned, auction };
+  // A flash sale or a giveaway also shows on TVs as a QR code.
+  let flash: { productId: string; title: string; priceCents: number; endsAt: string } | null = null;
+  const fsId = await redisClient.get(`flashsale:active:${channelId}`);
+  if (fsId) {
+    const { rows } = await query<{ product_id: string; title: string; sale_price_cents: number; ends_at: Date }>(
+      `SELECT f.product_id, p.title, f.sale_price_cents, f.ends_at FROM flash_sales f JOIN products p ON p.id=f.product_id
+        WHERE f.id=$1 AND f.is_active`,
+      [fsId]
+    );
+    const f = rows[0];
+    if (f) flash = { productId: f.product_id, title: f.title, priceCents: f.sale_price_cents, endsAt: f.ends_at.toISOString() };
+  }
+  let giveaway: { title: string; endsAt: string; enterUrl: string } | null = null;
+  const gId = await redisClient.get(`giveaway:active:${channelId}`);
+  if (gId) {
+    const { rows } = await query<{ title: string; ends_at: Date; slug: string }>(
+      `SELECT g.title, g.ends_at, c.slug FROM giveaways g JOIN channels c ON c.id=g.channel_id WHERE g.id=$1 AND g.status='live'`,
+      [gId]
+    );
+    const g = rows[0];
+    if (g) giveaway = { title: g.title, endsAt: g.ends_at.toISOString(), enterUrl: `${env.FRONTEND_URL}/live/${g.slug}?src=tv` };
+  }
+  return { pinned, auction, flash, giveaway };
 }
 
 /** Phone push: "<channel> is live". Public channels only; once per 30 minutes. */

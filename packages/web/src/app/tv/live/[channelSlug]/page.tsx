@@ -8,7 +8,7 @@ import { usePlaylistBreak } from "@/components/video/LinearPlayer";
 import { fireAdBeacon } from "@/components/video/VideoPlayer";
 import { TVPlayer } from "@/components/tv/TVPlayer";
 import { useTVNav } from "@/components/tv/useTVNav";
-import { TVAuctionTag, TVBuyTag, TVGiveTag, type TVAuction, type TVProduct } from "@/components/tv/TVShop";
+import { TVAuctionTag, TVBuyTag, TVGiveTag, TVGiveawayTag, type TVAuction, type TVProduct } from "@/components/tv/TVShop";
 import { useWatchBeatTicks } from "@/lib/watchBeat";
 import { AdCounter } from "@/components/ads/AdCounter";
 
@@ -41,9 +41,13 @@ export default function TVLivePage() {
     products: TVProduct[];
     pinned?: { productId: string; title: string; price: number; thumbnail?: string | null } | null;
     auction?: TVAuction | null;
+    flash?: { productId: string; title: string; priceCents: number; endsAt: string } | null;
+    giveaway?: { title: string; endsAt: string; enterUrl: string } | null;
   }>(channel?.id ? `/api/channels/${channel.id}/now-shopping` : null, swrFetcher, { refreshInterval: 10_000, shouldRetryOnError: false });
   const auction = shopping?.auction ?? null;
-  const buy: TVProduct | undefined = shopping?.pinned
+  const buy: TVProduct | undefined = shopping?.flash
+    ? { product_id: shopping.flash.productId, title: `⚡ ${shopping.flash.title}`, base_price_cents: shopping.flash.priceCents }
+    : shopping?.pinned
     ? { product_id: shopping.pinned.productId, title: shopping.pinned.title, base_price_cents: shopping.pinned.price, thumbnail_url: shopping.pinned.thumbnail }
     : shopping?.videoId
       ? shopping.products[0]
@@ -116,8 +120,9 @@ export default function TVLivePage() {
     {auction ? (
       <TVAuctionTag auction={auction} />
     ) : buy ? (
-      <TVBuyTag product={buy} videoId={shopping?.pinned ? null : shopping?.videoId} channelId={channel.id} />
+      <TVBuyTag product={buy} videoId={shopping?.pinned || shopping?.flash ? null : shopping?.videoId} channelId={channel.id} />
     ) : null}
+    {shopping?.giveaway && <TVGiveawayTag title={shopping.giveaway.title} enterUrl={shopping.giveaway.enterUrl} />}
     </>
   );
 }

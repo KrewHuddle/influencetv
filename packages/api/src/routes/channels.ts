@@ -65,6 +65,7 @@ router.get(
             currentWinner: winnerName,
             currentWinnerId: winnerId,
             shippingNote: live.shippingNote || null,
+            suddenDeath: live.suddenDeath === "1",
           }
         : null,
     });

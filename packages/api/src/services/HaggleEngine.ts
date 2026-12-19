@@ -21,6 +21,7 @@ import { stripe, stripeEnabled } from "../config/stripe";
 import { awardPoints } from "./PointsEngine";
 import {
   scheduleHaggleSettlement,
+  haggleSettlementQueue,
   scheduleHagglePaymentRetry,
 } from "../config/queue";
 import { presignDownload } from "../utils/s3";
@@ -298,6 +299,7 @@ export async function startAuction(auctionId: string): Promise<{ endsAt: number 
     extendThreshold: a.extend_threshold_seconds ?? 10,
     extensionCount: a.extension_count ?? 0,
     maxExtensions: a.max_extensions ?? 5,
+    suddenDeath: a.auto_extend ? "0" : "1",
     shippingNote: (await shippingNote(a.product_id, a.seller_id, a.channel_id, a.live_shop_id).catch(() => null)) ?? "",
   });
   if (a.channel_id) await redisClient.set(kActive(a.channel_id), auctionId);
@@ -319,6 +321,7 @@ export async function startAuction(auctionId: string): Promise<{ endsAt: number 
       increment: a.bid_increment_cents,
       duration: a.duration_seconds,
       shippingNote: (await redisClient.hget(kAuction(auctionId), "shippingNote")) || null,
+      suddenDeath: !a.auto_extend,
     });
   }
   return { endsAt };
@@ -326,6 +329,21 @@ export async function startAuction(auctionId: string): Promise<{ endsAt: number 
 
 // ──────────────────────────────────────────────────────── settleAuction ──
 export async function settleAuction(auctionId: string): Promise<void> {
+  // Late bids and "+30s" push the end time back after this job was queued:
+  // if the clock still has time, check again when it runs out.
+  const endsAtNow = Number(await redisClient.hget(kAuction(auctionId), "endsAt")) || 0;
+  const status = await redisClient.hget(kAuction(auctionId), "status");
+  if (status === "live" && endsAtNow - Date.now() > 300) {
+    await haggleSettlementQueue.add(
+      "settle",
+      { auctionId },
+      { delay: endsAtNow - Date.now(), jobId: `settle-${auctionId}-${endsAtNow}`, removeOnComplete: true }
+    );
+    return;
+  }
+  // Settle once, ever: a second job for the same auction must not charge again.
+  const first = await redisClient.set(`haggle:settled:${auctionId}`, "1", "EX", 7 * 86400, "NX");
+  if (!first) return;
   // block new bids, 500ms grace for in-flight requests
   await redisClient.hset(kAuction(auctionId), "status", "ending");
   await new Promise((r) => setTimeout(r, 500));
