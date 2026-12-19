@@ -91,7 +91,12 @@ export async function syncMoney(opts: { full?: boolean } = {}): Promise<number> 
     const bt = typeof c.balance_transaction === "object" ? c.balance_transaction : null;
     const app = category.startsWith("transit") ? "transit" : "influence";
     // With a destination charge the network keeps only its application fee.
-    const network = c.transfer_data?.destination ? c.application_fee_amount ?? 0 : c.amount;
+    // Held marketplace payments (the network pays the seller later) say what the network keeps.
+    const network = md.networkFeeCents
+      ? Math.min(c.amount, Number(md.networkFeeCents) || 0)
+      : c.transfer_data?.destination
+        ? c.application_fee_amount ?? 0
+        : c.amount;
     await query(
       `INSERT INTO money_ledger (charge_id, created_at, app, category, amount_cents, fee_cents, network_cents,
                                  refunded_cents, channel_id, description, synced_at)

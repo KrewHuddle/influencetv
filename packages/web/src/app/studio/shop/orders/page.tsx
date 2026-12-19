@@ -5,6 +5,8 @@ import { api, swrFetcher } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { LabelBuyer } from "@/components/shop/LabelBuyer";
+import { ShippingAddressCard } from "@/components/account/ShippingAddressCard";
 
 interface Order {
   id: string;
@@ -20,6 +22,24 @@ interface Order {
   items_summary: string | null;
   created_at: string;
   shipment_group?: string | null;
+  shipped_at?: string | null;
+  payout_status?: string | null;
+  payout_cents?: number | null;
+  label_url?: string | null;
+  label_cost_cents?: number;
+  tracking_status?: string | null;
+}
+
+/** When the seller gets the money for an order (paid after delivery). */
+function payoutLine(o: Order): string | null {
+  if (o.payout_status === "released") return `Paid to you: ${money(o.payout_cents ?? 0)}`;
+  if (o.payout_status === "none") return null;
+  if (o.payout_status !== "held") return null;
+  if (o.shipped_at) {
+    const by = new Date(new Date(o.shipped_at).getTime() + 7 * 86400000);
+    return `Paid to you when delivered (by ${by.toLocaleDateString()} at the latest)`;
+  }
+  return "Paid to you once it's delivered — ship it to get paid";
 }
 
 const CARRIERS = ["USPS", "UPS", "FedEx", "DHL", "Other"];
@@ -35,6 +55,9 @@ export default function SellerOrdersPage() {
   const [tracking, setTracking] = useState<Record<string, string>>({});
   const [carrier, setCarrier] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [labelFor, setLabelFor] = useState<string | null>(null);
+  const { data: shipFromData } = useSWR<{ labels: boolean }>("/api/shop/ship-from", swrFetcher);
+  const labels = shipFromData?.labels ?? false;
   // Combined shipping: unshipped orders one buyer got in one show share a box.
   const boxes = new Map<string, Order[]>();
   for (const o of data?.items ?? []) {
@@ -72,7 +95,9 @@ export default function SellerOrdersPage() {
   return (
     <div className="px-6 py-6">
       <h1 className="mb-1 font-display text-2xl">Orders</h1>
-      <p className="mb-6 text-sm text-itv-muted">Ship paid orders, then mark them delivered. Refunds go back to the buyer&apos;s card.</p>
+      <p className="mb-6 text-sm text-itv-muted">
+        Ship paid orders. You&apos;re paid when the package is delivered (or 7 days after you ship). Refunds go back to the buyer&apos;s card.
+      </p>
       <div className="space-y-2">
         {(data?.items ?? []).map((o) => {
           const left = o.subtotal_cents - (o.refunded_cents ?? 0);
@@ -106,8 +131,18 @@ export default function SellerOrdersPage() {
                   {o.tracking_number && (
                     <p className="mt-1 text-xs text-itv-faint">
                       {o.shipping_carrier ?? "Tracking"}: {o.tracking_number}
+                      {o.tracking_status ? ` · ${o.tracking_status.toLowerCase().replace("_", " ")}` : ""}
+                      {o.label_url && (
+                        <>
+                          {" · "}
+                          <a href={o.label_url} target="_blank" rel="noreferrer" className="text-itv-cyan underline">
+                            Label PDF
+                          </a>
+                        </>
+                      )}
                     </p>
                   )}
+                  {payoutLine(o) && <p className="mt-1 text-xs text-itv-muted">💵 {payoutLine(o)}</p>}
                 </div>
                 <Badge>{o.status}</Badge>
               </div>
@@ -137,7 +172,15 @@ export default function SellerOrdersPage() {
                   >
                     {together.length > 0 ? `Mark box shipped (${together.length + 1} orders)` : "Mark Shipped"}
                   </Button>
+                  {labels && addr?.line1 && o.payout_status === "held" && (
+                    <Button className="text-xs" variant="subtle" onClick={() => setLabelFor(labelFor === o.id ? null : o.id)}>
+                      {labelFor === o.id ? "Close" : "Buy a label"}
+                    </Button>
+                  )}
                 </div>
+              )}
+              {labelFor === o.id && (o.status === "paid" || o.status === "processing") && (
+                <LabelBuyer orderId={o.id} onDone={() => void mutate()} />
               )}
               <div className="mt-3 flex flex-wrap gap-2">
                 {o.status === "shipped" && (
@@ -161,6 +204,14 @@ export default function SellerOrdersPage() {
         })}
         {!data?.items?.length && <p className="text-sm text-itv-muted">No orders yet.</p>}
       </div>
+      {labels && (
+        <ShippingAddressCard
+          endpoint="/api/shop/ship-from"
+          title="Ship-from address"
+          blurb="The return address printed on your prepaid labels."
+          anchor="ship-from"
+        />
+      )}
     </div>
   );
 }

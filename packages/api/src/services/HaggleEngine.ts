@@ -17,7 +17,7 @@
  */
 import { query, transaction } from "../config/database";
 import { redisClient } from "../config/redis";
-import { stripe, stripeEnabled } from "../config/stripe";
+import { stripe, stripeEnabled, HAGGLE_REFERRAL_SHARE } from "../config/stripe";
 import { awardPoints } from "./PointsEngine";
 import {
   scheduleHaggleSettlement,
@@ -428,12 +428,14 @@ export async function settleAuction(auctionId: string): Promise<void> {
       payment_method: winner.default_payment_method_id,
       off_session: true,
       confirm: true,
-      // A network-owned product has no connected seller: the whole charge stays
-      // with the network. Stripe rejects an application fee without a destination.
-      ...(seller?.stripe_account_id
-        ? { application_fee_amount: feeCents, transfer_data: { destination: seller.stripe_account_id } }
-        : {}),
-      metadata: { haggle_auction_id: auctionId },
+      // The network holds the payment; the seller's share is sent once the
+      // item is delivered (services/sellerPayouts). A network-owned product
+      // has no seller: it all stays with the network.
+      transfer_group: `haggle-${auctionId}`,
+      metadata: {
+        haggle_auction_id: auctionId,
+        networkFeeCents: String(seller?.stripe_account_id ? feeCents : chargeCents),
+      },
     });
     paymentOk = pi.status === "succeeded";
     paymentIntentId = pi.id;
@@ -458,11 +460,12 @@ export async function settleAuction(auctionId: string): Promise<void> {
     const order = await c.query<{ id: string }>(
       `INSERT INTO orders
          (buyer_id, seller_id, stripe_payment_intent_id, status, subtotal_cents,
-          platform_fee_cents, seller_payout_cents, shipping_cents, shipping_address, shipment_group)
-       VALUES ($1,$2,$3,'paid',$4,$5,$6,$7,$8,$9) RETURNING id`,
+          platform_fee_cents, seller_payout_cents, shipping_cents, shipping_address, shipment_group, payout_status)
+       VALUES ($1,$2,$3,'paid',$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
       [
         winnerId, auction.seller_id, paymentIntentId, currentBid, feeCents, currentBid - feeCents + shipCents,
         shipCents, winner?.shipping_address ? JSON.stringify(winner.shipping_address) : null, shipmentGroup,
+        seller?.stripe_account_id ? "held" : null,
       ]
     );
     const oid = order.rows[0].id;
@@ -476,6 +479,7 @@ export async function settleAuction(auctionId: string): Promise<void> {
        VALUES ($1,'haggle',$2,$3,$4,$5)`,
       [auction.seller_id, auctionId, currentBid + shipCents, feeCents, currentBid - feeCents + shipCents]
     );
+    await creditChannelCreator(c, auction.channel_id, auction.seller_id, oid, currentBid);
     if (product?.is_digital) {
       downloadUrl = `/api/orders/${oid}/download`;
       await c.query("UPDATE orders SET download_url=$2 WHERE id=$1", [oid, downloadUrl]);
@@ -558,21 +562,24 @@ export async function retryHagglePayment(
       payment_method: winner.default_payment_method_id,
       off_session: true,
       confirm: true,
-      ...(s.rows[0]?.stripe_account_id
-        ? { application_fee_amount: feeCents, transfer_data: { destination: s.rows[0].stripe_account_id } }
-        : {}),
-      metadata: { haggle_auction_id: auctionId, retry: "1" },
+      transfer_group: `haggle-${auctionId}`,
+      metadata: {
+        haggle_auction_id: auctionId,
+        retry: "1",
+        networkFeeCents: String(s.rows[0]?.stripe_account_id ? feeCents : amountCents),
+      },
     });
     if (pi.status !== "succeeded") throw new Error("charge_not_succeeded");
 
     const orderId = await transaction(async (c) => {
       const order = await c.query<{ id: string }>(
         `INSERT INTO orders (buyer_id, seller_id, stripe_payment_intent_id, status, subtotal_cents, platform_fee_cents,
-                             seller_payout_cents, shipping_cents, shipping_address, shipment_group)
-         VALUES ($1,$2,$3,'paid',$4,$5,$6,$7,$8,$9) RETURNING id`,
+                             seller_payout_cents, shipping_cents, shipping_address, shipment_group, payout_status)
+         VALUES ($1,$2,$3,'paid',$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
         [
           winnerId, auction.seller_id, pi.id, bidCents, feeCents, amountCents - feeCents, shipCents,
           winner?.shipping_address ? JSON.stringify(winner.shipping_address) : null, auction.shipment_group ?? null,
+          s.rows[0]?.stripe_account_id ? "held" : null,
         ]
       );
       const oid = order.rows[0].id;
@@ -586,6 +593,7 @@ export async function retryHagglePayment(
          VALUES ($1,'haggle',$2,$3,$4,$5)`,
         [auction.seller_id, auctionId, amountCents, feeCents, amountCents - feeCents]
       );
+      await creditChannelCreator(c, auction.channel_id, auction.seller_id, oid, bidCents);
       let dl: string | null = null;
       if (p.rows[0]?.is_digital) {
         dl = `/api/orders/${oid}/download`;
@@ -658,4 +666,28 @@ interface HaggleRow {
   extension_count: number | null;
   max_extensions: number | null;
   status: string;
+}
+
+/**
+ * The creator whose channel the auction ran on gets 6% of the winning bid
+ * (half the network's 12%), as with Buy It Now. Not a seller on their own channel.
+ */
+async function creditChannelCreator(
+  c: { query: (sql: string, params: unknown[]) => Promise<{ rows: Array<{ creator_id: string | null }> }> },
+  channelId: string | null,
+  sellerId: string,
+  orderId: string,
+  bidCents: number
+): Promise<void> {
+  if (!channelId) return;
+  const r = await c.query("SELECT created_by AS creator_id FROM channels WHERE id=$1", [channelId]);
+  const creatorId = r.rows[0]?.creator_id;
+  if (!creatorId || creatorId === sellerId) return;
+  const cut = Math.floor(bidCents * HAGGLE_REFERRAL_SHARE);
+  if (cut <= 0) return;
+  await c.query(
+    `INSERT INTO creator_earnings (creator_id, source, source_id, gross_cents, platform_fee_cents, stripe_fee_cents, net_cents)
+     VALUES ($1,'haggle_referral',$2,$3,0,0,$4)`,
+    [creatorId, orderId, bidCents, cut]
+  );
 }

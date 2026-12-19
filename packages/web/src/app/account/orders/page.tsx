@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import useSWR from "swr";
-import { swrFetcher } from "@/lib/api";
+import { useState } from "react";
+import { apiPost, swrFetcher } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -23,9 +24,20 @@ const money = (c: number) => `$${(c / 100).toFixed(2)}`;
 
 export default function MyOrdersPage() {
   const { user } = useAuth();
-  const { data } = useSWR<{ items: Order[] }>(user ? "/api/shop/my-orders" : null, swrFetcher, {
+  const { data, mutate } = useSWR<{ items: Order[] }>(user ? "/api/shop/my-orders" : null, swrFetcher, {
     shouldRetryOnError: false,
   });
+  const [busy, setBusy] = useState<string | null>(null);
+  // The seller is paid once the buyer says it arrived (or tracking shows it).
+  const received = async (id: string) => {
+    setBusy(id);
+    try {
+      await apiPost(`/api/shop/orders/${id}/received`);
+      await mutate();
+    } finally {
+      setBusy(null);
+    }
+  };
 
   if (!user)
     return (
@@ -62,6 +74,14 @@ export default function MyOrdersPage() {
               </p>
             )}
             {o.refunded_cents > 0 && <p className="mt-2 text-xs text-itv-faint">Refunded {money(o.refunded_cents)}</p>}
+            {o.status === "shipped" && (
+              <div className="mt-3 flex items-center gap-3">
+                <Button size="sm" disabled={busy === o.id} onClick={() => void received(o.id)}>
+                  I got it
+                </Button>
+                <span className="text-xs text-itv-faint">Tap when it arrives so the seller gets paid.</span>
+              </div>
+            )}
           </div>
         ))}
         {data && !data.items.length && <p className="text-sm text-itv-muted">No orders yet.</p>}

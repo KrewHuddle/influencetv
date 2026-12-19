@@ -13,6 +13,11 @@ import QRCode from "qrcode";
 import { isRemoteImageNSFW } from "../services/moderation";
 import { isLiveSelling, quoteShowShipping, SHOW_SHIPPING_MODES, type ShowShippingMode } from "../services/showShipping";
 import { redisClient } from "../config/redis";
+import { refundOrderPayment, releasePayout, sellerShare } from "../services/sellerPayouts";
+import { buyLabel, labelRates, shippoEnabled, type Parcel } from "../services/shippo";
+import { addressSchema } from "./shippingAddress";
+import { validateBody } from "../utils/validate";
+import { logger } from "../config/logger";
 import type { AuthedRequest } from "../types";
 
 /** Flat shipping per item, in cents: whole, 0 to $500, or null when not given. */
@@ -408,8 +413,8 @@ router.post(
       const o = await c.query<{ id: string }>(
         `INSERT INTO orders
            (buyer_id, seller_id, status, subtotal_cents, platform_fee_cents, shipping_address,
-            source_video_id, source_channel_id, shipping_cents, shipment_group)
-         VALUES ($1,$2,'pending',$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+            source_video_id, source_channel_id, shipping_cents, shipment_group, payout_status)
+         VALUES ($1,$2,'pending',$3,$4,$5,$6,$7,$8,$9,'held') RETURNING id`,
         [
           req.user!.id, sellerId, subtotal, platformFee, shippingAddress ? JSON.stringify(shippingAddress) : null,
           isUuidish(sourceVideoId) ? sourceVideoId : null, isUuidish(sourceChannelId) ? sourceChannelId : null,
@@ -431,13 +436,13 @@ router.post(
     // Reserve inventory temporarily (confirmed on webhook).
     // (Redis reservation keys omitted for brevity; webhook is source of truth.)
 
+    // The network holds the payment and pays the seller once it's delivered
+    // (services/sellerPayouts). Shipping goes to the seller; the fee is on items only.
     const pi = await stripe.paymentIntents.create({
-      // Shipping goes to the seller with the rest; the network's fee is on the items only.
       amount: subtotal + shipping,
       currency: "usd",
-      application_fee_amount: platformFee,
-      transfer_data: { destination: seller.rows[0].stripe_account_id },
-      metadata: { orderId, buyerId: req.user!.id },
+      transfer_group: `order-${orderId}`,
+      metadata: { orderId, buyerId: req.user!.id, networkFeeCents: String(platformFee) },
     });
     await query("UPDATE orders SET stripe_payment_intent_id=$1 WHERE id=$2", [
       pi.id,
@@ -512,7 +517,9 @@ router.get(
     params.push(p.limit, p.offset);
     const items = await query(
       `SELECT id, order_number, buyer_id, status, subtotal_cents, refunded_cents, tracking_number, shipping_carrier,
-              shipping_address, shipping_cents, created_at, shipment_group,
+              shipping_address, shipping_cents, created_at, shipment_group, shipped_at,
+              payout_status, payout_cents, payout_released_at, label_url, label_cost_cents, tracking_status,
+              platform_fee_cents,
               (SELECT u.display_name FROM users u WHERE u.id = orders.buyer_id) AS buyer_name,
               (SELECT string_agg(oi.quantity || ' × ' || p.title, ', ') FROM order_items oi JOIN products p ON p.id = oi.product_id
                 WHERE oi.order_id = orders.id) AS items_summary
@@ -608,8 +615,10 @@ async function loadOrder(orderId: string) {
   const { rows } = await query<{
     id: string; order_number: string; buyer_id: string; seller_id: string; status: string;
     subtotal_cents: number; refunded_cents: number; stripe_payment_intent_id: string | null;
+    platform_fee_cents: number; payout_status: string | null; payout_transfer_id: string | null;
   }>(
-    `SELECT id, order_number, buyer_id, seller_id, status, subtotal_cents, refunded_cents, stripe_payment_intent_id
+    `SELECT id, order_number, buyer_id, seller_id, status, subtotal_cents, refunded_cents, stripe_payment_intent_id,
+            platform_fee_cents, payout_status, payout_transfer_id
      FROM orders WHERE id = $1`,
     [orderId]
   );
@@ -656,6 +665,151 @@ router.post(
   })
 );
 
+// ─────────── prepaid shipping labels (Shippo) ───────────
+
+/** The unshipped orders in this order's box (combined shipping), all the seller's. */
+async function boxOf(orderId: string, sellerId: string) {
+  const { rows } = await query<{
+    id: string; buyer_id: string; status: string; shipping_address: Record<string, string> | null;
+    payout_status: string | null; subtotal_cents: number; refunded_cents: number; platform_fee_cents: number;
+    shipping_cents: number; label_cost_cents: number;
+  }>(
+    `SELECT id, buyer_id, status, shipping_address, payout_status, subtotal_cents, refunded_cents, platform_fee_cents,
+            shipping_cents, label_cost_cents
+       FROM orders
+      WHERE seller_id = $2 AND status IN ('paid','processing')
+        AND (id = $1 OR (shipment_group IS NOT NULL AND buyer_id = (SELECT buyer_id FROM orders WHERE id=$1)
+             AND shipment_group = (SELECT shipment_group FROM orders WHERE id=$1)))`,
+    [orderId, sellerId]
+  );
+  return rows;
+}
+
+async function shipFrom(sellerId: string): Promise<Record<string, string> | null> {
+  const { rows } = await query<{ a: Record<string, string> | null }>(
+    "SELECT COALESCE(ship_from_address, shipping_address) AS a FROM users WHERE id=$1",
+    [sellerId]
+  );
+  return rows[0]?.a ?? null;
+}
+
+// GET/PUT /api/shop/ship-from — the seller's return address for labels.
+router.get(
+  "/ship-from",
+  authenticate,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    ok(res, { address: await shipFrom(req.user!.id), labels: shippoEnabled });
+  })
+);
+router.put(
+  "/ship-from",
+  authenticate,
+  validateBody(addressSchema),
+  asyncHandler(async (req: AuthedRequest, res) => {
+    await query("UPDATE users SET ship_from_address=$2 WHERE id=$1", [req.user!.id, JSON.stringify(req.body)]);
+    ok(res, { address: req.body });
+  })
+);
+
+function parcelOf(b: unknown): Parcel {
+  const x = (b ?? {}) as Record<string, unknown>;
+  const n = (k: string, min: number, max: number) => {
+    const v = Number(x[k]);
+    if (!Number.isFinite(v) || v < min || v > max) throw badRequest(`Check the package ${k.replace(/(Oz|In)$/, "")}`);
+    return v;
+  };
+  return { weightOz: n("weightOz", 1, 2400), lengthIn: n("lengthIn", 1, 108), widthIn: n("widthIn", 1, 108), heightIn: n("heightIn", 0.25, 108) };
+}
+
+// POST /api/shop/orders/:orderId/label-rates { weightOz, lengthIn, widthIn, heightIn }
+router.post(
+  "/orders/:orderId/label-rates",
+  authenticate,
+  requireRole("seller", "creator", "super_admin"),
+  asyncHandler(async (req: AuthedRequest, res) => {
+    if (!shippoEnabled) throw badRequest("Prepaid labels aren't switched on yet. Enter a tracking number instead.");
+    const o = await loadOrder(req.params.orderId);
+    if (o.seller_id !== req.user!.id && req.user!.role !== "super_admin") throw forbidden("Not your order");
+    const box = await boxOf(o.id, o.seller_id);
+    const to = box[0]?.shipping_address;
+    if (!to?.line1) throw badRequest("This order has no shipping address");
+    const from = await shipFrom(o.seller_id);
+    if (!from?.line1) throw badRequest("Add your ship-from address first", "NO_SHIP_FROM");
+    const rates = await labelRates(from, to, parcelOf(req.body));
+    const held = box.filter((b) => b.payout_status === "held").reduce((n, b) => n + sellerShare(b), 0);
+    ok(res, { rates, payoutCents: held, orders: box.length });
+  })
+);
+
+// POST /api/shop/orders/:orderId/label { rateId } — buy it, ship the whole box.
+router.post(
+  "/orders/:orderId/label",
+  authenticate,
+  requireRole("seller", "creator", "super_admin"),
+  asyncHandler(async (req: AuthedRequest, res) => {
+    if (!shippoEnabled) throw badRequest("Prepaid labels aren't switched on yet.");
+    const o = await loadOrder(req.params.orderId);
+    if (o.seller_id !== req.user!.id && req.user!.role !== "super_admin") throw forbidden("Not your order");
+    const rateId = String(req.body?.rateId ?? "");
+    if (!/^[a-f0-9]{20,64}$/i.test(rateId)) throw badRequest("Pick a shipping option");
+    const box = await boxOf(o.id, o.seller_id);
+    if (!box.length) throw badRequest("This order is already shipped");
+    // The label is paid from the seller's held money for this box.
+    const holder = box.filter((b) => b.payout_status === "held").sort((a, b) => sellerShare(b) - sellerShare(a))[0];
+    if (!holder) throw badRequest("Labels are paid from the sale, and this one was already paid out. Ship it yourself and add tracking.");
+    const lock = await redisClient.set(`label:lock:${o.id}`, "1", "EX", 120, "NX");
+    if (!lock) throw badRequest("A label is already being made for this box");
+    try {
+      const label = await buyLabel(rateId);
+      if (label.costCents > sellerShare(holder)) {
+        // Still a valid label; the cost just exceeds what this sale pays out.
+        logger.warn({ orderId: holder.id, cost: label.costCents }, "label costs more than the held payout");
+      }
+      const ids = box.map((b) => b.id);
+      await query(
+        `UPDATE orders SET status='shipped', tracking_number=$2, shipping_carrier=$3, shipped_at=NOW(), updated_at=NOW(),
+                label_url=$4, shippo_transaction_id=$5
+          WHERE id = ANY($1::uuid[])`,
+        [ids, label.trackingNumber, label.carrier, label.labelUrl, label.transactionId]
+      );
+      await query("UPDATE orders SET label_cost_cents = label_cost_cents + $2 WHERE id=$1", [holder.id, label.costCents]);
+      const buyer = await query<{ email: string }>("SELECT email FROM users WHERE id=$1", [box[0].buyer_id]);
+      if (buyer.rows[0]) {
+        await sendEmail(
+          buyer.rows[0].email,
+          "Your Haggle TV order shipped",
+          `<p>Your order is on its way. ${escapeHtml(label.carrier)} tracking: ${escapeHtml(label.trackingNumber)}</p><p>See your orders: <a href="${env.FRONTEND_URL}/account/orders">${env.FRONTEND_URL}/account/orders</a></p>`,
+          `Your Haggle TV order shipped. ${label.carrier}: ${label.trackingNumber}`
+        ).catch(() => undefined);
+      }
+      ok(res, { labelUrl: label.labelUrl, trackingNumber: label.trackingNumber, carrier: label.carrier, costCents: label.costCents, orders: ids.length });
+    } finally {
+      await redisClient.del(`label:lock:${o.id}`);
+    }
+  })
+);
+
+// POST /api/shop/orders/:orderId/received — the buyer says it arrived: the seller is paid now.
+router.post(
+  "/orders/:orderId/received",
+  authenticate,
+  asyncHandler(async (req: AuthedRequest, res) => {
+    const o = await loadOrder(req.params.orderId);
+    if (o.buyer_id !== req.user!.id) throw forbidden("Not your order");
+    if (!["shipped", "delivered"].includes(o.status)) throw badRequest("You can confirm it once it has shipped");
+    await query(
+      "UPDATE orders SET status='delivered', delivered_at=COALESCE(delivered_at, NOW()), updated_at=NOW() WHERE id=$1 OR (shipment_group IS NOT NULL AND shipment_group=(SELECT shipment_group FROM orders WHERE id=$1) AND buyer_id=$2 AND status='shipped')",
+      [o.id, req.user!.id]
+    );
+    const box = await query<{ id: string }>(
+      "SELECT id FROM orders WHERE (id=$1 OR (shipment_group IS NOT NULL AND shipment_group=(SELECT shipment_group FROM orders WHERE id=$1) AND buyer_id=$2)) AND payout_status='held'",
+      [o.id, req.user!.id]
+    );
+    for (const b of box.rows) await releasePayout(b.id, "buyer_confirmed").catch(() => false);
+    ok(res, { status: "delivered" });
+  })
+);
+
 // POST /api/shop/orders/:orderId/refund { amountCents?, reason? } (seller or admin)
 // Refunds through Stripe; the seller's share and the network fee are both
 // taken back in proportion.
@@ -672,15 +826,17 @@ router.post(
     const b = (req.body ?? {}) as { amountCents?: number; reason?: string };
     const amount = b.amountCents == null ? left : Math.round(Number(b.amountCents));
     if (!Number.isFinite(amount) || amount <= 0 || amount > left) throw badRequest(`Refund must be between $0.01 and $${(left / 100).toFixed(2)}`);
-    await stripe.refunds.create(
+    await refundOrderPayment(
       {
-        payment_intent: o.stripe_payment_intent_id,
-        amount,
-        reverse_transfer: true,
-        refund_application_fee: true,
-        metadata: { orderId: o.id },
+        id: o.id,
+        stripe_payment_intent_id: o.stripe_payment_intent_id,
+        payout_status: o.payout_status,
+        payout_transfer_id: o.payout_transfer_id,
+        subtotal_cents: o.subtotal_cents,
+        platform_fee_cents: o.platform_fee_cents,
+        refunded_cents: o.refunded_cents ?? 0,
       },
-      { idempotencyKey: `refund-${o.id}-${o.refunded_cents}-${amount}` }
+      amount
     );
     const full = amount === left;
     await query(
