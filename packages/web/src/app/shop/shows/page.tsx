@@ -18,6 +18,16 @@ interface Show {
   channel_name: string | null;
   followers: number;
   following: boolean;
+  rating?: number | null;
+  ratings?: number;
+}
+interface Replay {
+  id: string;
+  title: string | null;
+  seller_name: string;
+  video_id: string;
+  thumbnail_url: string | null;
+  ended_at: string;
 }
 
 const when = (iso: string | null) =>
@@ -34,11 +44,14 @@ function ShowRow({ s }: { s: Show }) {
           {s.status === "live" ? "● Live now" : when(s.starts_at)}
           {s.channel_name ? ` · ${s.channel_name}` : ""}
         </p>
-        <p className="mt-1 text-[15px] font-bold">{s.title ?? `${s.seller_name}'s show`}</p>
+        <Link href={`/shop/shows/${s.id}`} className="mt-1 block text-[15px] font-bold hover:underline">
+          {s.title ?? `${s.seller_name}'s show`}
+        </Link>
         <p className="text-sm text-itv-muted">
           <Link href={`/shop/${s.seller_id}`} className="hover:underline">
             {s.seller_name}
           </Link>
+          {s.rating ? ` · ★ ${s.rating.toFixed(1)} (${s.ratings})` : ""}
           {s.description ? ` — ${s.description}` : ""}
         </p>
       </div>
@@ -54,7 +67,7 @@ function ShowRow({ s }: { s: Show }) {
 
 /** Haggle TV shows: live now and coming up. Follow a seller to get an alert when they go live. */
 export default function ShowsPage() {
-  const { data, isLoading } = useSWR<{ live: Show[]; upcoming: Show[] }>("/api/shop/shows", swrFetcher, { refreshInterval: 30000 });
+  const { data, isLoading } = useSWR<{ live: Show[]; upcoming: Show[]; replays?: Replay[] }>("/api/shop/shows", swrFetcher, { refreshInterval: 30000 });
   return (
     <div className="mx-auto max-w-4xl px-6 py-8">
       <h1 className="font-display text-3xl">Live shows</h1>
@@ -75,6 +88,29 @@ export default function ShowsPage() {
         ))}
         {!isLoading && !data?.upcoming?.length && <li className="text-sm text-itv-faint">No shows scheduled yet.</li>}
       </ul>
+
+      {!!data?.replays?.length && (
+        <>
+          <h2 className="mt-10 text-[12px] font-extrabold uppercase tracking-[1px] text-itv-muted">Replays</h2>
+          <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {data.replays.map((r) => (
+              <li key={r.id}>
+                <Link href={`/watch/${r.video_id}`} className="block border border-itv-border bg-itv-surface hover:border-itv-cyan">
+                  {r.thumbnail_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={r.thumbnail_url} alt="" className="aspect-video w-full object-cover" />
+                  ) : (
+                    <div className="aspect-video w-full bg-itv-surface2" />
+                  )}
+                  <p className="p-2 text-xs font-semibold">
+                    {r.title ?? "Live show"} <span className="font-normal text-itv-muted">· {r.seller_name}</span>
+                  </p>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

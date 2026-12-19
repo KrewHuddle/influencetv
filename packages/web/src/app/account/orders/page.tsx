@@ -18,6 +18,7 @@ interface Order {
   created_at: string;
   seller_name: string | null;
   items: Array<{ title: string; quantity: number; thumbnail_url: string | null }>;
+  my_rating?: number | null;
 }
 
 const money = (c: number) => `$${(c / 100).toFixed(2)}`;
@@ -28,6 +29,11 @@ export default function MyOrdersPage() {
     shouldRetryOnError: false,
   });
   const [busy, setBusy] = useState<string | null>(null);
+  const rate = async (id: string, stars: number) => {
+    const comment = window.prompt("Anything to say about the seller? (optional)", "") ?? "";
+    await apiPost(`/api/shop/orders/${id}/rating`, { stars, comment: comment.trim() || undefined }).catch(() => undefined);
+    await mutate();
+  };
   // The seller is paid once the buyer says it arrived (or tracking shows it).
   const received = async (id: string) => {
     setBusy(id);
@@ -74,6 +80,22 @@ export default function MyOrdersPage() {
               </p>
             )}
             {o.refunded_cents > 0 && <p className="mt-2 text-xs text-itv-faint">Refunded {money(o.refunded_cents)}</p>}
+            {["shipped", "delivered"].includes(o.status) && (
+              <div className="mt-3 flex items-center gap-1 text-sm" role="group" aria-label="Rate the seller">
+                <span className="mr-1 text-xs text-itv-muted">{o.my_rating ? "Your rating:" : "Rate the seller:"}</span>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-label={`${n} star${n === 1 ? "" : "s"}`}
+                    onClick={() => void rate(o.id, n)}
+                    className={n <= (o.my_rating ?? 0) ? "text-itv-gold" : "text-itv-faint hover:text-itv-gold"}
+                  >
+                    ★
+                  </button>
+                ))}
+              </div>
+            )}
             {o.status === "shipped" && (
               <div className="mt-3 flex items-center gap-3">
                 <Button size="sm" disabled={busy === o.id} onClick={() => void received(o.id)}>

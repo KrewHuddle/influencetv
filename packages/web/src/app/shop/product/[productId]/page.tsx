@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { PriceTag } from "@/components/ui/PriceTag";
 import { rememberSourceFromUrl, type HaggleSource } from "@/lib/haggleSource";
 import { API_URL } from "@/lib/constants";
+import { MakeOffer } from "@/components/shop/MakeOffer";
 
 interface Product {
   id: string;
@@ -21,6 +22,7 @@ interface Product {
   seller_id: string;
   kind?: "sold" | "affiliate";
   affiliate_network?: string | null;
+  accepts_offers?: boolean;
 }
 
 export default function ProductDetailPage({
@@ -121,6 +123,9 @@ export default function ProductDetailPage({
             Buy Now
           </Button>
         </div>
+        )}
+        {product.kind !== "affiliate" && product.accepts_offers && (
+          <MakeOffer productId={product.id} priceCents={product.base_price_cents} />
         )}
       </div>
     </div>

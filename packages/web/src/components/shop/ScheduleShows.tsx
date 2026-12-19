@@ -5,6 +5,7 @@ import useSWR from "swr";
 import { api, apiPost, swrFetcher } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
+import { LinedUpItems } from "@/components/shop/LinedUpItems";
 
 interface MyShow {
   id: string;
@@ -92,6 +93,9 @@ export function ScheduleShows({
             <Button size="sm" variant="ghost" onClick={() => void cancel(s.id)}>
               Cancel
             </Button>
+            <div className="w-full">
+              <LinedUpItems showId={s.id} channelId={s.channel_id} live={false} />
+            </div>
           </li>
         ))}
       </ul>

@@ -195,7 +195,29 @@ router.get(
         LIMIT 100`,
       req.user ? [req.user.id] : []
     );
-    ok(res, { live: rows.filter((r) => r.status === "live"), upcoming: rows.filter((r) => r.status === "scheduled") });
+    // Replays of shows from the last 30 days, once processed.
+    const replays = await query(
+      `SELECT l.id, l.title, l.ended_at, l.host_id AS seller_id, COALESCE(u.display_name, u.username) AS seller_name,
+              v.id AS video_id, v.thumbnail_url
+         FROM live_shops l JOIN users u ON u.id = l.host_id JOIN videos v ON v.id = l.replay_video_id
+        WHERE l.status = 'ended' AND v.status = 'ready' AND l.ended_at > NOW() - interval '30 days'
+        ORDER BY l.ended_at DESC LIMIT 24`
+    );
+    // Seller ratings, for the cards.
+    const ids = [...new Set(rows.map((r) => r.seller_id as string))];
+    const ratings = ids.length
+      ? await query<{ seller_id: string; avg: string; n: number }>(
+          "SELECT seller_id, ROUND(AVG(stars)::numeric,1)::text AS avg, COUNT(*)::int AS n FROM seller_ratings WHERE seller_id = ANY($1::uuid[]) GROUP BY seller_id",
+          [ids]
+        )
+      : { rows: [] as Array<{ seller_id: string; avg: string; n: number }> };
+    const rate = new Map(ratings.rows.map((r) => [r.seller_id, { rating: Number(r.avg), ratings: r.n }]));
+    const withRating = rows.map((r: Record<string, unknown>) => ({ ...r, ...(rate.get(r.seller_id as string) ?? { rating: null, ratings: 0 }) }) as Record<string, unknown>);
+    ok(res, {
+      live: withRating.filter((r) => r.status === "live"),
+      upcoming: withRating.filter((r) => r.status === "scheduled"),
+      replays: replays.rows,
+    });
   })
 );
 

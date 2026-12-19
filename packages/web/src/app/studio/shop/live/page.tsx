@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/Toast";
 import { ShowShippingPicker } from "@/components/shop/ShowShippingPicker";
 import { ShowExtrasControls } from "@/components/shop/ShowExtrasControls";
 import { ScheduleShows } from "@/components/shop/ScheduleShows";
+import { LinedUpItems } from "@/components/shop/LinedUpItems";
 import {
   Badge,
   Button,
@@ -917,6 +918,12 @@ export default function LiveShopControlPage() {
             )}
           </Card>
           <ShowExtrasControls channelId={channelId} liveShopId={liveShopId} product={selected} />
+          {liveShopOn && liveShopId && (
+            <div className="rounded-lg border border-itv-border bg-itv-surface p-4">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-itv-faint">Lined up for this show</p>
+              <LinedUpItems showId={liveShopId} channelId={channelId} live />
+            </div>
+          )}
           <ScheduleShows channelId={channelId} live={liveShopOn} onGoLive={(id) => void goLiveWith(id)} />
         </div>
 

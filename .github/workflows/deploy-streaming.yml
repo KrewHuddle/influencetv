@@ -62,7 +62,10 @@ jobs:
             cp streaming/apex-create-master.sh /usr/local/bin/apex-create-master.sh
             cp streaming/apex-hls-init.sh /usr/local/bin/apex-hls-init.sh
             cp streaming/apex-dedupe-encoders.sh /usr/local/bin/apex-dedupe-encoders.sh
-            chmod +x /usr/local/bin/apex-create-master.sh /usr/local/bin/apex-hls-init.sh /usr/local/bin/apex-dedupe-encoders.sh
+            cp streaming/apex-replay-done.sh /usr/local/bin/apex-replay-done.sh
+            chmod +x /usr/local/bin/apex-create-master.sh /usr/local/bin/apex-hls-init.sh /usr/local/bin/apex-dedupe-encoders.sh /usr/local/bin/apex-replay-done.sh
+            # Live show recordings (replays): nginx writes here, the transcode worker picks them up.
+            mkdir -p /var/rec/live /var/rec/done && chown -R www-data:www-data /var/rec
             mkdir -p /var/www/preview && chown www-data:www-data /var/www/preview
             nginx -t
             if [ "$NGINX_CHANGED" = "1" ]; then systemctl reload nginx; fi
