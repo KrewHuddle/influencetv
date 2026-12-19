@@ -4,6 +4,7 @@ import { SiteHeader } from "./SiteHeader";
 import { SiteFooter } from "./SiteFooter";
 import { MobileNav } from "./MobileNav";
 import { CartDrawer } from "@/components/shop/CartDrawer";
+import { ProductPanel } from "@/components/shop/ProductPanel";
 
 // Global chrome. Viewer pages get the top navigation and footer. Admin +
 // Studio render bare — both route groups mount their own left asides.
@@ -38,6 +39,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <SiteFooter />
       <MobileNav />
       <CartDrawer />
+      <ProductPanel />
     </>
   );
 }

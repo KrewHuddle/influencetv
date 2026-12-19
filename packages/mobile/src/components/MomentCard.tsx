@@ -1,19 +1,19 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
-import * as WebBrowser from "expo-web-browser";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { C } from "@/lib/theme";
 import { money } from "@/lib/types";
-import { cardUrl, recordCardClick, type Moment } from "@/lib/productCards";
+import { recordCardClick, type Moment } from "@/lib/productCards";
 
 /** A small product card over the player; the show keeps playing underneath. */
 export function MomentCard({
-  card, videoId, channelId, onClose,
-}: { card: Moment; videoId?: string | null; channelId?: string | null; onClose: () => void }) {
+  card, onOpen, onClose,
+}: { card: Moment; onOpen: (card: Moment) => void; onClose: () => void }) {
+  // Opens the product sheet in the app; the show keeps playing.
   const open = () => {
     recordCardClick(card);
-    void WebBrowser.openBrowserAsync(cardUrl(card, { videoId, channelId }));
+    onOpen(card);
   };
   return (
     <View style={styles.card} pointerEvents="box-none">

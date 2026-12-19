@@ -4,6 +4,7 @@ import { Stack, router, useLocalSearchParams } from "expo-router";
 import { LinearPlayer } from "@/components/LinearPlayer";
 import { LiveShopping } from "@/components/LiveShopping";
 import { MomentCard } from "@/components/MomentCard";
+import { ProductSheet } from "@/components/ProductSheet";
 import { momentKey, useCardView, type Moment } from "@/lib/productCards";
 import { Button, Kicker, Loading, Message } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -20,6 +21,7 @@ export default function LiveChannel() {
   const [card, setCard] = useState<{ card: Moment; videoId: string | null } | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const onCard = useCallback((c: Moment | null, videoId: string | null) => setCard(c ? { card: c, videoId } : null), []);
+  const [sheet, setSheet] = useState<Moment | null>(null);
   const shown = card && momentKey(card.card) !== dismissed ? card.card : null;
   useCardView(shown, { videoId: card?.videoId ?? null, channelId: channel?.id ?? null, context: "linear" });
 
@@ -51,9 +53,10 @@ export default function LiveChannel() {
       <Stack.Screen options={{ title: channel.name }} />
       <View>
         <LinearPlayer channel={channel} onNowPlaying={setNow} />
-        {shown ? <MomentCard card={shown} channelId={channel.id} videoId={card?.videoId ?? null} onClose={() => setDismissed(momentKey(shown))} /> : null}
+        {shown ? <MomentCard card={shown} onOpen={setSheet} onClose={() => setDismissed(momentKey(shown))} /> : null}
       </View>
       <LiveShopping channelId={channel.id} slug={channel.slug} onCard={onCard} />
+      <ProductSheet productId={sheet?.productId ?? null} channelId={channel.id} videoId={card?.videoId ?? null} sponsored={sheet?.sponsored} onClose={() => setSheet(null)} />
       <View style={styles.body}>
         <Kicker color={C.live}>● ON AIR</Kicker>
         <Text style={styles.title}>{now?.title ?? channel.current_show ?? channel.name}</Text>

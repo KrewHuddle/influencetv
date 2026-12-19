@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/Spinner";
 import { useToast } from "@/components/ui/Toast";
 import { formatCount } from "@/lib/constants";
 import { useCartStore } from "@/store/cartStore";
+import { useProductPanel } from "@/store/productPanelStore";
 import { DisplayAd } from "@/components/ads/DisplayAd";
 import { MomentCard } from "@/components/shop/MomentCard";
 import { momentKey, recordCardClick, retailerUrl, useCardView, useVideoMoments, type Moment } from "@/lib/productCards";
@@ -51,6 +52,7 @@ export default function WatchPage({ params }: { params: { videoId: string } }) {
   const { videoId } = params;
   const { toast } = useToast();
   const add = useCartStore((s) => s.add);
+  const openPanel = useProductPanel((s) => s.open);
   const [t, setT] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
 
@@ -169,10 +171,10 @@ export default function WatchPage({ params }: { params: { videoId: string } }) {
           <div className="[scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex gap-3 overflow-x-auto pb-2">
             {products.map((p) => (
               <div key={p.productId} className="w-[140px] shrink-0 border border-itv-border bg-itv-surface">
-                <Link href={`/shop/product/${p.productId}?v=${videoId}`} onClick={() => recordCardClick(p)}>
+                <button className="block w-full" aria-label={`See ${p.title}`} onClick={() => { recordCardClick(p); openPanel(p.productId, { videoId, promotionId: p.promotionId }); }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={p.thumbnailUrl || "/placeholder.svg"} alt={p.title} loading="lazy" className="h-[100px] w-full bg-itv-bg object-contain" />
-                </Link>
+                  <img src={p.thumbnailUrl || "/placeholder.svg"} alt="" loading="lazy" className="h-[100px] w-full bg-itv-bg object-contain" />
+                </button>
                 <div className="p-2">
                   {p.sponsored ? <p className="text-[9px] font-bold uppercase tracking-wide text-itv-faint">Sponsored</p> : null}
                   <p className="line-clamp-1 text-[12px] font-bold">{p.title}</p>
