@@ -45,9 +45,14 @@ router.get(
     const live = await redisClient.hgetall(`haggle:auction:${auctionId}`);
     const a = rows[0];
     let image: string | null = null;
+    let digital = false;
     if (a) {
-      const p = await query<{ thumbnail_url: string | null }>("SELECT thumbnail_url FROM products WHERE id=$1", [a.product_id]);
+      const p = await query<{ thumbnail_url: string | null; is_digital: boolean }>(
+        "SELECT thumbnail_url, is_digital FROM products WHERE id=$1",
+        [a.product_id]
+      );
       image = p.rows[0]?.thumbnail_url ?? null;
+      digital = Boolean(p.rows[0]?.is_digital);
     }
     const winnerId = live.currentWinner || null;
     const winnerName = winnerId
@@ -55,7 +60,7 @@ router.get(
       : null;
     // Same names the live bid panel gets from the socket, plus the raw row.
     ok(res, {
-      auction: a ? { ...a, startingBid: a.starting_bid_cents, increment: a.bid_increment_cents, image } : null,
+      auction: a ? { ...a, startingBid: a.starting_bid_cents, increment: a.bid_increment_cents, image, digital } : null,
       live: Object.keys(live).length
         ? {
             ...live,

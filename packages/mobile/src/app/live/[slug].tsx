@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { LinearPlayer } from "@/components/LinearPlayer";
+import { LiveShopping } from "@/components/LiveShopping";
 import { Button, Kicker, Loading, Message } from "@/components/ui";
 import { api } from "@/lib/api";
 import { openTransitTV } from "@/lib/transit";
@@ -42,6 +43,7 @@ export default function LiveChannel() {
     <ScrollView style={{ backgroundColor: C.bg }}>
       <Stack.Screen options={{ title: channel.name }} />
       <LinearPlayer channel={channel} onNowPlaying={setNow} />
+      <LiveShopping channelId={channel.id} slug={channel.slug} />
       <View style={styles.body}>
         <Kicker color={C.live}>● ON AIR</Kicker>
         <Text style={styles.title}>{now?.title ?? channel.current_show ?? channel.name}</Text>
