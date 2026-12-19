@@ -62,6 +62,8 @@ function CheckoutContent() {
   const [orderId, setOrderId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [address, setAddress] = useState({ name: "", line1: "", city: "", zip: "" });
+  // Ebooks and audiobooks only: nothing to ship, so no address.
+  const allDigital = items.length > 0 && items.every((i) => i.digital);
 
   // Stripe redirect return — confirm the order instead of showing an empty cart.
   const paymentIntent = searchParams.get("payment_intent");
@@ -81,7 +83,7 @@ function CheckoutContent() {
         "/api/shop/checkout",
         {
           items: items.map((i) => ({ productId: i.productId, variantId: i.variantId, quantity: i.quantity })),
-          shippingAddress: address,
+          shippingAddress: allDigital ? undefined : address,
           sourceVideoId: readSource().videoId,
           sourceChannelId: readSource().channelId,
         }
@@ -107,8 +109,13 @@ function CheckoutContent() {
           {orderParam && (
             <p className="font-mono text-xs text-itv-faint">Order #{orderParam}</p>
           )}
-          <p className="text-sm text-itv-muted">Thanks! Your order is on its way.</p>
+          <p className="text-sm text-itv-muted">
+            Thanks! Physical items ship from the seller. Ebooks and audiobooks are in your library.
+          </p>
         </div>
+        <Link href="/account/library" className="text-sm font-medium text-itv-accent hover:underline">
+          Open my library
+        </Link>
         <Link href="/" className="text-sm font-medium text-itv-accent hover:underline">
           Back to home
         </Link>
@@ -152,13 +159,19 @@ function CheckoutContent() {
 
       {!clientSecret ? (
         <div className="space-y-3">
-          <h2 className="font-display text-sm">Shipping</h2>
-          <Input label="Name" value={address.name} onChange={(e) => setAddress({ ...address, name: e.target.value })} />
-          <Input label="Address" value={address.line1} onChange={(e) => setAddress({ ...address, line1: e.target.value })} />
-          <div className="grid grid-cols-2 gap-3">
-            <Input label="City" value={address.city} onChange={(e) => setAddress({ ...address, city: e.target.value })} />
-            <Input label="ZIP" value={address.zip} onChange={(e) => setAddress({ ...address, zip: e.target.value })} />
-          </div>
+          {allDigital ? (
+            <p className="text-sm text-itv-muted">Nothing to ship. Your download will be in your library right after you pay.</p>
+          ) : (
+            <>
+              <h2 className="font-display text-sm">Shipping</h2>
+              <Input label="Name" value={address.name} onChange={(e) => setAddress({ ...address, name: e.target.value })} />
+              <Input label="Address" value={address.line1} onChange={(e) => setAddress({ ...address, line1: e.target.value })} />
+              <div className="grid grid-cols-2 gap-3">
+                <Input label="City" value={address.city} onChange={(e) => setAddress({ ...address, city: e.target.value })} />
+                <Input label="ZIP" value={address.zip} onChange={(e) => setAddress({ ...address, zip: e.target.value })} />
+              </div>
+            </>
+          )}
           <Button className="w-full" disabled={busy} onClick={startCheckout}>
             {busy ? "Preparing…" : "Continue to Payment"}
           </Button>

@@ -17,6 +17,8 @@ interface StoredItem {
   priceCents: number;
   thumbnail?: string | null;
   quantity: number;
+  /** Nothing to ship (an ebook or audiobook). */
+  digital?: boolean;
 }
 
 async function readCart(userId: string): Promise<StoredItem[]> {
@@ -44,8 +46,8 @@ router.post(
     if (!productId) throw badRequest("productId required");
     const qty = Math.max(1, quantity ?? 1);
 
-    const { rows } = await query<{ title: string; base_price_cents: number; thumbnail_url: string | null; status: string }>(
-      "SELECT title, base_price_cents, thumbnail_url, status FROM products WHERE id = $1",
+    const { rows } = await query<{ title: string; base_price_cents: number; thumbnail_url: string | null; status: string; is_digital: boolean }>(
+      "SELECT title, base_price_cents, thumbnail_url, status, is_digital FROM products WHERE id = $1",
       [productId]
     );
     const p = rows[0];
@@ -57,6 +59,7 @@ router.post(
     const item: StoredItem = {
       productId, variantId: variantId ?? null, title: p.title,
       priceCents: p.base_price_cents, thumbnail: p.thumbnail_url, quantity: prevQty + qty,
+      digital: p.is_digital,
     };
     await redisClient.hset(key(req.user!.id), productId, JSON.stringify(item));
     ok(res, { item }, 201);
