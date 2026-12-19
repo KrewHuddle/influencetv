@@ -12,7 +12,7 @@ interface SellerMe {
   businessName: string | null;
   about: string | null;
   reviewNote: string | null;
-  payouts: { connected: boolean; chargesEnabled: boolean; detailsSubmitted: boolean };
+  payouts: { connected: boolean; chargesEnabled: boolean; detailsSubmitted: boolean; ready?: boolean };
   feePercent: number;
 }
 
@@ -109,10 +109,12 @@ export default function SellPage() {
       {user && data?.status === "approved" && (
         <div className="mt-6 space-y-3 rounded border border-itv-border bg-itv-surface p-4 text-sm">
           <p><strong>You&apos;re approved to sell.</strong></p>
-          {data.payouts.chargesEnabled ? (
-            <p>Payouts are on.</p>
+          {data.payouts.ready ? (
+            <p>Payouts are on. You can sell, go live on Haggle TV and run auctions.</p>
+          ) : data.payouts.detailsSubmitted ? (
+            <p>Stripe is still checking your details. You can sell as soon as it finishes; open the payout dashboard to see if it needs anything else.</p>
           ) : (
-            <p>Finish payouts setup before buyers can check out.</p>
+            <p><strong>One step left:</strong> set up payouts so you can get paid. You can&apos;t sell, go live or run auctions until it&apos;s done.</p>
           )}
           <div className="flex flex-wrap gap-2">
             <Button disabled={busy} onClick={connect}>

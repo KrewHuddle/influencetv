@@ -37,10 +37,23 @@ async function ingestOne(path: string, file: string): Promise<void> {
   const streamKey = file.split("__")[0];
   const endedAt = st.mtime;
   const ch = await query<{ id: string }>("SELECT id FROM channels WHERE stream_key = $1", [streamKey]);
-  const channelId = ch.rows[0]?.id;
+  // Haggle TV changes its key every turn: the turn names the show directly.
+  const turn = await query<{ channel_id: string; live_shop_id: string | null }>(
+    "SELECT channel_id, live_shop_id FROM haggle_tv_sessions WHERE stream_key = $1 ORDER BY created_at DESC LIMIT 1",
+    [streamKey]
+  ).catch(() => null);
+  const turnShop = turn?.rows[0]?.live_shop_id
+    ? (
+        await query<{ id: string; title: string | null; host_id: string; replay_video_id: string | null }>(
+          "SELECT id, title, host_id, replay_video_id FROM live_shops WHERE id = $1",
+          [turn.rows[0].live_shop_id]
+        )
+      ).rows[0]
+    : undefined;
+  const channelId = ch.rows[0]?.id ?? turn?.rows[0]?.channel_id;
 
   // The show this recording belongs to: live on this channel while it was recorded.
-  const show = channelId
+  const show = turnShop ?? (channelId
     ? (
         await query<{ id: string; title: string | null; host_id: string; replay_video_id: string | null }>(
           `SELECT id, title, host_id, replay_video_id FROM live_shops
@@ -52,7 +65,7 @@ async function ingestOne(path: string, file: string): Promise<void> {
           [channelId, endedAt.toISOString()]
         )
       ).rows[0]
-    : undefined;
+    : undefined);
 
   if (!show || st.size < MIN_BYTES) {
     await unlink(path).catch(() => undefined);

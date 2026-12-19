@@ -12,6 +12,8 @@ import { placeBid, startAuction, cancelAuction } from "../services/HaggleEngine"
 import { awardPoints } from "../services/PointsEngine";
 import { getChannelAccess, isNetworkStaff, isUuid } from "../middleware/channelAccess";
 import { channelPlan, requireFeature } from "../services/planLimits";
+import { HAGGLE_SLUG, sessionHeldBy } from "../services/haggleTv";
+import { payoutsNeeded, networkKeepsAll, sellerPayoutsReady } from "../services/sellerPayouts";
 
 const router: ExpressRouter = Router();
 
@@ -82,6 +84,9 @@ router.post(
     if (p.seller_id !== req.user!.id && req.user!.role !== "super_admin")
       throw forbidden("Not your product");
     if (p.status !== "approved") throw badRequest("Product must be approved");
+    if (!(await sellerPayoutsReady(p.seller_id)) && !(await networkKeepsAll(p.seller_id))) {
+      throw payoutsNeeded();
+    }
     // On a creator's channel: its team runs Haggle, and it comes with Channel Pro.
     // Network channels take auctions from any approved seller, as before.
     if (channelId && !isNetworkStaff(req.user!)) {
@@ -90,6 +95,9 @@ router.post(
       if (!ch.isNetwork) {
         if (!(await getChannelAccess(req.user!, String(channelId)))) throw forbidden("You don't manage this channel");
         await requireFeature(String(channelId), "haggle");
+      } else if (ch.slug === HAGGLE_SLUG && !(await sessionHeldBy(req.user!.id))) {
+        // Haggle TV: auctions run during your turn on the stage.
+        throw forbidden("Take the Haggle TV stage first (Live Shop → Haggle TV).");
       }
     }
 

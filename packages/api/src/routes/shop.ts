@@ -13,7 +13,7 @@ import QRCode from "qrcode";
 import { isRemoteImageNSFW } from "../services/moderation";
 import { isLiveSelling, quoteShowShipping, SHOW_SHIPPING_MODES, type ShowShippingMode } from "../services/showShipping";
 import { redisClient } from "../config/redis";
-import { refundOrderPayment, releasePayout, sellerShare } from "../services/sellerPayouts";
+import { networkKeepsAll, refundOrderPayment, releasePayout, sellerPayoutsReady, sellerShare } from "../services/sellerPayouts";
 import { buyLabel, labelRates, shippoEnabled, type Parcel } from "../services/shippo";
 import { addressSchema } from "./shippingAddress";
 import { validateBody } from "../utils/validate";
@@ -355,8 +355,10 @@ router.post(
       "SELECT stripe_account_id, seller_status, role FROM users WHERE id = $1",
       [sellerId]
     );
-    if (!seller.rows[0]?.stripe_account_id) {
-      throw badRequest("Seller cannot accept payments yet");
+    // The seller must be able to get paid (Stripe payouts finished), unless the
+    // network itself is selling.
+    if (!(await sellerPayoutsReady(sellerId)) && !(await networkKeepsAll(sellerId))) {
+      throw badRequest("This seller can't take payments yet", "SELLER_PAYOUTS_NOT_READY");
     }
     if (seller.rows[0].seller_status === "suspended") throw badRequest("This shop is paused", "SELLER_SUSPENDED");
 

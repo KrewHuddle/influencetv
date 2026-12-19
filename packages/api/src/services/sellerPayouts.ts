@@ -1,6 +1,7 @@
 import { query } from "../config/database";
 import { stripe, stripeEnabled } from "../config/stripe";
 import { logger } from "../config/logger";
+import { AppError } from "../middleware/errorHandler";
 
 /**
  * Seller payouts held until delivery (like Whatnot). The buyer pays the
@@ -51,6 +52,8 @@ export async function releasePayout(orderId: string, reason: string): Promise<bo
     return false;
   }
   if (!stripeEnabled || !o.stripe_account_id || !o.stripe_payment_intent_id) return false;
+  // Held until Stripe can pay the seller; the sweep tries again later.
+  if (!(await sellerPayoutsReady(o.seller_id))) return false;
 
   const amount = sellerShare(o);
   // Claim it first so two sweeps can't both pay.
@@ -177,3 +180,47 @@ export async function sellerPayoutSweep(): Promise<void> {
   await pollLabelTracking().catch((err) => logger.warn({ err }, "tracking poll failed"));
   await releaseDuePayouts();
 }
+
+/**
+ * Can Stripe pay this seller? Their Stripe account has its details in and
+ * transfers switched on. Cached on the user; a "not ready" answer is
+ * re-checked with Stripe at most once a minute, a "ready" one every 6 hours.
+ */
+export async function sellerPayoutsReady(userId: string, opts: { fresh?: boolean } = {}): Promise<boolean> {
+  const { rows } = await query<{ acct: string | null; ready: boolean; checked: Date | null }>(
+    "SELECT stripe_account_id AS acct, seller_payouts_ready AS ready, seller_payouts_checked_at AS checked FROM users WHERE id = $1",
+    [userId]
+  );
+  const u = rows[0];
+  if (!u) return false;
+  const age = u.checked ? Date.now() - +new Date(u.checked) : Infinity;
+  if (u.ready && !opts.fresh && age < 6 * 3600_000) return true;
+  if (!u.acct || !stripeEnabled) return u.ready;
+  if (!u.ready && !opts.fresh && age < 60_000) return false;
+  try {
+    const a = await stripe.accounts.retrieve(u.acct);
+    const ready = Boolean(a.details_submitted) && a.capabilities?.transfers === "active";
+    await query("UPDATE users SET seller_payouts_ready = $2, seller_payouts_checked_at = NOW() WHERE id = $1", [userId, ready]);
+    return ready;
+  } catch (err) {
+    logger.warn({ err, userId }, "couldn't check seller payouts");
+    return u.ready;
+  }
+}
+
+/**
+ * A sale's money: the network keeps it all only when the network itself is the
+ * seller (staff selling the network's own products). Everyone else's share is
+ * held and paid once Stripe can pay them.
+ */
+export async function networkKeepsAll(sellerId: string | null): Promise<boolean> {
+  if (!sellerId) return true;
+  const { rows } = await query<{ role: string; acct: string | null }>(
+    "SELECT role, stripe_account_id AS acct FROM users WHERE id = $1",
+    [sellerId]
+  );
+  return !rows[0] || (!rows[0].acct && rows[0].role === "super_admin");
+}
+
+export const PAYOUTS_NEEDED_MESSAGE = "Finish setting up payouts first (Sell → Set up payouts) so you can get paid.";
+export const payoutsNeeded = () => new AppError(403, PAYOUTS_NEEDED_MESSAGE, "PAYOUTS_NEEDED");
