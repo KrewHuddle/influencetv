@@ -14,7 +14,8 @@ import { C, PAD } from "@/lib/theme";
 import { episodeLabel, formatDuration, money, type Product, type VideoDetail } from "@/lib/types";
 import { useLibrary } from "@/store/library";
 import { MomentCard } from "@/components/MomentCard";
-import { momentKey, useCardView, useVideoMoments } from "@/lib/productCards";
+import { ProductSheet } from "@/components/ProductSheet";
+import { momentKey, useCardView, useVideoMoments, type Moment } from "@/lib/productCards";
 
 const SAVE_EVERY = 10;
 
@@ -33,6 +34,8 @@ export default function Watch() {
   const [pos, setPos] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const { active: card } = useVideoMoments(id, pos, dismissed);
+  const [sheet, setSheet] = useState<{ productId: string; sponsored: boolean } | null>(null);
+  const openSheet = useCallback((m: Moment) => setSheet({ productId: m.productId, sponsored: m.sponsored }), []);
   useCardView(card, { videoId: id, context: "vod" });
 
   useEffect(() => {
@@ -97,7 +100,7 @@ export default function Watch() {
           <Text style={styles.muted}>Still processing — check back soon.</Text>
         </View>
       )}
-      {card ? <MomentCard card={card} videoId={video.id} onClose={() => setDismissed(momentKey(card))} /> : null}
+      {card ? <MomentCard card={card} onOpen={openSheet} onClose={() => setDismissed(momentKey(card))} /> : null}
       </View>
 
       <View style={styles.body}>
@@ -129,7 +132,7 @@ export default function Watch() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 12, paddingTop: 10 }}
               renderItem={({ item: p }) => (
-                <Pressable style={styles.product} onPress={() => void WebBrowser.openBrowserAsync(`${SITE_URL}/shop/product/${p.product_id}`)}>
+                <Pressable style={styles.product} onPress={() => setSheet({ productId: p.product_id, sponsored: false })}>
                   <Image source={p.thumbnail_url} style={styles.productImg} contentFit="cover" />
                   <Text style={styles.productTitle} numberOfLines={2}>
                     {p.title}
@@ -143,6 +146,7 @@ export default function Watch() {
 
         {video.description ? <Text style={styles.desc}>{video.description}</Text> : null}
       </View>
+      <ProductSheet productId={sheet?.productId ?? null} videoId={video.id} sponsored={sheet?.sponsored} onClose={() => setSheet(null)} />
     </ScrollView>
   );
 }
