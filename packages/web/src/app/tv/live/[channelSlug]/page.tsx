@@ -8,7 +8,8 @@ import { usePlaylistBreak } from "@/components/video/LinearPlayer";
 import { fireAdBeacon } from "@/components/video/VideoPlayer";
 import { TVPlayer } from "@/components/tv/TVPlayer";
 import { useTVNav } from "@/components/tv/useTVNav";
-import { TVAuctionTag, TVBuyTag, TVGiveTag, TVGiveawayTag, type TVAuction, type TVProduct } from "@/components/tv/TVShop";
+import { TVAuctionTag, TVBuyTag, TVGiveTag, TVGiveawayTag, TVMomentTag, type TVAuction, type TVProduct } from "@/components/tv/TVShop";
+import { useCardView, type Moment } from "@/lib/productCards";
 import { useWatchBeatTicks } from "@/lib/watchBeat";
 import { AdCounter } from "@/components/ads/AdCounter";
 
@@ -43,15 +44,17 @@ export default function TVLivePage() {
     auction?: TVAuction | null;
     flash?: { productId: string; title: string; priceCents: number; endsAt: string } | null;
     giveaway?: { title: string; endsAt: string; enterUrl: string } | null;
+    card?: Moment | null;
   }>(channel?.id ? `/api/channels/${channel.id}/now-shopping` : null, swrFetcher, { refreshInterval: 10_000, shouldRetryOnError: false });
   const auction = shopping?.auction ?? null;
   const buy: TVProduct | undefined = shopping?.flash
     ? { product_id: shopping.flash.productId, title: `⚡ ${shopping.flash.title}`, base_price_cents: shopping.flash.priceCents }
     : shopping?.pinned
     ? { product_id: shopping.pinned.productId, title: shopping.pinned.title, base_price_cents: shopping.pinned.price, thumbnail_url: shopping.pinned.thumbnail }
-    : shopping?.videoId
-      ? shopping.products[0]
-      : undefined;
+    : undefined;
+  // Otherwise, the product card up at this moment of what's airing.
+  const card = !buy && !shopping?.auction ? shopping?.card ?? null : null;
+  useCardView(card, { videoId: shopping?.videoId ?? null, channelId: channel?.id ?? null, context: "linear" });
   const markPlaying = useWatchBeatTicks(channel?.id ? { kind: "live", channelId: channel.id } : null);
   // joinSeconds is fixed once per programme, or each poll's later offset would
   // restart the player.
@@ -121,6 +124,8 @@ export default function TVLivePage() {
       <TVAuctionTag auction={auction} />
     ) : buy ? (
       <TVBuyTag product={buy} videoId={shopping?.pinned || shopping?.flash ? null : shopping?.videoId} channelId={channel.id} />
+    ) : card ? (
+      <TVMomentTag card={card} channelId={channel.id} />
     ) : null}
     {shopping?.giveaway && <TVGiveawayTag title={shopping.giveaway.title} enterUrl={shopping.giveaway.enterUrl} />}
     </>

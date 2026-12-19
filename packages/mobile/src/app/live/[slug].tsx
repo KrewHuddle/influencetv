@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { LinearPlayer } from "@/components/LinearPlayer";
 import { LiveShopping } from "@/components/LiveShopping";
+import { MomentCard } from "@/components/MomentCard";
+import { momentKey, useCardView, type Moment } from "@/lib/productCards";
 import { Button, Kicker, Loading, Message } from "@/components/ui";
 import { api } from "@/lib/api";
 import { openTransitTV } from "@/lib/transit";
@@ -15,6 +17,11 @@ export default function LiveChannel() {
   const [channel, setChannel] = useState<Channel | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [now, setNow] = useState<NowPlaying | null>(null);
+  const [card, setCard] = useState<{ card: Moment; videoId: string | null } | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const onCard = useCallback((c: Moment | null, videoId: string | null) => setCard(c ? { card: c, videoId } : null), []);
+  const shown = card && momentKey(card.card) !== dismissed ? card.card : null;
+  useCardView(shown, { videoId: card?.videoId ?? null, channelId: channel?.id ?? null, context: "linear" });
 
   useEffect(() => {
     let cancelled = false;
@@ -42,8 +49,11 @@ export default function LiveChannel() {
   return (
     <ScrollView style={{ backgroundColor: C.bg }}>
       <Stack.Screen options={{ title: channel.name }} />
-      <LinearPlayer channel={channel} onNowPlaying={setNow} />
-      <LiveShopping channelId={channel.id} slug={channel.slug} />
+      <View>
+        <LinearPlayer channel={channel} onNowPlaying={setNow} />
+        {shown ? <MomentCard card={shown} channelId={channel.id} videoId={card?.videoId ?? null} onClose={() => setDismissed(momentKey(shown))} /> : null}
+      </View>
+      <LiveShopping channelId={channel.id} slug={channel.slug} onCard={onCard} />
       <View style={styles.body}>
         <Kicker color={C.live}>● ON AIR</Kicker>
         <Text style={styles.title}>{now?.title ?? channel.current_show ?? channel.name}</Text>

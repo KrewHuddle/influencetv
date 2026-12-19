@@ -13,7 +13,7 @@ export interface WatchTarget {
   app?: "influence" | "transit";
 }
 
-function anonId(): string {
+export function anonId(): string {
   try {
     let id = localStorage.getItem("itv-anon");
     if (!id) {
@@ -27,7 +27,7 @@ function anonId(): string {
 }
 
 /** Our Fire TV (Vega) app shows the website inside its web view. */
-function tvPlatform(): "web" | "firetv" {
+export function tvPlatform(): "web" | "firetv" {
   return typeof window !== "undefined" && (window as unknown as { ReactNativeWebView?: unknown }).ReactNativeWebView ? "firetv" : "web";
 }
 

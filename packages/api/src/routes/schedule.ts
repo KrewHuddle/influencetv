@@ -26,6 +26,7 @@ import { publicChannel } from "../services/channelStatus";
 import { pushOnce } from "../services/push";
 import { attachLiveShop, isHaggleChannel, markLive, endSession, sessionHeldBy, showInWindow, type StageSession } from "../services/haggleTv";
 import { notifyFollowersLive } from "../services/sellerFollows";
+import { CARD_SECONDS, momentsFor } from "../services/productCards";
 
 const router: ExpressRouter = Router();
 
@@ -905,24 +906,32 @@ router.get(
     // A live host's pinned product and live auction, for TVs with no socket.
     const live = await liveSelling(channelId).catch(() => ({ pinned: null, auction: null, flash: null, giveaway: null }));
     let videoId: string | null = null;
+    // How far into the airing video we are, for timed product cards.
+    let positionSeconds = 0;
     const pl = (await loadPlaylists([channelId])).get(channelId);
     if (pl) {
       const pos = positionAt(pl.entries, pl.breakSeconds, pl.startedAtMs, Date.now());
       videoId = pos && pos.kind === "video" ? pos.entry.videoId : null;
+      positionSeconds = pos?.elapsedSeconds ?? 0;
     } else {
-      const { rows } = await query<{ video_id: string | null }>(
-        `SELECT video_id FROM schedule
-          WHERE channel_id = $1 AND start_time <= NOW() AND end_time > NOW()
+      const { rows } = await query<{ video_id: string | null; start_time: Date; video_offset_seconds: number | null }>(
+        `SELECT video_id, start_time, video_offset_seconds FROM schedule
+          WHERE channel_id = $1 AND start_time <= NOW() AND end_time > NOW() AND NOT is_ad_break
           ORDER BY start_time ASC LIMIT 1`,
         [channelId]
       );
       videoId = rows[0]?.video_id ?? null;
+      if (rows[0]) positionSeconds = Math.floor((Date.now() - +new Date(rows[0].start_time)) / 1000) + (rows[0].video_offset_seconds ?? 0);
     }
     res.set("Cache-Control", "public, max-age=5");
     if (!videoId) {
-      ok(res, { videoId: null, products: [], ...live });
+      ok(res, { videoId: null, products: [], card: null, ...live });
       return;
     }
+    // The product card up right now (hand-set or automatic), so TVs and
+    // phones can show it while the channel keeps playing.
+    const moments = await momentsFor(videoId).catch(() => []);
+    const card = moments.find((m) => positionSeconds >= m.at && positionSeconds < m.at + CARD_SECONDS) ?? null;
     const { rows } = await query<{ product_id: string; title: string; base_price_cents: number; thumbnail_url: string | null }>(
       `SELECT p.id AS product_id, p.title, p.base_price_cents, p.thumbnail_url
          FROM video_products vp JOIN products p ON p.id = vp.product_id
@@ -931,7 +940,13 @@ router.get(
         LIMIT 3`,
       [videoId]
     );
-    ok(res, { videoId, products: rows, ...live });
+    ok(res, {
+      videoId,
+      products: rows,
+      positionSeconds,
+      card: card ? { ...card, endsInSeconds: card.at + CARD_SECONDS - positionSeconds, buyUrl: `${env.FRONTEND_URL}/shop/product/${card.productId}?c=${channelId}` } : null,
+      ...live,
+    });
   })
 );
 

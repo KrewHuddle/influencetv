@@ -36,7 +36,7 @@ function sort(md: Meta, text: string): { category: MoneyCategory; channelId: str
   if (kind === "transit_pass") return { category: "transit_pass", channelId: null };
   if (kind === "transit_coins") return { category: "transit_coins", channelId: null };
   if (kind === "giving" || md.donationId) return { category: "giving", channelId: ch };
-  if (["ad_order", "ad_campaign_payment", "campaign", "sponsorship"].includes(kind) || md.adInvoice || md.advertiserId || md.campaignId)
+  if (["ad_order", "ad_campaign_payment", "product_promotion_payment", "campaign", "sponsorship"].includes(kind) || md.adInvoice || md.advertiserId || md.campaignId)
     return { category: "ads", channelId: ch };
   if (kind === "channel_plan" || md.lookupKey) return { category: "channel_plan", channelId: ch };
   if (md.haggle_auction_id) return { category: "auction", channelId: null };

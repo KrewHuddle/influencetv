@@ -13,6 +13,8 @@ import { SITE_URL } from "@/lib/config";
 import { C, PAD } from "@/lib/theme";
 import { episodeLabel, formatDuration, money, type Product, type VideoDetail } from "@/lib/types";
 import { useLibrary } from "@/store/library";
+import { MomentCard } from "@/components/MomentCard";
+import { momentKey, useCardView, useVideoMoments } from "@/lib/productCards";
 
 const SAVE_EVERY = 10;
 
@@ -27,6 +29,11 @@ export default function Watch() {
   const inList = useLibrary((s) => s.myList.some((v) => v.id === id));
   const toggleList = useLibrary((s) => s.toggleList);
   const savedAt = useRef(0);
+  // Where the show is, for the product cards that pop up over it.
+  const [pos, setPos] = useState(0);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const { active: card } = useVideoMoments(id, pos, dismissed);
+  useCardView(card, { videoId: id, context: "vod" });
 
   useEffect(() => {
     let cancelled = false;
@@ -50,6 +57,7 @@ export default function Watch() {
 
   const onProgress = useCallback(
     (position: number, duration: number) => {
+      setPos((p) => (Math.floor(position) === p ? p : Math.floor(position)));
       if (!video || Math.abs(position - savedAt.current) < SAVE_EVERY) return;
       savedAt.current = position;
       saveProgress({ id: video.id, title: video.title, thumbnail_url: video.thumbnail_url, subtitle }, position, duration);
@@ -69,6 +77,7 @@ export default function Watch() {
   return (
     <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ paddingBottom: 40 }}>
       <Stack.Screen options={{ title: "" }} />
+      <View>
       {/* On demand, YouTube titles play from YouTube (views count there); channels air the file. */}
       {video.youtube_video_id ? (
         <YouTubePlayer videoId={video.youtube_video_id} startAt={startAt} onProgress={onProgress} onEnd={onEnd} style={styles.player} />
@@ -88,6 +97,8 @@ export default function Watch() {
           <Text style={styles.muted}>Still processing — check back soon.</Text>
         </View>
       )}
+      {card ? <MomentCard card={card} videoId={video.id} onClose={() => setDismissed(momentKey(card))} /> : null}
+      </View>
 
       <View style={styles.body}>
         {video.episode ? (

@@ -8,6 +8,8 @@ const NAV = [
   { href: "/studio/channels", label: "My Channels" },
   { href: "/studio/shop/live", label: "Live Shop" },
   { href: "/studio/haggle", label: "Haggle" },
+  { href: "/studio/shop/promote", label: "Promote products" },
+  { href: "/studio/moments", label: "Product moments" },
   { href: "/studio/books", label: "Books" },
   { href: "/studio/events", label: "Events" },
   { href: "/studio/community", label: "Community" },
