@@ -8,7 +8,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { keepNextFromUrl } from "@/lib/nextPath";
+import { keepNextFromUrl, takeNext } from "@/lib/nextPath";
 import { AuthShell } from "@/components/auth/AuthShell";
 
 function strength(pw: string): { label: string; cls: string } {
@@ -46,7 +46,8 @@ export default function RegisterPage() {
     setBusy(true);
     try {
       await register(email, password, displayName);
-      router.push("/");
+      // Back to where they were headed (e.g. /sell to apply), else home.
+      router.push(takeNext("/"));
     } catch (err) {
       const status = err instanceof AxiosError ? err.response?.status : undefined;
       if (status === 429) {
