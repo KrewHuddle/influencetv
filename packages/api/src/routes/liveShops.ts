@@ -4,6 +4,7 @@ import { redisClient } from "../config/redis";
 import { scheduleFlashSale } from "../config/queue";
 import { authenticate, optionalAuth } from "../middleware/auth";
 import { notifyFollowersLive } from "../services/sellerFollows";
+import { SHOW_HOLD_MINUTES, attachLiveShop, canSellLiveOn, isApprovedSeller, isHaggleChannel, sessionHeldBy, showInWindow } from "../services/haggleTv";
 import { requireRole } from "../middleware/requireRole";
 import { asyncHandler } from "../utils/asyncHandler";
 import { ok } from "../utils/response";
@@ -36,6 +37,31 @@ router.post(
     };
     if (startsAt && Number.isNaN(Date.parse(startsAt))) throw badRequest("Pick a date and time");
     if (!title) throw badRequest("title required");
+    if (channelId) {
+      if (!/^[0-9a-f-]{36}$/i.test(channelId)) throw notFound("Channel not found");
+      const later = startsAt ? Date.parse(startsAt) > Date.now() + 5 * 60_000 : false;
+      if (later && (await isHaggleChannel(channelId))) {
+        // Booking a Haggle TV show ahead: approved sellers, one show per hour slot.
+        if (req.user!.role !== "super_admin" && !(await isApprovedSeller(req.user!.id))) {
+          throw forbidden("Only approved sellers can book Haggle TV shows");
+        }
+        const at = new Date(startsAt!);
+        const clash = await showInWindow(
+          req.user!.id,
+          new Date(+at - (SHOW_HOLD_MINUTES - 1) * 60_000),
+          new Date(+at + SHOW_HOLD_MINUTES * 60_000)
+        );
+        if (clash) {
+          throw badRequest(
+            `${clash.seller_name ?? "Another seller"} has Haggle TV booked at ${new Date(clash.starts_at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })}. Pick a time at least an hour away.`,
+            "SHOW_BOOKED"
+          );
+        }
+      } else {
+        const can = await canSellLiveOn(req.user!, channelId);
+        if (!can.ok) throw forbidden(can.message);
+      }
+    }
     // Shipping for this show; left out, the seller's default applies.
     const ship = shippingMode ? parseShowShipping({ mode: shippingMode, capCents: req.body.shippingCapCents }) : null;
     const { rows } = await query<{ id: string }>(
@@ -57,6 +83,14 @@ router.post(
     const shop = await loadHost(req.params.id);
     if (!shop) throw notFound("Live shop not found");
     if (shop.host_id !== req.user!.id && req.user!.role !== "super_admin") throw forbidden("Not host");
+    if (shop.channel_id) {
+      const can = await canSellLiveOn(req.user!, shop.channel_id);
+      if (!can.ok) throw forbidden(can.message);
+      if (await isHaggleChannel(shop.channel_id)) {
+        const s = await sessionHeldBy(shop.host_id);
+        if (s) await attachLiveShop(s.id, req.params.id);
+      }
+    }
     await query("UPDATE live_shops SET status='live', starts_at=COALESCE(starts_at, NOW()) WHERE id=$1", [req.params.id]);
     void notifyFollowersLive(req.params.id).catch(() => undefined);
     if (shop.channel_id) {
@@ -348,7 +382,11 @@ router.post(
     if (!product.rows[0]) throw notFound("Product not found");
     if (product.rows[0].seller_id !== req.user!.id && req.user!.role !== "super_admin") throw forbidden("Put your own products on sale");
     // Without a live shop, the channel the seller is live on.
-    if (!product.rows[0].channel_id && channelId && /^[0-9a-f-]{36}$/i.test(channelId)) product.rows[0].channel_id = channelId;
+    if (!product.rows[0].channel_id && channelId && /^[0-9a-f-]{36}$/i.test(channelId)) {
+      const can = await canSellLiveOn(req.user!, channelId);
+      if (!can.ok) throw forbidden(can.message);
+      product.rows[0].channel_id = channelId;
+    }
     if (salePriceCents >= product.rows[0].base_price_cents) {
       throw badRequest("Sale price must be below base price");
     }

@@ -11,6 +11,7 @@ import { ShowShippingPicker } from "@/components/shop/ShowShippingPicker";
 import { ShowExtrasControls } from "@/components/shop/ShowExtrasControls";
 import { ScheduleShows } from "@/components/shop/ScheduleShows";
 import { LinedUpItems } from "@/components/shop/LinedUpItems";
+import { HaggleStage, type HaggleTvInfo } from "@/components/shop/HaggleStage";
 import {
   Badge,
   Button,
@@ -514,8 +515,19 @@ export default function LiveShopControlPage() {
     swrFetcher,
     { shouldRetryOnError: false }
   );
-  const myChannels = useMemo(() => chData?.channels ?? [], [chData]);
-  const channelId = urlChannel ?? myChannels[0]?.id ?? null;
+  // Haggle TV: the shared channel any approved seller can go live on.
+  const { data: haggleTv, mutate: reloadHaggleTv } = useSWR<HaggleTvInfo>(user ? "/api/haggle-tv" : null, swrFetcher, {
+    refreshInterval: 5000,
+    shouldRetryOnError: false,
+  });
+  const haggleId = haggleTv?.channel?.id ?? null;
+  const myChannels = useMemo(() => {
+    const own = (chData?.channels ?? []).filter((c) => c.id !== haggleId);
+    return haggleTv?.channel && (haggleTv.canGoLive || own.length === 0) ? [haggleTv.channel, ...own] : own;
+  }, [chData, haggleTv, haggleId]);
+  // Sellers without a channel of their own land on Haggle TV.
+  const channelId = urlChannel ?? (chData?.channels ?? []).find((c) => c.id !== haggleId)?.id ?? haggleId ?? null;
+  const onHaggle = Boolean(haggleId && channelId === haggleId);
   const channelName = myChannels.find((c) => c.id === channelId)?.name ?? "Live Shop";
   const pickChannel = (id: string) => router.replace(`/studio/shop/live?channelId=${id}`);
 
@@ -608,6 +620,19 @@ export default function LiveShopControlPage() {
       socket.emit("leave-channel", channelId);
     };
   }, [socket, channelId]);
+
+  // On Haggle TV, going live in the studio opens the live shop; the stage ending closes it.
+  const stage = onHaggle ? haggleTv?.stage ?? null : null;
+  useEffect(() => {
+    if (!onHaggle) return;
+    if (stage?.mine && stage.status === "live" && stage.liveShopId) {
+      setLiveShopId(stage.liveShopId);
+      setLiveShopOn(true);
+    } else if (!stage?.mine && liveShopOn) {
+      setLiveShopOn(false);
+      setLiveShopId(null);
+    }
+  }, [onHaggle, stage?.mine, stage?.status, stage?.liveShopId, liveShopOn]);
 
   /* ------------------------------- launch flow ------------------------------ */
 
@@ -841,18 +866,21 @@ export default function LiveShopControlPage() {
             </label>
           ) : (
             <p className="text-xs text-itv-muted">
-              {channelId ? `Live on ${channelName}. Bids update in real time.` : "You don't run a channel yet."}
+              {channelId ? `Live on ${channelName}. Bids update in real time.` : "Haggle TV is loading…"}
             </p>
           )}
         </div>
-        <Button
-          variant={liveShopOn ? "live" : "primary"}
-          size="md"
-          onClick={toggleLiveShop}
-        >
-          {liveShopOn ? "End Live Shop" : "Start Live Shop"}
-        </Button>
+        {onHaggle ? null : (
+          <Button
+            variant={liveShopOn ? "live" : "primary"}
+            size="md"
+            onClick={toggleLiveShop}
+          >
+            {liveShopOn ? "End Live Shop" : "Start Live Shop"}
+          </Button>
+        )}
       </div>
+      {onHaggle && haggleTv ? <HaggleStage info={haggleTv} onChanged={() => void reloadHaggleTv()} /> : null}
       <ShowShippingPicker />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">

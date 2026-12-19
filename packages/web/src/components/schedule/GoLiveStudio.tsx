@@ -31,7 +31,16 @@ const errMsg = (err: unknown) => (err as { response?: { data?: { error?: { messa
  * Pick a source (streaming software such as OBS, or this device's camera),
  * watch it connect, see the preview, and only then put the channel live.
  */
-export function GoLiveStudio({ channelId, onChanged }: { channelId: string; onChanged?: () => void }) {
+export function GoLiveStudio({
+  channelId,
+  onChanged,
+  stage,
+}: {
+  channelId: string;
+  onChanged?: () => void;
+  /** Haggle TV: the seller's turn on the shared channel (title and length come from it). */
+  stage?: { title: string; minutes: number };
+}) {
   const { toast } = useToast();
   const [source, setSource] = useState<Source>("software");
   const { data: status, mutate: recheck } = useSWR<Status>(`/api/channels/${channelId}/live-input/status`, swrFetcher, {
@@ -207,8 +216,8 @@ export function GoLiveStudio({ channelId, onChanged }: { channelId: string; onCh
   };
 
   // ── go live / end ──
-  const [title, setTitle] = useState("");
-  const [minutes, setMinutes] = useState("60");
+  const [title, setTitle] = useState(stage?.title ?? "");
+  const [minutes, setMinutes] = useState(String(stage?.minutes ?? 60));
   const [busy, setBusy] = useState(false);
   const [replaces, setReplaces] = useState<Replace[] | null>(null);
   const goLive = async (replace = false) => {
@@ -235,7 +244,7 @@ export function GoLiveStudio({ channelId, onChanged }: { channelId: string; onCh
     setBusy(true);
     try {
       await api.post(`/api/channels/${channelId}/end-live`);
-      toast({ title: "Live show ended", description: "The channel is back on its schedule." });
+      toast({ title: "Live show ended", description: stage ? "Haggle TV is open for the next seller." : "The channel is back on its schedule." });
       void recheck();
       onChanged?.();
     } catch (err) {
@@ -322,6 +331,11 @@ export function GoLiveStudio({ channelId, onChanged }: { channelId: string; onCh
           ) : source === "software" ? (
             <div className="mt-4 space-y-3 text-[12px]">
               <p className="text-itv-muted">In your software&rsquo;s stream settings, choose Custom and paste these. Then start streaming.</p>
+              {stage ? (
+                <p className="text-itv-muted">
+                  On a phone: install Larix Broadcaster or PRISM Live, add a connection with this server and key, and hold the phone sideways. This key only works during your turn.
+                </p>
+              ) : null}
               <div className="flex items-center justify-between gap-2">
                 <span className="min-w-0"><span className="block text-itv-muted">Server</span><span className="block truncate font-mono">{input?.server ?? "…"}</span></span>
                 <button type="button" onClick={() => input && copy(input.server, "Server")} className="shrink-0 font-bold text-itv-accent">Copy</button>
@@ -369,7 +383,7 @@ export function GoLiveStudio({ channelId, onChanged }: { channelId: string; onCh
           {onAir && status?.liveSlot ? (
             <div className="space-y-3">
               <p className="text-[13px] font-extrabold">You&rsquo;re live: {status.liveSlot.title}</p>
-              <p className="text-[12px] text-itv-muted">Ends at {clock(status.liveSlot.end_time)}, then the channel returns to its schedule.{connected ? "" : " Your feed isn’t connected, so viewers see the holding screen."}</p>
+              <p className="text-[12px] text-itv-muted">Ends at {clock(status.liveSlot.end_time)}, then {stage ? "Haggle TV opens for the next seller" : "the channel returns to its schedule"}.{connected ? "" : " Your feed isn’t connected, so viewers see the holding screen."}</p>
               {confirmEnd ? (
                 <div className="flex gap-2">
                   <Button type="button" className="flex-1" onClick={endLive} disabled={busy}>{busy ? "Ending…" : "Yes, end the show"}</Button>
@@ -387,7 +401,8 @@ export function GoLiveStudio({ channelId, onChanged }: { channelId: string; onCh
               <label className="block"><span className={label}>Length</span>
                 <select value={minutes} onChange={(e) => setMinutes(e.target.value)} className={select}>
                   <option value="30">30 minutes</option><option value="60">1 hour</option><option value="90">1 hour 30 minutes</option>
-                  <option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option>
+                  <option value="120">2 hours</option><option value="180">3 hours</option>{stage ? null : <option value="240">4 hours</option>}
+                  {stage && ![30, 60, 90, 120, 180].includes(stage.minutes) ? <option value={String(stage.minutes)}>{stage.minutes} minutes</option> : null}
                 </select>
               </label>
               {replaces ? (

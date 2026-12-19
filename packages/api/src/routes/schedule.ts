@@ -24,6 +24,8 @@ import type { AuthedRequest } from "../types";
 import { requireFeature } from "../services/planLimits";
 import { publicChannel } from "../services/channelStatus";
 import { pushOnce } from "../services/push";
+import { attachLiveShop, isHaggleChannel, markLive, endSession, sessionHeldBy, showInWindow, type StageSession } from "../services/haggleTv";
+import { notifyFollowersLive } from "../services/sellerFollows";
 
 const router: ExpressRouter = Router();
 
@@ -34,9 +36,23 @@ const isMainChannel = async (channelId: string): Promise<boolean> =>
 const channelScheduler = requireChannelAccess();
 // Programming a live channel and going live come with Channel Pro (network
 // staff can always prepare a channel's schedule).
-const liveFeature = asyncHandler(async (req: ChannelScopedRequest, _res, next) => {
-  if (req.channelAccess !== "staff") await requireFeature(req.params.channelId, "live");
+const liveFeature = asyncHandler(async (req: HaggleScopedRequest, _res, next) => {
+  if (req.channelAccess !== "staff" && !req.haggleSession) await requireFeature(req.params.channelId, "live");
   next();
+});
+// Haggle TV: the seller whose turn it is on the shared channel gets the Go
+// Live tools for it (key, preview, webcam, go live, end) and nothing else.
+type HaggleScopedRequest = ChannelScopedRequest & { haggleSession?: StageSession };
+const liveInputAccess = asyncHandler(async (req: HaggleScopedRequest, res, next) => {
+  if (req.user && (await isHaggleChannel(req.params.channelId))) {
+    const s = await sessionHeldBy(req.user.id);
+    if (s) {
+      req.haggleSession = s;
+      next();
+      return;
+    }
+  }
+  await channelScheduler(req, res, next);
 });
 
 // GET /api/channels/:channelId/schedule?date=YYYY-MM-DD
@@ -75,7 +91,7 @@ router.get(
 router.get(
   "/channels/:channelId/live-input",
   authenticate,
-  channelScheduler,
+  liveInputAccess,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     const { rows } = await query<{ stream_key: string | null }>(
       "SELECT stream_key FROM channels WHERE id = $1",
@@ -117,7 +133,7 @@ async function streamKeyOf(channelId: string): Promise<string | null> {
 router.get(
   "/channels/:channelId/live-input/status",
   authenticate,
-  channelScheduler,
+  liveInputAccess,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     const channelId = req.params.channelId;
     const key = await streamKeyOf(channelId);
@@ -155,7 +171,7 @@ router.get(
 router.get(
   "/channels/:channelId/live-input/preview/:file",
   authenticate,
-  channelScheduler,
+  liveInputAccess,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     const key = await streamKeyOf(req.params.channelId);
     const file = req.params.file;
@@ -182,7 +198,7 @@ router.get(
 router.post(
   "/channels/:channelId/live-input/webcam-token",
   authenticate,
-  channelScheduler,
+  liveInputAccess,
   liveFeature,
   asyncHandler(async (req: ChannelScopedRequest, res) => {
     if (!(await streamKeyOf(req.params.channelId))) throw badRequest("Create a stream key first", "NO_STREAM_KEY");
@@ -198,15 +214,28 @@ router.post(
 router.post(
   "/channels/:channelId/go-live",
   authenticate,
-  channelScheduler,
+  liveInputAccess,
   liveFeature,
-  asyncHandler(async (req: ChannelScopedRequest, res) => {
+  asyncHandler(async (req: HaggleScopedRequest, res) => {
     const channelId = req.params.channelId;
-    const title = String(req.body?.title ?? "").trim().slice(0, 200);
-    const minutes = Number(req.body?.minutes);
+    const stage = req.haggleSession;
+    const title = String(req.body?.title ?? stage?.title ?? "").trim().slice(0, 200) || stage?.title || "";
+    const minutes = Number(req.body?.minutes ?? stage?.minutes);
     if (!title) throw badRequest("Give the show a title");
-    if (!(minutes >= 5 && minutes <= 480)) throw badRequest("Length must be 5 minutes to 8 hours");
+    if (!(minutes >= 5 && minutes <= (stage ? 180 : 480))) throw badRequest(stage ? "Length must be 5 minutes to 3 hours" : "Length must be 5 minutes to 8 hours");
     if (!(await streamKeyOf(channelId))) throw badRequest("Create a stream key first", "NO_STREAM_KEY");
+    if (stage) {
+      // Haggle TV: the stage is this seller's, so filler and promos just make
+      // way; another seller's booked show still can't be run over.
+      const clash = await showInWindow(stage.seller_id, new Date(), new Date(Date.now() + minutes * 60_000));
+      if (clash) {
+        throw badRequest(
+          `${clash.seller_name ?? "Another seller"} has a show booked at ${new Date(clash.starts_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })}. Pick a shorter length.`,
+          "SHOW_BOOKED"
+        );
+      }
+      req.body = { ...(req.body ?? {}), replace: true };
+    }
 
     const result = await transaction(async (client) => {
       const now = new Date();
@@ -234,7 +263,39 @@ router.post(
     if (!result.needsConfirm) {
       await redisClient.set(`playout:cut:${channelId}`, "1", "EX", 15);
       emitScheduleUpdated(channelId);
-      void notifyLive(channelId, title);
+      if (stage) {
+        await markLive(stage.id, new Date(result.item.end_time));
+        // The seller's live shop on Haggle TV: auctions, pins and chat moderation.
+        let shopId = stage.live_shop_id;
+        if (!shopId) {
+          const open = await query<{ id: string }>(
+            `SELECT id FROM live_shops WHERE channel_id = $1 AND host_id = $2 AND status IN ('live','scheduled')
+              AND (status = 'live' OR starts_at BETWEEN NOW() - interval '2 hours' AND NOW() + interval '1 hour')
+              ORDER BY (status = 'live') DESC, starts_at DESC LIMIT 1`,
+            [channelId, stage.seller_id]
+          );
+          shopId = open.rows[0]?.id ?? null;
+          if (!shopId) {
+            const ins = await query<{ id: string }>(
+              "INSERT INTO live_shops (channel_id, host_id, title, starts_at) VALUES ($1,$2,$3,NOW()) RETURNING id",
+              [channelId, stage.seller_id, title]
+            );
+            shopId = ins.rows[0].id;
+          }
+          await attachLiveShop(stage.id, shopId);
+        }
+        await query("UPDATE live_shops SET status='live', starts_at=COALESCE(starts_at, NOW()) WHERE id=$1 AND status <> 'live'", [shopId]);
+        await redisClient.set(`liveshop:active:${channelId}`, shopId, "EX", 7200);
+        try {
+          getIo().to(rooms.channel(channelId)).emit("live-shop-started", { liveShopId: shopId });
+        } catch {
+          /* socket optional */
+        }
+        void notifyFollowersLive(shopId).catch(() => undefined);
+        (result as { liveShopId?: string }).liveShopId = shopId;
+      } else {
+        void notifyLive(channelId, title);
+      }
     }
     ok(res, result, result.needsConfirm ? 200 : 201);
   })
@@ -245,9 +306,15 @@ router.post(
 router.post(
   "/channels/:channelId/end-live",
   authenticate,
-  channelScheduler,
-  asyncHandler(async (req: ChannelScopedRequest, res) => {
+  liveInputAccess,
+  asyncHandler(async (req: HaggleScopedRequest, res) => {
     const channelId = req.params.channelId;
+    if (req.haggleSession) {
+      // Haggle TV: ending the show gives the stage back.
+      await endSession(req.haggleSession.id, "seller");
+      ok(res, { ended: true });
+      return;
+    }
     const r = await query(
       "UPDATE schedule SET end_time = NOW() WHERE channel_id = $1 AND is_live AND start_time <= NOW() AND end_time > NOW()",
       [channelId]

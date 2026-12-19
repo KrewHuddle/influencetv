@@ -12,6 +12,7 @@ import { placeBid, startAuction, cancelAuction } from "../services/HaggleEngine"
 import { awardPoints } from "../services/PointsEngine";
 import { getChannelAccess, isNetworkStaff, isUuid } from "../middleware/channelAccess";
 import { channelPlan, requireFeature } from "../services/planLimits";
+import { HAGGLE_SLUG, sessionHeldBy } from "../services/haggleTv";
 
 const router: ExpressRouter = Router();
 
@@ -90,6 +91,9 @@ router.post(
       if (!ch.isNetwork) {
         if (!(await getChannelAccess(req.user!, String(channelId)))) throw forbidden("You don't manage this channel");
         await requireFeature(String(channelId), "haggle");
+      } else if (ch.slug === HAGGLE_SLUG && !(await sessionHeldBy(req.user!.id))) {
+        // Haggle TV: auctions run during your turn on the stage.
+        throw forbidden("Take the Haggle TV stage first (Live Shop → Haggle TV).");
       }
     }
 
