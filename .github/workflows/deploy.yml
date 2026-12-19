@@ -48,11 +48,14 @@ jobs:
           # NEXT_PUBLIC_* vars are inlined at web BUILD time — forward the
           # Stripe publishable key from a GitHub secret into the remote build.
           NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_STRIPE_PK }}
+          # Optional keys kept as GitHub secrets and written into the server's
+          # .env on each deploy (left alone when the secret isn't set).
+          SHIPPO_API_KEY: ${{ secrets.SHIPPO_API_KEY }}
         with:
           host: ${{ secrets.DO_API_DROPLET_IP }}
           username: root
           key: ${{ secrets.DEPLOY_SSH_KEY }}
-          envs: NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+          envs: NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY,SHIPPO_API_KEY
           # The action's default is 10 minutes. Three builds on a loaded box
           # take longer; a run cut off mid `next build` once left an orphaned,
           # hung build and no BUILD_ID for apex-web to start from.
@@ -76,6 +79,17 @@ jobs:
               fi
             }
             git pull origin main
+            # Write a secret into .env (replacing any old value) without printing it.
+            upsert_env() {
+              k=$1; v=$(printenv "$k" || true)
+              [ -n "$v" ] || return 0
+              touch .env
+              grep -v "^$k=" .env > .env.tmp || true
+              printf '%s=%s\n' "$k" "$v" >> .env.tmp
+              mv .env.tmp .env && chmod 600 .env
+              echo "$k set in .env"
+            }
+            upsert_env SHIPPO_API_KEY
             pnpm install --frozen-lockfile
             pnpm --filter @apex/api build
             # Apply any new DB migrations (idempotent — tracked in _migrations).
