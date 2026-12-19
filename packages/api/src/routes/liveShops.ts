@@ -221,6 +221,64 @@ router.get(
   })
 );
 
+// GET /api/shop/home-promo — Haggle TV on the home pages: live auctions and
+// shows now, the next shows, and featured sellers. Public, cached briefly.
+router.get(
+  "/shop/home-promo",
+  asyncHandler(async (_req, res) => {
+    const [live, upcoming, sellers, auctions] = await Promise.all([
+      query(
+        `SELECT l.id, l.title, COALESCE(u.display_name, u.username) AS seller_name, l.host_id AS seller_id,
+                c.slug AS channel_slug, c.name AS channel_name,
+                a.id AS auction_id, a.title AS auction_title, p.thumbnail_url AS auction_image
+           FROM live_shops l JOIN users u ON u.id = l.host_id LEFT JOIN channels c ON c.id = l.channel_id
+           LEFT JOIN LATERAL (SELECT * FROM haggle_auctions ha WHERE ha.live_shop_id = l.id AND ha.status = 'live'
+                               ORDER BY ha.started_at DESC LIMIT 1) a ON TRUE
+           LEFT JOIN products p ON p.id = a.product_id
+          WHERE l.status = 'live' AND c.slug IS NOT NULL
+          ORDER BY l.starts_at DESC NULLS LAST LIMIT 6`
+      ),
+      query(
+        `SELECT l.id, l.title, l.starts_at, COALESCE(u.display_name, u.username) AS seller_name, l.host_id AS seller_id, u.avatar_url,
+                (SELECT p.thumbnail_url FROM haggle_auctions ha JOIN products p ON p.id = ha.product_id
+                  WHERE ha.live_shop_id = l.id ORDER BY ha.created_at LIMIT 1) AS image,
+                (SELECT COUNT(*)::int FROM haggle_auctions ha WHERE ha.live_shop_id = l.id) AS items
+           FROM live_shops l JOIN users u ON u.id = l.host_id
+          WHERE l.status = 'scheduled' AND l.starts_at > NOW() AND l.starts_at < NOW() + interval '14 days'
+          ORDER BY l.starts_at ASC LIMIT 8`
+      ),
+      // Sellers with things for sale, most followed and best rated first.
+      query(
+        `SELECT u.id, COALESCE(u.display_name, u.username) AS name, u.avatar_url,
+                (SELECT thumbnail_url FROM products p WHERE p.seller_id = u.id AND p.status='approved' AND p.thumbnail_url IS NOT NULL
+                  ORDER BY p.created_at DESC LIMIT 1) AS image,
+                (SELECT COUNT(*)::int FROM seller_follows f WHERE f.seller_id = u.id) AS followers,
+                (SELECT ROUND(AVG(stars)::numeric,1)::float FROM seller_ratings r WHERE r.seller_id = u.id) AS rating
+           FROM users u
+          WHERE EXISTS (SELECT 1 FROM products p WHERE p.seller_id = u.id AND p.status = 'approved' AND p.kind <> 'affiliate')
+            AND COALESCE(u.seller_status, 'approved') <> 'suspended'
+          ORDER BY followers DESC, rating DESC NULLS LAST, u.created_at DESC
+          LIMIT 8`
+      ),
+      // Auctions running on a channel outside a scheduled show (Go Live & Sell).
+      query(
+        `SELECT a.id AS auction_id, a.title AS auction_title, p.thumbnail_url AS auction_image, c.slug AS channel_slug,
+                c.name AS channel_name, COALESCE(u.display_name, u.username) AS seller_name, a.seller_id
+           FROM haggle_auctions a JOIN channels c ON c.id = a.channel_id JOIN products p ON p.id = a.product_id
+           JOIN users u ON u.id = a.seller_id
+          WHERE a.status = 'live' AND a.live_shop_id IS NULL
+          ORDER BY a.started_at DESC LIMIT 6`
+      ),
+    ]);
+    res.set("Cache-Control", "public, max-age=30");
+    const liveNow = [
+      ...live.rows,
+      ...auctions.rows.map((a) => ({ id: `auction-${a.auction_id}`, title: null, ...a })),
+    ].slice(0, 8);
+    ok(res, { live: liveNow, upcoming: upcoming.rows, sellers: sellers.rows });
+  })
+);
+
 // GET/POST/DELETE /api/shop/sellers/:sellerId/follow
 router.get(
   "/shop/sellers/:sellerId/follow",

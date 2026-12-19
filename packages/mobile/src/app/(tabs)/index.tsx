@@ -6,11 +6,17 @@ import { Image } from "expo-image";
 import { LinearPlayer } from "@/components/LinearPlayer";
 import { Button, Card, Kicker, Message, Rail } from "@/components/ui";
 import { api } from "@/lib/api";
-import { MAIN_SLUG, TRANSIT_SLUG } from "@/lib/config";
+import { MAIN_SLUG, SITE_URL, TRANSIT_SLUG } from "@/lib/config";
+import * as WebBrowser from "expo-web-browser";
 import { openTransitTV } from "@/lib/transit";
 import { C, PAD } from "@/lib/theme";
 import { formatDuration, type Channel, type NowPlaying, type ShowSummary, type VideoSummary } from "@/lib/types";
 import { continueWatching, useLibrary } from "@/store/library";
+
+interface HagglePromo {
+  live: { id: string; title: string | null; seller_name: string; channel_slug: string | null; auction_title: string | null; auction_image: string | null }[];
+  upcoming: { id: string; title: string | null; starts_at: string; seller_name: string; image: string | null; items: number }[];
+}
 
 interface ByChannel {
   channels: { channel: Channel; items: VideoSummary[] }[];
@@ -22,6 +28,7 @@ export default function Home() {
   const [shows, setShows] = useState<ShowSummary[]>([]);
   const [rows, setRows] = useState<ByChannel["channels"]>([]);
   const [now, setNow] = useState<NowPlaying | null>(null);
+  const [haggle, setHaggle] = useState<HagglePromo | null>(null);
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const progress = useLibrary((s) => s.progress);
@@ -34,6 +41,8 @@ export default function Home() {
       api.get<ByChannel>(`/api/browse/by-channel?limit=16&exclude_channel=${TRANSIT_SLUG}`),
     ]);
     if (ch.status === "fulfilled") setChannels(ch.value.channels ?? []);
+    // Haggle TV live auctions and upcoming shows (not essential: ignore failures).
+    void api.get<HagglePromo>("/api/shop/home-promo").then(setHaggle).catch(() => undefined);
     if (sh.status === "fulfilled") setShows(sh.value ?? []);
     if (bc.status === "fulfilled") setRows((bc.value.channels ?? []).filter((r) => !r.channel.is_feed && r.channel.slug !== TRANSIT_SLUG));
     setFailed([ch, sh, bc].every((r) => r.status === "rejected"));
@@ -105,6 +114,35 @@ export default function Home() {
           </View>
         ) : null}
 
+        <Rail
+          title="Haggle TV · Live auctions"
+          data={[
+            ...(haggle?.live ?? []).map((l) => ({ kind: "live" as const, ...l })),
+            ...(haggle?.upcoming ?? []).map((u) => ({ kind: "soon" as const, ...u })),
+          ]}
+          keyOf={(h) => h.id}
+          action={{ label: "All shows", onPress: () => void WebBrowser.openBrowserAsync(`${SITE_URL}/shop/shows`) }}
+          render={(h) =>
+            h.kind === "live" ? (
+              <Card
+                title={h.auction_title ? `Bidding: ${h.auction_title}` : h.title ?? `${h.seller_name} is live`}
+                subtitle={h.seller_name}
+                image={h.auction_image}
+                badge="live"
+                width={card}
+                onPress={() => h.channel_slug && router.push(`/live/${h.channel_slug}`)}
+              />
+            ) : (
+              <Card
+                title={h.title ?? `${h.seller_name}'s show`}
+                subtitle={`${new Date(h.starts_at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })} · ${h.seller_name}`}
+                image={h.image}
+                width={card}
+                onPress={() => void WebBrowser.openBrowserAsync(`${SITE_URL}/shop/shows/${h.id}`)}
+              />
+            )
+          }
+        />
         <Rail
           title="Continue Watching"
           data={resume}
