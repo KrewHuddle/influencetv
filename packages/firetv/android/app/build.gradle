@@ -49,8 +49,22 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 5
         versionName "1.1.0"
-        // Fire TV hardware is ARM only — leave the x86 libraries out of the APK.
+        // TV hardware (Fire TV, Google TV) is ARM only — leave the x86 libraries out.
         ndk { abiFilters "armeabi-v7a", "arm64-v8a" }
+    }
+    // One codebase, two stores: the Amazon Appstore (Fire TV) and Google Play (Google TV / Android TV).
+    flavorDimensions "store"
+    productFlavors {
+        firetv {
+            dimension "store"
+            applicationId "com.influencetvnetwork.firetv"
+        }
+        googletv {
+            dimension "store"
+            applicationId "com.influencetvnetwork.tv"
+            versionCode 1
+            versionName "1.1.0"
+        }
     }
     signingConfigs {
         debug {

@@ -8,7 +8,7 @@ import { YouTubeTVPlayer } from "../components/YouTubeTVPlayer";
 import QRCode from "react-native-qrcode-svg";
 import { productUrl, SITE_URL } from "../components/ShopPanel";
 import { api } from "../lib/api";
-import { COLORS } from "../lib/constants";
+import { COLORS, TV_PLATFORM } from "../lib/constants";
 import { isPaidPlan, type Channel, type NowPlaying } from "../lib/types";
 import { useFireTVSocket } from "../hooks/useFireTVSocket";
 import { useAuthStore } from "../store/authStore";
@@ -264,7 +264,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
             </Text>
           ) : null}
           <View style={styles.productQr}>
-            <QRCode value={auction.bidUrl.replace("src=tv", "src=firetv")} size={120} backgroundColor="#fff" color="#000" />
+            <QRCode value={auction.bidUrl.replace("src=tv", `src=${TV_PLATFORM}`)} size={120} backgroundColor="#fff" color="#000" />
             <Text style={styles.productScan}>Scan to bid on your phone</Text>
           </View>
         </View>
@@ -293,7 +293,7 @@ export function ChannelPlayerScreen({ route, navigation }: Props) {
   // Church and ministry channels that take gifts: scan to give on a phone.
   const giveTag = giving && channel ? (
     <View style={styles.give} pointerEvents="none">
-      <QRCode value={`${SITE_URL}/give/${channel.slug}?src=firetv`} size={110} backgroundColor="#fff" color="#000" />
+      <QRCode value={`${SITE_URL}/give/${channel.slug}?src=${TV_PLATFORM}`} size={110} backgroundColor="#fff" color="#000" />
       <View style={styles.giveText}>
         <Text style={styles.productLabel}>SCAN TO GIVE</Text>
         <Text style={styles.productScan} numberOfLines={2}>Support {channel.name}</Text>

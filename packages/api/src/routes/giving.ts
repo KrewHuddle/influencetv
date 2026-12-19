@@ -68,7 +68,7 @@ const intentBody = z.object({
   email: z.string().trim().email().max(255).optional(),
   note: z.string().trim().max(500).optional(),
   videoId: z.string().regex(UUID).optional(),
-  source: z.enum(["web", "tv", "firetv", "roku", "mobile"]).optional(),
+  source: z.enum(["web", "tv", "firetv", "googletv", "roku", "mobile"]).optional(),
 });
 
 // POST /api/giving/:slug/intent — start a gift; the page confirms it with Stripe.

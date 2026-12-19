@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api } from "./api";
-import { API_URL } from "./constants";
+import { API_URL, TV_PLATFORM } from "./constants";
 
 /**
  * Watch time for the admin dashboard: while a video plays, check in with the
@@ -70,7 +70,7 @@ export function useWatchBeat(target: WatchTarget | null) {
             sessionId,
             anonId: anon,
             app: "influence",
-            platform: "firetv",
+            platform: TV_PLATFORM,
             kind: target.kind,
             videoId: target.videoId ?? null,
             channelId: target.channelId ?? null,

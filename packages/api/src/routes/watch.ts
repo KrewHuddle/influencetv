@@ -16,7 +16,7 @@ const beat = z.object({
   sessionId: z.string().uuid(),
   anonId: z.string().max(64).optional(),
   app: z.enum(["influence", "transit"]).default("influence"),
-  platform: z.enum(["web", "ios", "android", "firetv", "roku"]).default("web"),
+  platform: z.enum(["web", "ios", "android", "firetv", "googletv", "roku"]).default("web"),
   kind: z.enum(["vod", "live"]),
   videoId: z.string().uuid().optional().nullable(),
   channelId: z.string().uuid().optional().nullable(),

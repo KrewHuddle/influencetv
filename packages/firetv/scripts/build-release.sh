@@ -8,7 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../android"
 
 # The React Native Gradle plugin bundles the JS itself for release builds.
-./gradlew assembleRelease # APK → app/build/outputs/apk/release
-./gradlew bundleRelease   # AAB → app/build/outputs/bundle/release
+./gradlew assembleFiretvRelease   # Fire TV APK → app/build/outputs/apk/firetv/release
+./gradlew bundleGoogletvRelease   # Google TV AAB (for Google Play) → app/build/outputs/bundle/googletvRelease
+./gradlew assembleGoogletvRelease # Google TV APK, for sideloading → app/build/outputs/apk/googletv/release
 
 echo "Release artifacts in android/app/build/outputs/"
